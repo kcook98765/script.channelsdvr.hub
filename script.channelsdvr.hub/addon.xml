@@ -10,6 +10,7 @@
     <disclaimer lang="en_GB">Unofficial ALPHA add-on for Kodi 21 Omega only. Not affiliated with or endorsed by Channels or Fancy Bits, LLC. Project support: https://github.com/kcook98765/script.channelsdvr.hub/issues . Playback, scheduling, pass management and connected DVR behavior have not been natively accepted for this release. Use only your own authorized DVR and content with the required subscription and server build. Channels DVR may use another available source. Preview matches do not guarantee future coverage. Saved rules stay on the DVR after you exit Kodi. Private operation history is retained; no automatic changes or retries.</disclaimer>
     <platform>all</platform>
     <license>MIT</license>
+    <forum>https://forum.kodi.tv/showthread.php?tid=389839</forum>
     <assets>
       <icon>resources/icon.png</icon>
     </assets>

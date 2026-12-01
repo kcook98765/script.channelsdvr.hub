@@ -9,7 +9,9 @@ Use a secondary Channels DVR for testing where practical and check DVR changes
 in the server before relying on them.
 
 [Changelog](CHANGELOG.md) · [Known limitations](docs/LIMITATIONS.md) ·
-[User guide](docs/USERGUIDE.md) · [Report an issue](https://github.com/kcook98765/script.channelsdvr.hub/issues)
+[User guide](docs/USERGUIDE.md) · [Report a reproducible issue](https://github.com/kcook98765/script.channelsdvr.hub/issues)
+
+**Kodi Forum:** [Project discussion](https://forum.kodi.tv/showthread.php?tid=389839) for community questions and feedback.
 
 ## Install or update from kcook-lab-repo
 
