@@ -41,6 +41,7 @@ class WindowChrome:
         self.layout = object()
         self.hits = ContentHits(window)
         self.selection: ButtonActivation | None = None
+        self.dashboard_rail_origin = None
 
     def reset(self):
         self.memo.reset()
@@ -48,6 +49,7 @@ class WindowChrome:
         self.selection = None
         self.layout = object()
         self.hits.clear()
+        self.dashboard_rail_origin = None
 
     def capture(self, ident):
         # Callbacks read already-published immutable values, never model/SDK state.
@@ -213,7 +215,7 @@ class WindowChrome:
         visible.update({ident: (code, label) for ident, code in tabs.items()
                         if (label := command_label(w, code)) is not None})
         slots = {
-            'Dashboard': (304, 305, 308, 309, 310),
+            'Dashboard': (308, 309, 310, 304, 305),
             'Guide': (306, 307, 308, 300, 304, 305),
             'Recordings': RECORDINGS_ACTIONS,
             'DVR': (300, 303, 306, 304, 305),
@@ -262,6 +264,16 @@ class WindowChrome:
                 if shown:
                     self.memo.best_effort(control, 'setEnabled', False)
                     self.memo.best_effort(control, 'setVisible', False)
+        current_nav = next((ident for ident, code in NAV.items()
+                            if ident in available and DESTINATIONS[code] == w.view), None)
+        marker = self.control(206)
+        if marker is not None:
+            if current_nav is not None:
+                self.memo.best_effort(marker, 'setPosition', (80 + (current_nav - 200) * 296, 166))
+            self.memo.best_effort(marker, 'setVisible', current_nav is not None)
+        dashboard_cards = self.control(420)
+        if dashboard_cards is not None:
+            self.memo.best_effort(dashboard_cards, 'setVisible', w.view == 'Dashboard')
         for ident in range(400, 406):
             control = self.control(ident)
             if control is not None:
@@ -349,7 +361,12 @@ class WindowChrome:
             category = tabs[0] if tabs else active
         if focus in nav or focus in tabs or focus in rail:
             siblings = nav if focus in nav else tabs if focus in tabs else rail
-            if action in (LEFT, RIGHT):
+            if self.w.view == 'Dashboard' and action == DOWN and focus in nav and rail:
+                self.dashboard_rail_origin = focus
+                target = rail[0]
+            elif self.w.view == 'Dashboard' and action == UP and focus in rail and nav:
+                target = self.dashboard_rail_origin if self.dashboard_rail_origin in nav else active
+            elif action in (LEFT, RIGHT):
                 target = siblings[(siblings.index(focus) + (-1 if action == LEFT else 1)) % len(siblings)]
             else:
                 if focus in nav and tabs and action == DOWN:

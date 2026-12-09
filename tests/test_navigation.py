@@ -196,9 +196,14 @@ class NavigationTests(unittest.TestCase):
                     w.focus_id = focus
                     self.action(NAV_BACK)
                     self.assertEqual(w.view, 'Dashboard')
-                    self.assertEqual(w.getFocusId(), 200)
+                    self.assertEqual(w.getFocusId(), 200 + PRIMARY.index(view))
         self.action(DOWN)
-        self.assertEqual(w.getFocusId(), 304)
+        self.assertEqual(w.getFocusId(), 308)  # Disconnected: Configure first.
+        self.action(RIGHT)
+        self.action(UP)
+        self.assertEqual(w.getFocusId(), 205)  # Return to the originating nav tab.
+        self.action(DOWN)
+        self.assertEqual(w.getFocusId(), 308)
         self.action(NAV_BACK)
         self.assertTrue(w._closed)
         self.assertEqual(w.native_close, 1)
@@ -748,7 +753,7 @@ class NavigationTests(unittest.TestCase):
         self.assertEqual(w.getFocusId(), CONTENT)
         self.action(NAV_BACK)
         self.assertEqual(w.view, 'Dashboard')
-        self.assertEqual(w.getFocusId(), 200)
+        self.assertEqual(w.getFocusId(), 201)
 
     def test_guide_group_day_now_controls_and_primary_bookmark(self):
         repo = self.seed()

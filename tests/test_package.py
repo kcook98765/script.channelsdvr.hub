@@ -89,10 +89,14 @@ class PackageTests(unittest.TestCase):
         ids = [int(n.get("id")) for n in controls]
         self.assertEqual(len(ids), len(set(ids)))
         self.assertEqual(set(ids), {100, 110, 112, 113, 114, 115, 116, 117, *range(120, 132), *range(140, 144),
-                                    *range(150, 156), *range(200, 206), *range(220, 225), 230, 231,
-                                    *range(300, 311), *range(320, 323), *range(400, 406)})
-        self.assertTrue(all(n.get('type') == 'button' for n in controls if 200 <= int(n.get('id')) < 400))
-        self.assertTrue(all(n.get('type') == 'textbox' for n in controls if int(n.get('id')) >= 400))
+                                    *range(150, 156), *range(200, 207), *range(220, 225), 230, 231,
+                                    *range(300, 311), *range(320, 323), *range(400, 406), 420})
+        self.assertTrue(all(n.get('type') == 'button' for n in controls
+                            if 200 <= int(n.get('id')) < 400 and n.get('id') != '206'))
+        self.assertTrue(all(n.get('type') == 'textbox' for n in controls
+                            if 400 <= int(n.get('id')) <= 405))
+        self.assertEqual(root.find(".//control[@id='206']").get('type'), 'image')
+        self.assertEqual(root.find(".//control[@id='420']").get('type'), 'group')
 
     def test_dvr_tab_visibility_is_owner_managed_and_geometry_scales(self):
         root = ET.parse(SKIN / '1080i/ChannelsDvr.xml').getroot()
