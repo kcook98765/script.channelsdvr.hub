@@ -208,6 +208,29 @@ class NavigationTests(unittest.TestCase):
         self.assertTrue(w._closed)
         self.assertEqual(w.native_close, 1)
 
+    def test_directional_edges_do_not_reverse_or_activate_across_primary_screens(self):
+        self.seed()
+        w = self.w
+        for view in ('Dashboard', 'Recordings', 'DVR', 'Search', 'Settings'):
+            with self.subTest(view=view):
+                self.enter(view)
+                nav = 200 + PRIMARY.index(view)
+                w.focus_id = nav
+                self.action(UP)
+                self.assertEqual(w.getFocusId(), nav)
+                self.action(RIGHT)
+                self.assertEqual(w.getFocusId(), 200 + (nav - 200 + 1) % 6)
+                self.assertEqual(w.view, view)
+                self.action(LEFT)
+                self.assertEqual(w.getFocusId(), nav)
+                footer = next(ident for ident in w._chrome.presented if 300 <= ident <= 322)
+                w.focus_id = footer
+                self.action(DOWN)
+                self.assertEqual(w.getFocusId(), footer)
+                self.action(UP)
+                self.assertNotEqual(w.getFocusId(), footer)
+                self.assertEqual(w.view, view)
+
     def test_kodi_launch_names_and_scheduled_alias(self):
         for view in PRIMARY:
             self.assertEqual(launch_view(view), view)

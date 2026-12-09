@@ -355,6 +355,10 @@ class WindowChrome:
         nav = tuple(i for i in self.presented if i in NAV)
         tabs = tuple(i for i in self.presented if i in TABS)
         rail = tuple(i for i in self.presented if i in ACTIONS)
+        # Don't reverse direction at the top or bottom of the shared layout.
+        # Guide content still owns its own time/channel movement and viewport.
+        if (focus in nav and action == UP) or (focus in rail and action == DOWN):
+            return True
         active = next((i for i in nav if DESTINATIONS[NAV[i]] == self.w.view), CONTENT)
         category = self._active_tab() if tabs else active
         if category not in tabs:
@@ -375,10 +379,8 @@ class WindowChrome:
                     target = CONTENT if CONTENT in self.presented else rail[0] if rail and action == DOWN else focus
                 elif focus in tabs:
                     target = active if action == UP else CONTENT if CONTENT in self.presented else rail[0] if rail else focus
-                elif self.w.view == 'DVR' and action == DOWN:
-                    target = active
                 else:
-                    target = CONTENT if action == UP and CONTENT in self.presented else category if nav else focus
+                    target = CONTENT if CONTENT in self.presented else category if nav else focus
         elif tabs and action in (LEFT, RIGHT):
             # Reach tabs and local selectors from any page without traversing
             # a large catalogue or changing the content cursor behind focus.
