@@ -266,11 +266,12 @@ class WindowChrome:
                     self.memo.best_effort(control, 'setVisible', False)
         current_nav = next((ident for ident, code in NAV.items()
                             if ident in available and DESTINATIONS[code] == w.view), None)
-        marker = self.control(206)
-        if marker is not None:
-            if current_nav is not None:
-                self.memo.best_effort(marker, 'setPosition', (80 + (current_nav - 200) * 296, 166))
-            self.memo.best_effort(marker, 'setVisible', current_nav is not None)
+        # Kodi's XML image controls keep their original layout coordinates.
+        # Use fixed positions and toggle only visibility for the active route.
+        for nav_id in NAV:
+            marker = self.control(206 + nav_id - 200)
+            if marker is not None:
+                self.memo.best_effort(marker, 'setVisible', nav_id == current_nav)
         dashboard_cards = self.control(420)
         if dashboard_cards is not None:
             self.memo.best_effort(dashboard_cards, 'setVisible', w.view == 'Dashboard')

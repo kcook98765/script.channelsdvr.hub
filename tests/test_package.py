@@ -89,13 +89,18 @@ class PackageTests(unittest.TestCase):
         ids = [int(n.get("id")) for n in controls]
         self.assertEqual(len(ids), len(set(ids)))
         self.assertEqual(set(ids), {100, 110, 112, 113, 114, 115, 116, 117, *range(120, 132), *range(140, 144),
-                                    *range(150, 156), *range(200, 207), *range(220, 225), 230, 231,
+                                    *range(150, 156), *range(200, 212), *range(220, 225), 230, 231,
                                     *range(300, 311), *range(320, 323), *range(400, 406), 420})
         self.assertTrue(all(n.get('type') == 'button' for n in controls
-                            if 200 <= int(n.get('id')) < 400 and n.get('id') != '206'))
+                            if 200 <= int(n.get('id')) < 400 and not 206 <= int(n.get('id')) <= 211))
         self.assertTrue(all(n.get('type') == 'textbox' for n in controls
                             if 400 <= int(n.get('id')) <= 405))
-        self.assertEqual(root.find(".//control[@id='206']").get('type'), 'image')
+        for nav_id in range(200, 206):
+            tab = root.find(f".//control[@id='{nav_id}']")
+            marker = root.find(f".//control[@id='{nav_id+6}']")
+            self.assertEqual(marker.get('type'), 'image')
+            self.assertEqual(marker.findtext('left'), tab.findtext('left'))
+            self.assertEqual(marker.findtext('width'), tab.findtext('width'))
         self.assertEqual(root.find(".//control[@id='420']").get('type'), 'group')
 
     def test_dvr_tab_visibility_is_owner_managed_and_geometry_scales(self):
