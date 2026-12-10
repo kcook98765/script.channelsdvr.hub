@@ -2144,6 +2144,17 @@ class NavigationTests(unittest.TestCase):
         self.enter('Guide')
         self.assertEqual(w.guide.bookmark(), primary)
 
+    def test_guide_more_puts_programme_search_before_setup_and_maintenance(self):
+        self.search_fixture()
+        w = self.w
+        self.enter('Guide')
+        self.dialog.select.return_value = 0
+        self.click(304)
+        self.assertEqual(self.dialog.select.call_args.args[1][0], w.t('search_programmes'))
+        self.assertEqual(w._route, Route('Search', 'Guide'))
+        self.action(NAV_BACK)
+        self.assertEqual((w._route, w.getFocusId()), (Route('Guide'), 304))
+
     def test_selecting_active_tab_does_not_discard_nested_back_context(self):
         self.search_fixture()
         w = self.w

@@ -32,10 +32,10 @@ LABELS = MappingProxyType({
 CONNECTION_ACTIONS = frozenset(code for code, _ in CONNECTION)
 MORE_COMMANDS = {
     'Dashboard': ('connection.status', 'developer.menu'),
-    'Guide': ('guide.controls', 'guide.top_navigation', 'guide.channel_preferences', 'sources.inspect',
-              'search.programmes', 'view.search', 'view.settings', 'guide.previous', 'guide.next',
-              'playback.play', 'recording.schedule', 'recording.status', 'programme.tools',
-              'series.manager', 'developer.menu'),
+    'Guide': ('search.programmes', 'view.search', 'playback.play', 'recording.schedule',
+              'guide.top_navigation', 'guide.controls', 'recording.status', 'programme.tools',
+              'guide.channel_preferences', 'sources.inspect', 'series.manager',
+              'guide.previous', 'guide.next', 'view.settings', 'developer.menu'),
     'Recordings': ('playback.resume', 'search.context'),
     'DVR': ('search.context', *DVR_MORE),
     'Search': (),
