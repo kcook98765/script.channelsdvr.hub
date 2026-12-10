@@ -153,6 +153,20 @@ class MetadataModelsTests(unittest.TestCase):
                          duplicates=0, conflicts=0, station_missing_rows=0,
                          unqualified_airings=0, station_unqualified_rows=0))
 
+    def test_optional_guide_metadata_is_bounded_and_not_required(self) -> None:
+        air = airing(EpisodeTitle="Side story", ContentRating="TV-PG", QualityRating=2.5)
+        result = guide_window([guide_row([air])], self.channels, NS, NOW)
+        self.assertEqual(result.state, DataState.READY)
+        event, = result.items
+        self.assertEqual((event.episode_title, event.content_rating, event.quality_rating),
+                         ("Side story", "TV-PG", 2.5))
+        for value in (False, 0, -1, float('inf'), float('nan'), 120, 'five'):
+            malformed = airing(EpisodeTitle="x" * 161, ContentRating=[], QualityRating=value)
+            result = guide_window([guide_row([malformed])], self.channels, NS, NOW)
+            self.assertEqual(result.state, DataState.READY)
+            event, = result.items
+            self.assertEqual((event.episode_title, event.content_rating, event.quality_rating), ("", "", None))
+
     def test_guide_blank_station_omits_program_ids_without_global_failure(self) -> None:
         batch = guide_window([guide_row([airing(), airing(Time=NOW + 900)], Station="")],
                              self.channels, NS, NOW)

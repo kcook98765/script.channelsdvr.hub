@@ -67,7 +67,7 @@ class Control:
 class WindowXML:
     def __init__(self, *args, **kwargs):
         ids = (100, 110, *range(112, 118), *range(120, 132), *range(140, 144),
-               *range(150, 156), *NAV, *RECORDINGS_TABS, *DVR_TABS, *ACTIONS, *range(400, 406))
+               *range(150, 158), *NAV, *RECORDINGS_TABS, *DVR_TABS, *ACTIONS, *range(400, 406))
         self.controls = {ident: Control() for ident in ids}
         self.serial = 3000
         self.focus_id = 100
@@ -837,7 +837,7 @@ class NavigationTests(unittest.TestCase):
         self.click(308)
         self.assertEqual(w.guide.selection.anchor, repo.now)
         self.assertEqual(w.controls[NOW].properties['setPosition'],
-                         (timeline_x(repo.now, w.guide.viewport, w.guide.span), 332))
+                         (timeline_x(repo.now, w.guide.viewport, w.guide.span), ROW_TOP - 6))
         self.assertEqual(w.controls[NOW].properties['setVisible'], (True,))
         self.assertEqual(w.getFocusId(), 308)
         self.action(UP)  # rail to content
@@ -953,7 +953,7 @@ class NavigationTests(unittest.TestCase):
         with patch.object(w, '_live_session', object()), patch.object(w, 'utc_now', return_value=repo.now + 300) as now:
             paint_clock(w)
             self.assertEqual(w.controls[NOW].properties['setPosition'],
-                             (timeline_x(repo.now + 300, w.guide.viewport, w.guide.span), 332))
+                             (timeline_x(repo.now + 300, w.guide.viewport, w.guide.span), ROW_TOP - 6))
             now.return_value = w.guide.viewport + w.guide.span
             paint_clock(w)
             self.assertEqual(w.controls[NOW].properties['setVisible'], (False,))

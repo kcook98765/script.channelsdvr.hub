@@ -6,14 +6,14 @@ from itertools import chain
 from .event_details_ui import MAX_EVENT_TIME
 from .guide import Cell, local_stamp, time_label
 from .guide_gap import station_label
-from .guide_render import GRID_LEFT, GRID_WIDTH, ROW_PITCH, ROW_TOP, draw
+from .guide_render import AXIS_TOP, GRID_LEFT, GRID_WIDTH, ROW_PITCH, ROW_TOP, draw
 from .pass_browser import display_text
 from .ui_hits import Hit
 from .ui_menu import command, group_label
 from .ui_modal import dialog_for
 from .ui_routes import route_fence
 
-TITLE, METADATA, DESCRIPTION, RANGE, NOW, PANEL = range(150, 156)
+TITLE, METADATA, DESCRIPTION, RANGE, NOW, PANEL, POSTER_WELL, RATINGS = range(150, 158)
 TICK_SECONDS = 1800
 
 
@@ -52,10 +52,20 @@ def _set(w, ident, method, *args):
 
 
 def hide_guide(w):
-    for ident in (TITLE, METADATA, DESCRIPTION, RANGE, NOW, PANEL, *range(126, 132)):
+    _guide_status(w, False)
+    for ident in (TITLE, METADATA, DESCRIPTION, RANGE, NOW, PANEL, POSTER_WELL, RATINGS, *range(126, 132)):
         _set(w, ident, 'setVisible', False)
     if w._guide_line is not None:
         w._render_memo.best_effort(w._guide_line, 'setVisible', False)
+
+
+def _guide_status(w, active):
+    # Keep shared banner/status controls outside the grid and the details panel.
+    # Revert the same two controls when changing views or showing no grid.
+    for ident, top, height in ((114, 178, 30), (113, 207, 26)) if active else (
+            (114, 825, 40), (113, 870, 80)):
+        _set(w, ident, 'setPosition', 80, top)
+        _set(w, ident, 'setHeight', height)
 
 
 def paint_clock(w, *, visible=None):
@@ -72,7 +82,7 @@ def paint_clock(w, *, visible=None):
             right = timeline_x(min(guide.viewport + guide.span, end), guide.viewport, guide.span)
             width = min(4, right - x)
     if x is not None and width > 0:
-        _set(w, NOW, 'setPosition', x, 332)
+        _set(w, NOW, 'setPosition', x, ROW_TOP - 6)
         _set(w, NOW, 'setWidth', width)
         line = w._ensure_guide_line()
         apply = w._render_memo.best_effort
@@ -98,11 +108,12 @@ def paint_guide(w, retained):
     end = min(guide.viewport + guide.span, horizon_end)
     w._label(RANGE, w.t('guide_range', group=group,
                        start=time_label(guide.viewport), end=time_label(end)))
-    for ident in (TITLE, METADATA, DESCRIPTION, RANGE, PANEL):
+    _guide_status(w, True)
+    for ident in (TITLE, METADATA, DESCRIPTION, RANGE, PANEL, POSTER_WELL, RATINGS):
         _set(w, ident, 'setVisible', True)
     axis_right = timeline_x(end, guide.viewport, guide.span)
     for index, (x, caption) in enumerate(time_axis(guide.viewport, guide.span, horizon_end=end)):
-        _set(w, 140 + index, 'setPosition', x, 307)
+        _set(w, 140 + index, 'setPosition', x, AXIS_TOP)
         _set(w, 140 + index, 'setWidth', max(0, min(355, axis_right - x)))
         w._label(140 + index, caption)
 
@@ -167,7 +178,7 @@ def _listing_time(w, seconds):
 def _context(w, retained):
     guide = w.guide
     channel = guide.channel(guide.selection.channel)
-    title = body = metadata = ''
+    title = body = metadata = ratings = ''
     if retained:
         title = w.t('guide_retained_status', status=w.t('guide_unavailable' if w._guide_runtime.error else 'preparing_guide'))
     elif channel is None:
@@ -184,9 +195,18 @@ def _context(w, retained):
             title = display_text(event.title, 180, w.strings) or w.t('untitled')
             end = _listing_time(w, event.end) if event.end is not None else w.t('unknown_end')
             metadata = f'{station}  |  {time_label(event.start)} — {end}'
-            body = display_text(event.description, 320, w.strings) or w.t('no_description')
+            episode = display_text(event.episode_title, 80, w.strings)
+            if episode and episode != title:
+                metadata += f'  ·  {episode}'
+            rating = display_text(event.content_rating, 24, w.strings)
+            quality = event.quality_rating
+            score = (w.t('guide_quality_rating', rating=f'{quality:g}')
+                     if type(quality) in (int, float) and 0 < quality <= 100 else '')
+            ratings = '  ·  '.join(filter(None, (rating, score)))
+            body = display_text(event.description, 360, w.strings) or w.t('no_description')
     w._label(TITLE, title)
     w._label(METADATA, metadata)
+    w._label(RATINGS, ratings)
     _set(w, DESCRIPTION, 'setText', body)
 
 

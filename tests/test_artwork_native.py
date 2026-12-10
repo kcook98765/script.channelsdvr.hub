@@ -10,7 +10,7 @@ from channels_dvr.artwork import ArtBuilder, channel_key, event_key, recording_k
 from channels_dvr.artwork_refs import resolve_reference, first_reference
 from channels_dvr.artwork_ui import ArtworkUI
 from channels_dvr import metadata_models as dto
-from channels_dvr.guide_render import ROW_PITCH, ROW_TOP
+from channels_dvr.guide_render import GUIDE_POSTER, ROW_PITCH, ROW_TOP
 from channels_dvr.models import ChannelKey, Event
 from channels_dvr.normalization import DataState
 
@@ -251,14 +251,14 @@ class GuideArtworkOwnerTests(unittest.TestCase):
         self.assertEqual(logo.values['setImage'], ('http://192.0.2.10:8089/logo',))
         self.assertEqual(controls[120].values['setPosition'], (155, ROW_TOP + 9))
         self.assertEqual(controls[121].values['setPosition'], (88, ROW_TOP + ROW_PITCH + 9))
-        self.assertEqual(preview.values['setPosition'], (1520, 125))
+        self.assertEqual(preview.values['setPosition'], GUIDE_POSTER[:2])
         self.assertEqual(preview.values['setImage'], ('http://192.0.2.10:8089/programme-one',))
 
         art.reset()  # The existing controls need fresh geometry proof after reinitialization.
         fail = Mock(side_effect=RuntimeError('native height setter'))
         with patch.object(preview, 'setHeight', fail):
             art.draw(gui)
-        fail.assert_called_once_with(132)
+        fail.assert_called_once_with(GUIDE_POSTER[3])
         self.assertEqual(preview.values['setVisible'], (False,))
         self.assertEqual(preview.values['setImage'], ('',))
         self.assertEqual(logo.values['setVisible'], (True,))

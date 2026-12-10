@@ -5,7 +5,7 @@ cannot reliably trigger candidate fallback or text reflow through this SDK API.
 """
 from .artwork import ArtKey, channel_key, event_key
 from .artwork_refs import first_reference
-from .guide_render import ROW_PITCH, ROW_TOP, RenderMemo
+from .guide_render import GUIDE_POSTER, ROW_PITCH, ROW_TOP, RenderMemo
 from .ui_text import text
 
 
@@ -181,7 +181,7 @@ class ArtworkUI:
                 return
         ref = self.ready()
         guide = self.window.view == 'Guide'
-        rect = (1520, 125, 300, 132) if guide else (1600, 870, 240, 80)
+        rect = GUIDE_POSTER if guide else (1600, 870, 240, 80)
         if ref and self._preview is None:
             try:
                 self._preview = sdk.ControlImage(*rect, '', aspectRatio=2)

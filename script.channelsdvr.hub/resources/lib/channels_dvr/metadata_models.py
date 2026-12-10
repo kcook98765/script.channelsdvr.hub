@@ -124,6 +124,23 @@ def public_channels(payload: object, namespace: str, *,
     return _batch(items, counts, warnings, partial=bool(counts["conflicts"]))
 
 
+def _guide_display_text(value: object, limit: int) -> str:
+    # Optional display-only fields never change guide coverage/admission.
+    if type(value) is not str or len(value) > limit:
+        return ''
+    try:
+        return _text(value).strip()
+    except ValueError:
+        return ''
+
+
+def _guide_quality(value: object) -> float | None:
+    # Preserve the provider's score without inventing a denominator.
+    if type(value) in (int, float) and 0 < value <= 100 and math.isfinite(value):
+        return float(value)
+    return None
+
+
 def guide_window(payload: object, channels: tuple[Channel, ...], namespace: str,
                   time_s: int, duration: int = 1800, *,
                   require_station: bool = False, art: ArtBuilder | None = None) -> MetadataBatch[Event]:
@@ -220,7 +237,10 @@ def guide_window(payload: object, channels: tuple[Channel, ...], namespace: str,
                 summary = _text(airing.get("Summary", ""))
                 full_summary = _text(airing.get("FullSummary", ""))
                 event = Event(event_id, key, event_start, event_end, title,
-                              full_summary or summary)
+                              full_summary or summary,
+                              _guide_display_text(airing.get('EpisodeTitle'), 160),
+                              _guide_display_text(airing.get('ContentRating'), 24),
+                              _guide_quality(airing.get('QualityRating')))
             except ValueError:
                 counts["invalid_airings"] += 1
                 _warn(warnings, "invalid_guide_airing")

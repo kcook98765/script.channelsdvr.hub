@@ -21,6 +21,7 @@ from .dvr_catalog import ROWS as DVR_ROWS
 from .recordings_catalog import ROWS as RECORDINGS_ROWS
 
 _ROWS = (
+    ('guide_quality_rating', 31026, 'Quality: {rating}'),
     ('favourite_menu', 31020, 'Add shortcut to Kodi Favourites'),
     ('favourite_exists', 31021, 'This shortcut is already in Kodi Favourites.'),
     ('favourite_added', 31022, 'Shortcut added. Find it in Kodi Favourites.'),

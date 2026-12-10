@@ -28,6 +28,9 @@ class Event:
     end: int | None
     title: str
     description: str = ""
+    episode_title: str = ""
+    content_rating: str = ""
+    quality_rating: float | None = None
 
 
 @dataclass(frozen=True)
