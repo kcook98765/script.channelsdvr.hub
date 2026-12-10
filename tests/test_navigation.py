@@ -3308,6 +3308,16 @@ class SourcesInspectTests(unittest.TestCase):
         self.assertNotIn('[B]', self.dialog.textviewer.call_args.args[1])
         self.dialog.yesno.assert_not_called()
 
+    def test_inventory_labels_verified_source_names_without_changing_groups(self):
+        from channels_dvr.sources_ui import show
+        rows = (replace(self.rows[0], source_name="Roof [A]"), *self.rows[1:])
+        self.window._live_session.channel_inventory.return_value = (rows, 4, False)
+        self.dialog.select.side_effect = (1, -1)
+        show(self.window, self.gui)
+        self.assertEqual(self.dialog.select.call_args.args[1],
+                         ['Overview and coverage', 'Roof ［A］ | 1 listed', 'Source 2 | 2 listed'])
+        self.assertEqual(self.dialog.textviewer.call_args.args[0], 'Roof ［A］ | 1 listed')
+
     def test_snapshot_change_and_different_config_abort_browsing(self):
         from channels_dvr.sources_ui import show
         self.dialog.select.return_value = 1

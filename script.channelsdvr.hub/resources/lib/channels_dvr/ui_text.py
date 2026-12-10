@@ -28,6 +28,7 @@ _ROWS = (
     ('hub_time_24h', 31134, '24-hour'),
     ('hub_time_offset', 31135, 'UTC offset'),
     ('hub_time_offset_always', 31136, 'Always show'),
+    ('source_duplicate_name', 31140, '{name} ({fallback})'),
     ('hub_time_offset_needed', 31137, 'Show for repeated local times'),
     ('hub_time_help', 31138, 'Changes times throughout Hub. Dates follow Kodi regional settings. Close and reopen Hub to apply.'),
     ('hub_time_offset_help', 31139, 'Show the time zone offset for every time, or only when a local clock time repeats after a clock change. Close and reopen Hub to apply.'),

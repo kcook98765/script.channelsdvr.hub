@@ -1,6 +1,6 @@
 """Immutable, source-aware offline records; timestamps are UTC epoch seconds."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 import math
 
@@ -18,6 +18,8 @@ class Channel:
     number: str
     name: str
     groups: tuple[str, ...] = ()
+    # Server-provided display label only; not identity, admission or telemetry.
+    source_name: str = field(default="", compare=False, repr=False)
 
 
 @dataclass(frozen=True)

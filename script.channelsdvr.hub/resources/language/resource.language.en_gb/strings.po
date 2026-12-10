@@ -2534,3 +2534,7 @@ msgstr ""
 msgctxt "#31139"
 msgid "Show the time zone offset for every time, or only when a local clock time repeats after a clock change. Close and reopen Hub to apply."
 msgstr ""
+
+msgctxt "#31140"
+msgid "{name} ({fallback})"
+msgstr ""

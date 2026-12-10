@@ -1,4 +1,5 @@
 """Read-only Sources & channels dialog over the current scoped catalog."""
+from .guide_projection import ChannelProjection
 from .pass_browser import display_text
 from .ui_menu import command
 from .ui_modal import dialog_for
@@ -37,7 +38,7 @@ def show(w, gui):
     channels, hidden, retained = inventory
     groups = {}
     for channel in channels:
-        groups.setdefault(channel.key.source_id, []).append(channel)
+        groups.setdefault((channel.key.namespace, channel.key.source_id), []).append(channel)
     counts = w.t('sources_counts', sources=len(groups), channels=len(channels),
                  hidden=hidden if hidden is not None else w.t('unknown'))
     status = w.t('sources_retained' if retained else 'sources_loaded')
@@ -47,7 +48,8 @@ def show(w, gui):
         return
 
     entries = tuple(groups.items())[:MAX_SOURCES]
-    choices = tuple((i, w.t('sources_row', source=w.t('source_ordinal', ordinal=i+1), count=len(rows)))
+    projection = ChannelProjection(w.strings).update(channels)
+    choices = tuple((i, w.t('sources_row', source=projection.source_label(rows[0].key), count=len(rows)))
                     for i, (_, rows) in enumerate(entries))
     if len(groups) > len(entries):
         summary += '\n' + w.t('sources_limit', count=len(entries))

@@ -22,7 +22,7 @@ class ModelTests(unittest.TestCase):
     def test_exact_fields_and_frozen_records(self):
         expected = {
             ChannelKey: "namespace source_id channel_id",
-            Channel: "key number name groups",
+            Channel: "key number name groups source_name",
             Event: "id channel start end title description episode_title content_rating quality_rating",
             Recording: ("id title show season episode is_movie created duration watched resume "
                         "namespace provenance show_id watched_known resume_known"),
