@@ -52,35 +52,61 @@ def show(w, gui):
     if len(groups) > len(entries):
         summary += '\n' + w.t('sources_limit', count=len(entries))
     labels = [w.t('sources_overview'), *(label for _, label in choices)]
-    picked = command((('overview', 'sources_overview'), *choices), dialog.select(heading, labels))
-    if picked is None:
-        return
-    if not _unchanged(w, session, inventory):
-        dialog.ok(heading, w.t('sources_changed'))
-        return
-    if picked == 'overview':
-        dialog.textviewer(heading, summary)
-        return
-    _, rows = entries[picked]
-    source_heading = choices[picked][1]
-    if len(rows) > CHANNELS_PER_PAGE:
+    source_choices = (('overview', 'sources_overview'), *choices)
+
+    def check():
+        if _unchanged(w, session, inventory):
+            return True
+        if not w._closed:
+            dialog.ok(heading, w.t('sources_changed'))
+        return False
+
+    source_index = 0
+    while True:
+        answer = dialog.select(heading, labels, preselect=source_index)
+        picked = command(source_choices, answer)
+        if picked is None or not check():
+            return
+        source_index = answer
+        if picked == 'overview':
+            dialog.textviewer(heading, summary)
+            if not check():
+                return
+            continue
+        _, rows = entries[picked]
+        source_heading = choices[picked][1]
+        if len(rows) <= CHANNELS_PER_PAGE:
+            dialog.textviewer(source_heading, _page(w, rows, summary))
+            if not check():
+                return
+            continue
         ranges = tuple((start, w.t('sources_channel_range', first=start + 1,
                                    last=min(start + CHANNELS_PER_PAGE, len(rows)), total=len(rows)))
                        for start in range(0, len(rows), CHANNELS_PER_PAGE))
-        start = command(ranges, dialog.select(source_heading, [label for _, label in ranges]))
-        if start is None:
-            return
-        if not _unchanged(w, session, inventory):
-            dialog.ok(heading, w.t('sources_changed'))
-            return
-        summary += '\n' + ranges[start // CHANNELS_PER_PAGE][1]
-    else:
-        start = 0
+        page_labels = [label for _, label in ranges]
+        page_index = 0
+        while True:
+            answer = dialog.select(source_heading, page_labels, preselect=page_index)
+            start = command(ranges, answer)
+            if start is None:
+                if not check():
+                    return
+                break
+            if not check():
+                return
+            page_index = answer
+            page_summary = summary + '\n' + page_labels[page_index]
+            dialog.textviewer(source_heading, _page(w, rows[start:start + CHANNELS_PER_PAGE], page_summary))
+            if not check():
+                return
+
+
+def _page(w, rows, summary):
     lines = []
-    for row in rows[start:start + CHANNELS_PER_PAGE]:
+    for row in rows:
         mapping = ('sources_guide_mapped' if 'Guide station present' in row.groups else
                    'sources_guide_missing' if 'Guide station missing' in row.groups else 'sources_guide_unknown')
         number = display_text(row.number, 24, w.strings) or w.t('unknown')
         name = display_text(row.name, 100, w.strings) or number
         lines.append(w.t('sources_channel_row', number=number, name=name, mapping=w.t(mapping)))
-    dialog.textviewer(source_heading, summary + '\n\n' + '\n'.join(lines))
+    return summary + '\n\n' + '\n'.join(lines)

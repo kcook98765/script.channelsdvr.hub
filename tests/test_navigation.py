@@ -3225,7 +3225,7 @@ class SourcesInspectTests(unittest.TestCase):
 
     def test_inventory_preserves_visibility_and_reported_station_status_without_exposing_ids(self):
         from channels_dvr.sources_ui import show
-        self.dialog.select.return_value = 2
+        self.dialog.select.side_effect = (2, -1)
         show(self.window, self.gui)
         self.assertEqual(self.dialog.select.call_args.args[1],
                          ['Overview and coverage', 'Source 1 | 1 listed', 'Source 2 | 2 listed'])
@@ -3236,7 +3236,7 @@ class SourcesInspectTests(unittest.TestCase):
         self.assertIn('No guide station assigned', body)
         self.assertIn('Guide station unknown', body)
         self.assertNotIn('One', body)
-        self.dialog.select.return_value = 1
+        self.dialog.select.side_effect = (1, -1)
         show(self.window, self.gui)
         self.assertIn('［B］One［/B］', self.dialog.textviewer.call_args.args[1])
         self.assertNotIn('[B]', self.dialog.textviewer.call_args.args[1])
@@ -3264,9 +3264,9 @@ class SourcesInspectTests(unittest.TestCase):
     def test_long_lineup_can_open_the_last_page_without_a_network_read(self):
         from channels_dvr.sources_ui import show
         self._long_lineup()
-        self.dialog.select.side_effect = (1, 3)
+        self.dialog.select.side_effect = (1, 3, -1, -1)
         show(self.window, self.gui)
-        self.assertEqual(self.dialog.select.call_args.args[1], [
+        self.assertEqual(self.dialog.select.call_args_list[1].args[1], [
             'Channels 1–50 of 155', 'Channels 51–100 of 155',
             'Channels 101–150 of 155', 'Channels 151–155 of 155'])
         body = self.dialog.textviewer.call_args.args[1]
@@ -3283,3 +3283,14 @@ class SourcesInspectTests(unittest.TestCase):
         show(self.window, self.gui)
         self.dialog.textviewer.assert_not_called()
         self.assertIn('channel list changed', self.dialog.ok.call_args.args[1])
+
+    def test_back_returns_to_the_same_page_then_source(self):
+        from channels_dvr.sources_ui import show
+        self._long_lineup()
+        self.dialog.select.side_effect = (1, 3, -1, -1)
+        show(self.window, self.gui)
+        calls = self.dialog.select.call_args_list
+        self.assertEqual([c.kwargs['preselect'] for c in calls], [0, 0, 3, 1])
+        self.assertEqual(calls[2].args[0], 'Source 1 | 155 listed')
+        self.assertEqual(calls[3].args[0], 'Sources & channels')
+        self.dialog.textviewer.assert_called_once()
