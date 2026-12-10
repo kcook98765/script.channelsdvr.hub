@@ -17,6 +17,7 @@ LABELS = MappingProxyType({
     'selection.page-up': 'previous_page', 'selection.page-down': 'next_page',
     **ui_search.LABELS,
     **ui_recordings.LABELS, 'guide.collection': 'collection',
+    'guide.library': 'guide_library_copies',
     'guide.controls': 'guide_controls',
     'guide.top_navigation': 'guide_top_navigation',
     'guide.channel_preferences': 'hub_channel_prefs',
@@ -32,7 +33,7 @@ LABELS = MappingProxyType({
 CONNECTION_ACTIONS = frozenset(code for code, _ in CONNECTION)
 MORE_COMMANDS = {
     'Dashboard': ('connection.status', 'developer.menu'),
-    'Guide': ('search.programmes', 'view.search', 'playback.play', 'recording.schedule',
+    'Guide': ('search.programmes', 'guide.library', 'view.search', 'playback.play', 'recording.schedule',
               'guide.top_navigation', 'guide.controls', 'recording.status', 'programme.tools',
               'guide.channel_preferences', 'sources.inspect', 'series.manager',
               'guide.previous', 'guide.next', 'view.settings', 'developer.menu'),
@@ -44,7 +45,7 @@ MORE_COMMANDS = {
 
 SELECTION_COMMANDS = frozenset(('selection.activate', 'selection.open', 'selection.info', 'window.actions',
                                 'playback.play', 'playback.resume', 'recording.schedule', 'recording.status', 'programme.tools',
-                                'search.reveal', 'series.manager', 'dvr.manage', 'dvr.advanced', 'dvr.status'))
+                                'search.reveal', 'series.manager', 'dvr.manage', 'dvr.advanced', 'dvr.status', 'guide.library'))
 
 
 def more_entries(w):
@@ -120,6 +121,9 @@ def command_label(w, code):
         return label if view == 'Dashboard' else None
     if code == 'connection.configure' and view == 'Dashboard':
         return 'dashboard_configure'
+    if code == 'guide.library':
+        return label if (view == 'Guide' and callable(w._library_actions.rpc)
+                         and w.selected_indexed_event() is not None) else None
     if code == 'guide.top_navigation':
         return label if view == 'Guide' else None
     if code.startswith('guide.'):
@@ -172,7 +176,7 @@ def command_label(w, code):
 def _guide_ok_entries(w):
     # The six-button remote needs the same actions without leaving the grid.
     # Unlike the footer's More menu, mirror the useful direct controls here.
-    first = ('selection.open', 'playback.play', 'recording.schedule', 'search.programmes',
+    first = ('selection.open', 'guide.library', 'playback.play', 'recording.schedule', 'search.programmes',
              'guide.now', 'guide.time', 'guide.collection')
     yield from ((code, label) for code in first if (label := command_label(w, code)) is not None)
     yield from ((code, label) for code, label in more_entries(w) if code not in first)
@@ -194,7 +198,7 @@ def main_menu(w, gui, origin, *, guide_ok=False):
             execute_command(w, gui, selected, origin=origin)
 
 
-def execute_command(w, gui, selected, *, origin=100, guide_ok=False):
+def execute_command(w, gui, selected, *, origin=100, guide_ok=False, guide_pointer=False):
     """Owner rechecks eligibility even after a matched immutable activation."""
     w._dispatcher.assert_owner()
     if selected == 'view.scheduled':
@@ -252,7 +256,7 @@ def execute_command(w, gui, selected, *, origin=100, guide_ok=False):
     if selected == 'dashboard.refresh':
         w._dashboard_ui.refresh()
     else:
-        _execute_workflow(w, gui, selected, origin, guide_ok=guide_ok)
+        _execute_workflow(w, gui, selected, origin, guide_ok=guide_ok, guide_pointer=guide_pointer)
     if not w._closed and layout is w._chrome.layout:
         w.render()
         # Address entry alone never opts into the live connection. Put focus
@@ -266,10 +270,10 @@ def execute_command(w, gui, selected, *, origin=100, guide_ok=False):
     return True
 
 
-def _execute_workflow(w, gui, selected, origin, *, guide_ok=False):
+def _execute_workflow(w, gui, selected, origin, *, guide_ok=False, guide_pointer=False):
     if selected in ('selection.activate', 'selection.open', 'selection.info'):
-        if guide_ok and selected == 'selection.activate':
-            if w._playback_ui.request_guide_ok():
+        if guide_ok or guide_pointer:
+            if guide_ok and w._playback_ui.request_guide_ok():
                 return
             event = w.selected_indexed_event()
             if (event is not None and w._current_data().can_browse
@@ -277,6 +281,8 @@ def _execute_workflow(w, gui, selected, origin, *, guide_ok=False):
                 main_menu(w, gui, origin, guide_ok=True)
                 return
         w._details(allow_search_action=selected != 'selection.info', origin=origin)
+    elif selected == 'guide.library':
+        w._library_actions.show(w, gui)
     elif selected == 'kodi.favourites':
         dialog = dialog_for(w, gui)
         entries = (('Guide', 'guide'), ('Recordings', 'recordings'))

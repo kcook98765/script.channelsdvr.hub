@@ -2578,3 +2578,43 @@ msgstr ""
 msgctxt "#31150"
 msgid "OK: Watch live when available, otherwise actions | Info: details | {footer}"
 msgstr ""
+
+msgctxt "#31151"
+msgid "Kodi library copies…"
+msgstr ""
+
+msgctxt "#31152"
+msgid "Possible Kodi library matches"
+msgstr ""
+
+msgctxt "#31153"
+msgid "No matching title in the Kodi library."
+msgstr ""
+
+msgctxt "#31154"
+msgid "Kodi has the show, but no matching episode was found."
+msgstr ""
+
+msgctxt "#31155"
+msgid "Too many matching copies to list here. Search in Kodi Videos."
+msgstr ""
+
+msgctxt "#31156"
+msgid "{title} (copy {number})"
+msgstr ""
+
+msgctxt "#31157"
+msgid "View Kodi copy details"
+msgstr ""
+
+msgctxt "#31158"
+msgid "Play Kodi copy"
+msgstr ""
+
+msgctxt "#31159"
+msgid "Could not recheck this Kodi copy. Open Programme actions again."
+msgstr ""
+
+msgctxt "#31160"
+msgid "Kodi could not open this copy for playback."
+msgstr ""

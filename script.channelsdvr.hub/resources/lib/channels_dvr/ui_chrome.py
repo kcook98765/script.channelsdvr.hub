@@ -316,9 +316,9 @@ class WindowChrome:
             if self.w.view == 'Guide':
                 self.w.render()  # Rebind preview to the clicked airing before opening details.
             self._set_focus(CONTENT)
-            # This is intentionally a new selection. Only normal read/open is
-            # dispatched, never the former selection's toolbar intent.
-            return execute_command(self.w, gui, 'selection.open')
+            # The exact clicked airing owns this new action menu. A pointer
+            # never invokes the optional remote OK-to-Watch shortcut.
+            return execute_command(self.w, gui, 'selection.open', guide_pointer=self.w.view == 'Guide')
         label = command_label(self.w, code)
         if label is None or not activation.matches(self._activation(ident, code, label)):
             return False

@@ -30,39 +30,50 @@ def _key(value):
     return _clean(value).casefold()
 
 
-def _query(rpc, method, title, show_id=None):
-    collection, id_field = _QUERY[method]
-    if not title or ((method == EPISODES) != (type(show_id) is int and show_id > 0)):
-        raise ValueError('invalid library lookup')
-    params = {'properties': ['title'], 'limits': {'start': 0, 'end': 2},
-              'filter': {'field': 'title', 'operator': 'is', 'value': title}}
-    if method == EPISODES:
-        params['tvshowid'] = show_id
+def rpc_result(rpc, method, params):
     raw = rpc(json.dumps({'jsonrpc': '2.0', 'id': 1, 'method': method, 'params': params}))
     if type(raw) is not str or len(raw) > 32768:
         raise ValueError('library result')
     envelope = json.loads(raw)
     if not isinstance(envelope, dict) or 'error' in envelope or envelope.get('id') != 1:
         raise ValueError('library result')
-    result = envelope.get('result')
+    return envelope.get('result')
+
+
+def _library_rows(rpc, method, title, show_id=None, *, extra=(), cap=2):
+    collection, id_field = _QUERY[method]
+    if not title or ((method == EPISODES) != (type(show_id) is int and show_id > 0)):
+        raise ValueError('invalid library lookup')
+    params = {'properties': ['title', *extra], 'limits': {'start': 0, 'end': cap},
+              'filter': {'field': 'title', 'operator': 'is', 'value': title}}
+    if method == EPISODES:
+        params['tvshowid'] = show_id
+    result = rpc_result(rpc, method, params)
     if not isinstance(result, dict) or not isinstance(result.get('limits'), dict):
         raise ValueError('library response')
     limits = result['limits']
     total = limits.get('total')
     rows = result.get(collection, [])
     if (type(total) is not int or total < 0 or not isinstance(rows, list)
-            or len(rows) != min(total, 2) or limits.get('start') != 0
+            or len(rows) != min(total, cap) or limits.get('start') != 0
             or limits.get('end') != len(rows)):
         raise ValueError('library bounds')
-    ids = []
+    seen = set()
     for row in rows:
         if not isinstance(row, dict) or type(row.get(id_field)) is not int or row[id_field] < 1:
             raise ValueError('library row')
         if _key(row.get('title')) != _key(title):
             # Do not trust a fuzzy/wildcard substitution, even if returned by Kodi.
             raise ValueError('inexact library search')
-        ids.append(row[id_field])
-    return tuple(ids)
+        if row[id_field] in seen:
+            raise ValueError('repeated library row')
+        seen.add(row[id_field])
+    return tuple(rows), total
+
+
+def _query(rpc, method, title, show_id=None):
+    rows, _ = _library_rows(rpc, method, title, show_id)
+    return tuple(row[_QUERY[method][1]] for row in rows)
 
 
 def lookup(rpc, title, subtitle, active=lambda: True):

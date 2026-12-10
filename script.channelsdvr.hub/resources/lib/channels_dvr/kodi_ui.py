@@ -22,6 +22,7 @@ from .guide_gap import show_station_gap
 from .guide_render import RenderMemo, draw
 from .guide_screen import LOCAL_MATCH, hide_guide, paint_clock, paint_guide, station_rows
 from .guide_library_match import IdleLibraryMatch
+from .guide_library_actions import LibraryActions
 from .guide_fixtures import cancel_large, install_fixture, tick_large
 from .hub_session_ui import HubSessionUI
 from .library import LibraryBrowser, PAGE_ROWS
@@ -134,6 +135,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
         self._artwork_ui = ArtworkUI(self)
         self._guide_library_match = IdleLibraryMatch(getattr(xbmc, "executeJSONRPC", None))
         self._guide_match_text = None
+        self._library_actions = LibraryActions(getattr(xbmc, "executeJSONRPC", None))
         self._guide_match_enabled = None
         self._playback_ui = PlaybackUI(self)
         self._dashboard_ui = DashboardUI(self, timestamp=self._dashboard_timestamp)
