@@ -1828,7 +1828,7 @@ msgid "Confirm this exact pass and displayed scope? Managing an existing pass sa
 msgstr ""
 
 msgctxt "#30650"
-msgid "Read only: unsupported rule, pending operation, or management consent required. Only Name, Pause, Resume and Remove are supported; advanced conditions and options cannot be edited."
+msgid "Read only: unsupported rule, pending operation, or management consent required. Only Name, nonnegative Padding, Pause, Resume and Remove are supported. Conditions and retention are not changed here."
 msgstr ""
 
 msgctxt "#30651"
@@ -1873,6 +1873,14 @@ msgstr ""
 
 msgctxt "#30661"
 msgid "Name unchanged. No change was sent."
+msgstr ""
+
+msgctxt "#30662"
+msgid "Save this padding for this pass? {field}: {before} → {after} seconds. Other settings stay unchanged. This can affect future recordings."
+msgstr ""
+
+msgctxt "#30663"
+msgid "Enter a different whole number from 0 to 18000 seconds. No change was sent."
 msgstr ""
 
 msgctxt "#30700"

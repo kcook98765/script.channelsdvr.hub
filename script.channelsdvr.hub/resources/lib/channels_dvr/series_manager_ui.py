@@ -14,7 +14,7 @@ from .pass_browser import utc
 from .series_manager_presentation import (rule_label, rule_details, episode_label, episode_details,
                                         text_pages, RowPages, MAX_READER_BYTES)
 
-ACTION_KEYS = {'create': 'series_create', 'adopt': 'series_adopt', 'rename': 'series_rename',
+ACTION_KEYS = {'create': 'series_create', 'adopt': 'series_adopt', 'rename': 'series_rename', 'padding': 'pass_draft_padding',
     'pause': 'series_pause', 'resume': 'series_resume', 'remove': 'series_remove',
     'refresh_consent': 'series_reconfirm'}
 
@@ -421,6 +421,29 @@ class SeriesManagerUI:
             self._queue(generation, 'abort')
             return
         values = dict(token=result.token, confirmed=True)
+        if action == 'padding':
+            snapshot = result.row.payload()
+            keys = (('PaddingStart', 'pass_draft_padding_start'), ('PaddingEnd', 'pass_draft_padding_end'))
+            field = command(keys, self._modal(generation, 'select', self.t('pass_draft_padding'),
+                                               [self.t(label) for _, label in keys]))
+            if field is None or not self._review_current(generation):
+                self._queue(generation, 'abort')
+                return
+            previous = snapshot[field]
+            value = self._modal(generation, 'input', self.t(dict(keys)[field]) + ' (0–18000 s)',
+                                defaultt=str(previous))
+            if not (type(value) is str and value.isascii() and value.isdecimal()
+                    and len(value) <= 5 and int(value) <= 18000 and int(value) != previous):
+                if value:
+                    self._modal(generation, 'ok', self.t('pass_draft_padding'), self.t('series_padding_invalid'))
+                self._queue(generation, 'abort')
+                return
+            values['padding'] = {field: int(value)}
+            heading = self.t(dict(keys)[field])
+            message = self.t('series_padding_confirm', field=heading, before=previous, after=int(value))
+            answer = self._modal(generation, 'yesno', heading, message, defaultbutton=self._default_no)
+            self._queue(generation, action if answer is True else 'abort', **values if answer is True else {})
+            return
         if action == 'rename':
             old_name = result.row.payload()['Name']
             name = self._modal(generation, 'input', self.t('series_rename'), defaultt=old_name)

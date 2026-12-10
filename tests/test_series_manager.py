@@ -122,6 +122,11 @@ class FakeBackend:
                             assert set(new) == set(row)
                             assert all(new[k] == row[k] for k in row if k != 'Name')
                             row['Name'] = new['Name']
+                        elif proof.operation == 'padding':
+                            new = json.loads(proof.body)
+                            assert set(new) == set(row)
+                            assert all(new[k] == row[k] for k in row if k not in ('PaddingStart', 'PaddingEnd'))
+                            row.update(new)
                         else:
                             row['Paused'] = proof.operation == 'pause'
                         row['UpdatedAt'] += 1
@@ -210,6 +215,28 @@ class ManagerTests(unittest.TestCase):
         self.assertEqual(self.store.record('rule-A')['last']['FutureMetadata'], {'significant': [None, False, 0, 'value']})
         self.assertEqual(len(self.store.root['history']), 5)
 
+    def test_padding_save_preserves_conditions_retention_and_unknown_fields(self):
+        original = self.backend.rows[0]
+        original.update(KeepOnly='last', KeepNum=3, PaddingStart=18001, Unknown=[None, False, 0])
+        self.adopt()
+        baseline = deepcopy(original)
+        view = self.commands.details('rule-A')
+        self.assertIn('padding', view.actions)
+        self.commands.execute('padding', token=view.token, confirmed=True, padding={'PaddingEnd': 120})
+        self.assertEqual(self.backend.rows[0], dict(baseline, UpdatedAt=baseline['UpdatedAt']+1, PaddingEnd=120))
+        self.assertEqual(self.backend.writes, ['padding'])
+        self.assertIsNone(self.store.root['pending'])
+
+    def test_padding_rejects_noop_invalid_ranges_and_retention_before_intent(self):
+        self.adopt()
+        for draft in ({'PaddingEnd': self.backend.rows[0]['PaddingEnd']}, {'PaddingEnd': True},
+                      {'PaddingEnd': -30}, {'PaddingEnd': 18001}, {'KeepNum': 5}, {}):
+            view = self.commands.details('rule-A')
+            with self.assertRaises(ManagerError):
+                self.commands.execute('padding', token=view.token, confirmed=True, padding=draft)
+        self.assertEqual(self.backend.writes, [])
+        self.assertEqual(len(self.store.root['history']), 1)
+
     def test_unmanaged_update_blocked(self):
         view = self.commands.details('rule-A')
         with self.assertRaises(ManagerError):
@@ -225,7 +252,7 @@ class ManagerTests(unittest.TestCase):
         view = self.commands.details('rule-A')
         self.assertEqual(view.actions, ('refresh_consent',))
         self.commands.execute('refresh_consent', token=view.token, confirmed=True)
-        self.assertEqual(self.commands.details('rule-A').actions, ('rename', 'pause', 'remove'))
+        self.assertEqual(self.commands.details('rule-A').actions, ('rename', 'padding', 'pause', 'remove'))
         self.assertEqual(self.store.record('rule-A')['initial']['Name'], 'Provider title')
 
     def test_source_actual_drift_blocks_before_intent(self):
@@ -838,6 +865,29 @@ class UITests(unittest.TestCase):
         self.answers = [1]
         self.ui.poll()
         self.assertEqual(self.calls[-1][0], 'abort')
+    def test_padding_review_only_queues_the_exact_field_after_explicit_yes(self):
+        self.answers = [0]
+        self.ui.request()
+        row = rule_rows([full()])[0]
+        for confirmed in (False, True):
+            self.answers = [0, 1]
+            self.results = [ManagerView('details', row=row, token='a'*64, actions=('padding',))]
+            original = self.ui._modal
+            def modal(generation, method, *args, **kwargs):
+                if method == 'input':
+                    self.assertEqual(kwargs['defaultt'], '0')
+                    return '90'
+                if method == 'yesno':
+                    self.assertEqual(kwargs['defaultbutton'], 10)
+                    self.assertIn('0 → 90 seconds', args[1])
+                    return confirmed
+                return original(generation, method, *args, **kwargs)
+            self.ui._modal = modal
+            self.ui.poll()
+            self.ui._modal = original
+            self.assertEqual(self.calls[-1], ('padding', {'token':'a'*64, 'confirmed':True,
+                'padding':{'PaddingEnd': 90}}) if confirmed else ('abort', {}))
+
     def test_disconnect_before_result_revokes_ui(self):
         self.answers = [0]
         self.ui.request()

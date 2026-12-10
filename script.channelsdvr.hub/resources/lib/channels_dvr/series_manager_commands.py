@@ -110,7 +110,7 @@ class SeriesManagerCommands:
                         activity_blocked = True
                     need(self._status(client) == actual, 'source')
                     if not activity_blocked:
-                        actions = ('rename', 'resume' if snap.payload()['Paused'] else 'pause', 'remove')
+                        actions = ('rename', 'padding', 'resume' if snap.payload()['Paused'] else 'pause', 'remove')
             if actions:
                 token = secrets.token_hex(32)
                 self._review = Review(token, self._clock(), actual, 'details', snapshot=snap, drift=drift)
@@ -145,10 +145,10 @@ class SeriesManagerCommands:
         self._review = None
         return ManagerView('abort')
 
-    def execute(self, operation, *, token=None, confirmed=False, name=None):
+    def execute(self, operation, *, token=None, confirmed=False, name=None, padding=None):
         self.dispatch_possible = False
         try:
-            return self._execute(operation, token=token, confirmed=confirmed, name=name)
+            return self._execute(operation, token=token, confirmed=confirmed, name=name, padding=padding)
         except SeriesContractError:
             self.store.quarantine()
             raise ManagerError('schema') from None
@@ -157,7 +157,8 @@ class SeriesManagerCommands:
                 self.store.quarantine()
             raise
 
-    def _execute(self, operation, *, token=None, confirmed=False, name=None):
+    def _execute(self, operation, *, token=None, confirmed=False, name=None, padding=None):
+        need(padding is None or operation == 'padding', 'unsupported')
         review, self._review = self._review, None  # Consume once, including No/stale/failure.
         need(confirmed is True, 'consent')
         need(review is not None and token == review.token and type(token) is str, 'stale')
@@ -197,11 +198,17 @@ class SeriesManagerCommands:
             else:
                 need(record is not None and not record['removed'] and not review.drift, 'consent')
                 need(canonical(record['last']) == before._json, 'stale')
-                need(operation in {'rename', 'pause', 'resume', 'remove'}, 'unsupported')
+                need(operation in {'rename', 'padding', 'pause', 'resume', 'remove'}, 'unsupported')
                 associated_inactive(client.jobs(), client.public_jobs(), row.key, self._clock())
                 if operation == 'rename':
                     text(name, 4096)
                     body = contracts.rename_payload(RuleRef.from_snapshot(before, client.binding), before, client.binding, name)
+                elif operation == 'padding':
+                    # Reject invalid or unchanged input before burning intent.
+                    need(type(padding) is dict and bool(padding) and set(padding) <= contracts.PADDING
+                         and all(type(v) is int and 0 <= v <= 18000 for v in padding.values()), 'unsupported')
+                    need(any(before.payload()[k] != v for k, v in padding.items()), 'unchanged')
+                    body = contracts.padding_payload(before, padding)
                 elif operation in {'pause', 'resume'}:
                     need(before.payload()['Paused'] is (operation == 'resume'), 'stale')
         need(self._status(client) == actual, 'source')
@@ -256,7 +263,8 @@ class SeriesManagerCommands:
             assert before is not None
             after = RuleSnapshot.parse(self._fresh(client, before.payload()['ID']).payload())
             contracts.validate_mutation(before, SparseMutationReply.parse(reply), after, operation,
-                                        planned_name=name if operation == 'rename' else None)
+                                        planned_name=name if operation == 'rename' else None,
+                                        planned_body=body if operation == 'padding' else None)
             need(self._status(client) == actual, 'source')
             self.store.finish(after)
         return ManagerView(operation)

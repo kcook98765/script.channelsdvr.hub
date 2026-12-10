@@ -49,12 +49,17 @@ def validate_sparse_reply(reply, after, owned_id):
             require(False)  # Unknown fields may NOT be silently omitted.
 
 
-def validate_readback(before, after, operation, *, planned_name=None):
+def validate_readback(before, after, operation, *, planned_name=None, planned_body=None):
     require(type(before) is RuleSnapshot and type(after) is RuleSnapshot, 'shape')
-    require(operation in ('pause', 'resume', 'rename'), 'shape')
+    require(operation in ('pause', 'resume', 'rename', 'padding'), 'shape')
     b, a = before.payload(), after.payload()
     require(set(a) == set(b))
     require(a['UpdatedAt'] >= b['UpdatedAt'])
+    if operation == 'padding':
+        expected = validate_padding_payload(before, planned_body)
+        expected['UpdatedAt'] = a['UpdatedAt']
+        require(canonical(a) == canonical(expected))
+        return
     changed = 'Name' if operation == 'rename' else 'Paused'
     if operation == 'rename':
         text(planned_name, 4096); require(a['Name'] == planned_name)
@@ -63,8 +68,8 @@ def validate_readback(before, after, operation, *, planned_name=None):
     require(all(canonical(a[k]) == canonical(b[k]) for k in b if k not in (changed, 'UpdatedAt')))
 
 
-def validate_mutation(before, reply, after, operation, *, planned_name=None):
-    validate_readback(before, after, operation, planned_name=planned_name)
+def validate_mutation(before, reply, after, operation, *, planned_name=None, planned_body=None):
+    validate_readback(before, after, operation, planned_name=planned_name, planned_body=planned_body)
     validate_sparse_reply(reply, after, before.payload()['ID'])
 
 
@@ -90,3 +95,25 @@ def validate_remove_reply(reply, before=None):
     require(type(before) is RuleSnapshot, 'shape')
     sparse = reply if type(reply) is SparseMutationReply else SparseMutationReply.parse(reply)
     validate_sparse_reply(sparse, before, before.payload()['ID'])
+
+PADDING = frozenset(('PaddingStart', 'PaddingEnd'))
+
+
+def padding_payload(before, values):
+    # Qualified nonnegative Series padding only. A fresh full snapshot, not
+    # JSON from the GUI, supplies every field outside this allowlist.
+    require(type(before) is RuleSnapshot and type(values) is dict and 0 < len(values) <= 2
+            and set(values) <= PADDING, 'shape')
+    require(all(type(value) is int and 0 <= value <= 18000 for value in values.values()), 'shape')
+    payload = before.payload()
+    require(any(payload[key] != value for key, value in values.items()))
+    payload.update(values)
+    return payload
+
+def validate_padding_payload(before, planned):
+    original = before.payload()
+    require(type(planned) is dict and set(planned) == set(original), 'shape')
+    expected = padding_payload(before, {k: planned[k] for k in PADDING
+                                         if canonical(planned[k]) != canonical(original[k])})
+    require(canonical(planned) == canonical(expected), 'shape')
+    return expected

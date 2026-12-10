@@ -3,7 +3,7 @@ CREATE = 'dvr_allow_pass_create'
 CHANGE = 'dvr_allow_pass_changes'
 REMOVE = 'dvr_allow_pass_remove'
 PROGRAMME_WRITES = {'save': CREATE, 'remove': REMOVE}
-SERIES_WRITES = {'create': CREATE, 'rename': CHANGE, 'pause': CHANGE, 'resume': CHANGE,
+SERIES_WRITES = {'create': CREATE, 'rename': CHANGE, 'padding': CHANGE, 'pause': CHANGE, 'resume': CHANGE,
                  'adopt': CHANGE, 'refresh_consent': CHANGE, 'remove': REMOVE}
 
 

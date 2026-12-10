@@ -32,7 +32,7 @@ class SeriesManagerWorker:
             if operation != 'browse' or values:
                 return False
         elif operation not in {'list', 'status', 'details', 'prepare', 'abort', 'create', 'adopt',
-                             'refresh_consent', 'rename', 'pause', 'resume', 'remove'}:
+                             'refresh_consent', 'rename', 'padding', 'pause', 'resume', 'remove'}:
             return False
         with self._condition:
             # An unread result retains the sole slot; no dropped review/result.

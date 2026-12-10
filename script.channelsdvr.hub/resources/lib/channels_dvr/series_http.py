@@ -252,7 +252,7 @@ class SeriesHTTP:
             suffix = segment(proof.identity)
             if proof.operation in {'pause', 'resume'}:
                 suffix += '/' + proof.operation
-            need((proof.body is not None) is (proof.operation == 'rename'))
+            need((proof.body is not None) is (proof.operation in {'rename', 'padding'}))
         self._sent = True  # no retry even if opening/reading/checkpoint fails
         return self._request(proof.operation, suffix=suffix,
             body=json.loads(proof.body) if proof.body is not None else None, capture=capture, proof=proof)
@@ -263,10 +263,10 @@ class SeriesHTTP:
             'channels': ('GET', '/api/v1/channels'), 'guide': ('GET', '/devices/ANY/guide'),
             'detail': ('GET', '/dvr/rules/'), 'preview': ('POST', '/dvr/rules/test'),
             'create': ('POST', '/dvr/rules/new'), 'rename': ('PUT', '/dvr/rules/'),
-            'pause': ('PUT', '/dvr/rules/'), 'resume': ('PUT', '/dvr/rules/'),
+            'padding': ('PUT', '/dvr/rules/'), 'pause': ('PUT', '/dvr/rules/'), 'resume': ('PUT', '/dvr/rules/'),
             'remove': ('DELETE', '/dvr/rules/')}
         need(operation in routes and (operation == 'status' or self._verified), 'source')
-        if operation in {'create', 'rename', 'pause', 'resume', 'remove'}:
+        if operation in {'create', 'rename', 'padding', 'pause', 'resume', 'remove'}:
             checked_dispatch(proof, self.binding)
             need(operation == proof.operation and callable(capture), 'consent')
             expected_suffix = '' if operation == 'create' else segment(proof.identity)

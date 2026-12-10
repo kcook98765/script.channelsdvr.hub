@@ -10,7 +10,7 @@ ROWS = (
     ('series_reconfirm', 30647, 'Accept external changes'),
     ('series_scope', 30648, 'Persistent Series pass: all seasons, no end date. The DVR chooses channels and may use another source. Preview is a current sample, not complete future coverage. Future jobs may be created indefinitely.\n\n{title}\n{details}'),
     ('series_consent', 30649, 'Confirm this exact pass and displayed scope? Managing an existing pass saves local consent, not proof that Kodi created it. Pause does not stop active recordings. Remove deletes only the pass, not recordings. Unknown or active linked jobs block changes. No automatic retries.'),
-    ('series_readonly', 30650, 'Read only: unsupported rule, pending operation, or management consent required. Only Name, Pause, Resume and Remove are supported; advanced conditions and options cannot be edited.'),
+    ('series_readonly', 30650, 'Read only: unsupported rule, pending operation, or management consent required. Only Name, nonnegative Padding, Pause, Resume and Remove are supported. Conditions and retention are not changed here.'),
     ('series_stopped', 30651, 'Series stopped. Refresh details and reconfirm external changes. Unknown outcomes stay read only. Review storage/capacity failures; history is never evicted.'),
     ('series_activity', 30652, 'Linked jobs active or unknown. No change sent. Current inactivity does not rule out future jobs.'),
     ('series_next', 30653, 'Next page'),
@@ -22,4 +22,6 @@ ROWS = (
     ('series_raw', 30659, 'Complete raw data (read only)'),
     ('series_capacity', 30660, 'Series storage is full (64 passes, 256 operations or status entries, 8 MiB). Changes are blocked; nothing is removed or reset.'),
     ('series_name_unchanged', 30661, 'Name unchanged. No change was sent.'),
+    ('series_padding_confirm', 30662, 'Save this padding for this pass? {field}: {before} → {after} seconds. Other settings stay unchanged. This can affect future recordings.'),
+    ('series_padding_invalid', 30663, 'Enter a different whole number from 0 to 18000 seconds. No change was sent.'),
 )
