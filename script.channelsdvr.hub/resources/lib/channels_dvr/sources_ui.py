@@ -25,7 +25,7 @@ def show(w, gui):
     heading = w.t('sources_channels')
     current = _current(w)
     if current is None:
-        dialog.ok(heading, w.t('sources_unavailable'))
+        dialog.ok(heading, '\n'.join((w.t('sources_unavailable'), w.t('sources_manage_hint'))))
         return
     session, inventory = current
     channels, hidden, retained = inventory
@@ -35,7 +35,7 @@ def show(w, gui):
     counts = w.t('sources_counts', sources=len(groups), channels=len(channels),
                  hidden=hidden if hidden is not None else w.t('unknown'))
     status = w.t('sources_retained' if retained else 'sources_loaded')
-    summary = '\n'.join((status, counts, w.t('sources_scope')))
+    summary = '\n'.join((status, counts, w.t('sources_scope'), w.t('sources_manage_hint')))
     if not groups:
         dialog.ok(heading, summary + '\n' + w.t('sources_empty'))
         return

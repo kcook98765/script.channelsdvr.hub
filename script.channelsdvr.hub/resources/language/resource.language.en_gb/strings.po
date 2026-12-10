@@ -2368,7 +2368,7 @@ msgid "From the last completed channel listing read."
 msgstr ""
 
 msgctxt "#31045"
-msgid "Read-only. Hidden channels are counted, not listed. Sources without listed channels may not appear. This list does not establish tuner availability."
+msgid "Read-only. Source numbers are assigned by Hub, not DVR device names. Hidden channels are counted, not listed. Sources without listed channels may not appear. Tuner availability is unknown."
 msgstr ""
 
 msgctxt "#31046"
@@ -2409,4 +2409,8 @@ msgstr ""
 
 msgctxt "#31055"
 msgid "Showing {count} of {total} channels from this source."
+msgstr ""
+
+msgctxt "#31056"
+msgid "Manage on Channels DVR: open your usual web admin address and choose Settings → Sources."
 msgstr ""
