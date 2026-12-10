@@ -142,6 +142,29 @@ def job_rows(payload):
     return result
 
 
+def _ended_failed_without_pass(internal, public, now):
+    """Exclude only a paired, terminal failure explicitly unrelated to a pass."""
+    if (type(public) is not dict or internal.get('RuleID') != ''
+            or internal.get('Failed') is not True or internal.get('Dead') is not True
+            or internal.get('FileID') != ''):
+        return False
+    start, end = public['start_time'], public['end_time']
+    if (type(start) is not int or type(end) is not int or start != internal['Time']
+            or end != start + internal['Duration'] or end + 10 >= now):
+        return False
+    for row in (internal, public, public.get('item')):
+        if type(row) is not dict:
+            continue
+        if owner_reference(row) is not None:
+            return False
+        if any(k in row and row[k] not in ('', None) for k in ('FileID', 'file_id', 'file')):
+            return False
+        if any(k in row and row[k] is not False for k in
+               ('Recording', 'recording', 'Active', 'active', 'Running', 'running')):
+            return False
+    return True
+
+
 def associated_inactive(jobs_payload, public_payload, rule_id, now, *, check_activity=True):
     """Exact full-list pair/link proof; no frozen all-jobs baseline or cleanup guess.
 
@@ -168,9 +191,16 @@ def associated_inactive(jobs_payload, public_payload, rule_id, now, *, check_act
             need(public_owners[key] is not None and public_owners[key] != rule_id, 'activity')
     associated = []
     for key, internal in jobs.items():
-        need('RuleID' in internal and internal_owners[key] is not None, 'activity')
         left = internal_owners[key]
         paired = public.get(key)
+        if left is None:
+            try:
+                unrelated_failure = _ended_failed_without_pass(internal, paired, now)
+            except Exception:
+                unrelated_failure = False
+            need(unrelated_failure, 'activity')
+            continue
+        need('RuleID' in internal, 'activity')
         if paired is not None and ('RuleID' in paired or 'rule_id' in paired):
             need(left == public_owners[key], 'activity')
         if left != rule_id:

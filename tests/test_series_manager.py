@@ -357,6 +357,26 @@ class ManagerTests(unittest.TestCase):
         internal = dict(ID='j', RuleID='rule-A', Time=NOW+1000, Duration=900)
         self.assertEqual(associated_inactive([internal], [visible(internal)], 'rule-A', NOW), ('j',))
 
+    def test_ended_failed_unowned_job_excluded_only_with_exact_terminal_proof(self):
+        job = dict(ID='failed', RuleID='', Time=NOW-1000, Duration=900,
+                   Failed=True, Dead=True, FileID='')
+        public = dict(id='failed', start_time=NOW-1000, end_time=NOW-100)
+        self.assertEqual(associated_inactive([job], [public], 'rule-A', NOW), ())
+        for left, right, at in (
+            (dict(job, Failed=False), [public], NOW),
+            (dict(job, Dead=False), [public], NOW),
+            (dict(job, Recording=True), [public], NOW),
+            (dict(job, FileID='file'), [public], NOW),
+            ({k:v for k,v in job.items() if k!='RuleID'}, [public], NOW),
+            (dict(job, RuleID='rule-A'), [public], NOW),
+            (job, [dict(public, rule_id='rule-A')], NOW),
+            (job, [dict(public, item={'file_id':'file'})], NOW),
+            (job, [dict(public, end_time=NOW-99)], NOW),
+            (job, [], NOW), (job, [public], NOW-95),
+        ):
+            with self.assertRaises(ManagerError):
+                associated_inactive([left], right, 'rule-A', at)
+
     def test_response_preserved_and_pending_survives_transport_uncertainty(self):
         self.adopt()
         self.backend.fail_reply = True
