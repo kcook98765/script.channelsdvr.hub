@@ -162,7 +162,7 @@ _ROWS = (
     ('guide_no_channels', 30981, 'No channels here'),
     ('guide_controls', 30982, 'Guide controls'),
     ('guide_top_navigation', 31070, 'Go to top tabs'),
-    ('guide_keys', 30983, 'Info: details | PgUp/PgDn: channels | Vertical line: Now | {footer}'),
+    ('guide_keys', 30983, 'Info: details | PgUp/PgDn: channels | Time marker: Now | {footer}'),
     ('guide_dense_notice', 30984, 'Some listings hidden. Use arrows or change time.'),
     ('search_category_guide', 30995, 'Guide programmes'),
     ('search_category_scheduled', 30988, 'Scheduled recordings'),

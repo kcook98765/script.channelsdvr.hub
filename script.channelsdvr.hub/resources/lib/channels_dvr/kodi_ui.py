@@ -105,7 +105,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
         self._dvr_rows: tuple[Row, ...] = ()
         self._hit_plan: list[Hit] = []
         self.pool: list[tuple[xbmcgui.ControlImage, xbmcgui.ControlLabel]] = []
-        self._guide_line: xbmcgui.ControlImage | None = None
+        self._guide_ticks: list[xbmcgui.ControlImage] = []
         self.initialized = False
         self.path = ""
         self.metrics = GuiMetrics()
@@ -539,23 +539,21 @@ class ChannelsWindow(xbmcgui.WindowXML):
     def _texture(self, name: str) -> str:
         return self._texture_file(self.theme.texture(name))
 
-    def _ensure_guide_line(self) -> "xbmcgui.ControlImage":
-        if self._guide_line is None:
-            line = xbmcgui.ControlImage(0, 0, 1, 1, self._texture_file(self.theme.now_texture))
-            self.addControls([line])
-            self._guide_line = line
-        return self._guide_line
+    def _ensure_guide_ticks(self, count: int):
+        if len(self._guide_ticks) < count:
+            texture = self._texture_file(self.theme.now_texture)
+            added = [xbmcgui.ControlImage(0, 0, 1, 1, texture)
+                     for _ in range(count - len(self._guide_ticks))]
+            self.addControls(added)
+            self._guide_ticks.extend(added)
+        return self._guide_ticks
 
     def _ensure_pool(self, count: int) -> None:
         self._visible_count = count
         added: list[xbmcgui.Control] = []
         while len(self.pool) < count:
-            # Reuse the old top image as a cell on growth. The next line is
-            # appended after the new cells, with only one extra image total.
-            image, self._guide_line = self._guide_line, None
-            if image is None:
-                image = xbmcgui.ControlImage(0, 0, 1, 1, self._texture("cell.png"))
-                added.append(image)
+            image = xbmcgui.ControlImage(0, 0, 1, 1, self._texture("cell.png"))
+            added.append(image)
             label = xbmcgui.ControlLabel(0, 0, 1, 1, "", font="font13",
                                         textColor="FFFFFFFF")
             self.pool.append((image, label))

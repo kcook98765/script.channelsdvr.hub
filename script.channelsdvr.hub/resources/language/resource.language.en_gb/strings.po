@@ -2224,7 +2224,7 @@ msgid "Guide controls"
 msgstr ""
 
 msgctxt "#30983"
-msgid "Info: details | PgUp/PgDn: channels | Vertical line: Now | {footer}"
+msgid "Info: details | PgUp/PgDn: channels | Time marker: Now | {footer}"
 msgstr ""
 
 msgctxt "#30984"

@@ -55,8 +55,8 @@ def hide_guide(w):
     _guide_status(w, False)
     for ident in (TITLE, METADATA, DESCRIPTION, RANGE, NOW, PANEL, POSTER_WELL, RATINGS, *range(126, 132)):
         _set(w, ident, 'setVisible', False)
-    if w._guide_line is not None:
-        w._render_memo.best_effort(w._guide_line, 'setVisible', False)
+    for tick in w._guide_ticks:
+        w._render_memo.best_effort(tick, 'setVisible', False)
 
 
 def _guide_status(w, active):
@@ -84,13 +84,20 @@ def paint_clock(w, *, visible=None):
     if x is not None and width > 0:
         _set(w, NOW, 'setPosition', x, ROW_TOP - 6)
         _set(w, NOW, 'setWidth', width)
-        line = w._ensure_guide_line()
+        # Draw dashes in the bottom gutter of each row instead of painting
+        # a foreground line through programme letters. Never change the cells.
         apply = w._render_memo.best_effort
-        placed = all((apply(line, 'setPosition', x, ROW_TOP), apply(line, 'setWidth', width),
-                      apply(line, 'setHeight', guide.rows * ROW_PITCH - 3)))
-        apply(line, 'setVisible', placed)
-    elif w._guide_line is not None:
-        w._render_memo.best_effort(w._guide_line, 'setVisible', False)
+        count = min(guide.rows, len(guide.channels))
+        for row, tick in enumerate(w._ensure_guide_ticks(count)):
+            if row >= count:
+                apply(tick, 'setVisible', False)
+                continue
+            placed = all((apply(tick, 'setPosition', x, ROW_TOP + (row + 1) * ROW_PITCH - 5),
+                          apply(tick, 'setWidth', width), apply(tick, 'setHeight', 4)))
+            apply(tick, 'setVisible', placed)
+    else:
+        for tick in w._guide_ticks:
+            w._render_memo.best_effort(tick, 'setVisible', False)
     _set(w, NOW, 'setVisible', width > 0)
 
 

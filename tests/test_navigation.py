@@ -981,11 +981,11 @@ class NavigationTests(unittest.TestCase):
             now.return_value = w.guide.viewport + w.guide.span
             paint_clock(w)
             self.assertEqual(w.controls[NOW].properties['setVisible'], (False,))
-            self.assertEqual(w._guide_line.properties['setVisible'], (False,))
+            self.assertTrue(all(t.properties['setVisible'] == (False,) for t in w._guide_ticks))
         self.assertIs(w._chrome.presented, active)
         self.assertFalse(w.focus_writes)
 
-    def test_now_line_is_foreground_and_axis_and_line_stop_at_short_horizon(self):
+    def test_now_ticks_stay_below_text_and_stop_at_short_horizon(self):
         repo = self.seed()
         w = self.w
         start = repo.horizon[0]
@@ -997,9 +997,9 @@ class NavigationTests(unittest.TestCase):
         w.guide = GuideController(repo, strings=w.strings)
         self.enter('Guide')
         right = timeline_x(end, start, w.guide.span)
-        first_line = w._guide_line
+        first_line = w._guide_ticks[0]
         hit = self.hits('cell')[(key, 'long', start)]
-        self.assertEqual(first_line.properties['setPosition'], (right - 1, ROW_TOP))
+        self.assertEqual(first_line.properties['setPosition'], (right - 1, ROW_TOP + 75))
         self.assertEqual(first_line.properties['setWidth'], (1,))
         self.assertEqual(first_line.properties['setVisible'], (True,))
         self.assertEqual(w.controls[NOW].properties['setWidth'], (1,))
@@ -1014,19 +1014,20 @@ class NavigationTests(unittest.TestCase):
         self.assertTrue(hit_x < x < hit_x + hit_width)
         self.assertEqual(hit_y, ROW_TOP)
         self.assertEqual(first_line.properties['setWidth'], (4,))
-        self.assertGreater(first_line.ident, max(control.ident for pair in w.pool for control in pair))
+        self.assertEqual(first_line.properties['setHeight'], (4,))
 
         repo.events = (Event('first', key, start, start + 900, 'First'),
                        Event('second', key, start + 900, end, 'Second'))
         w.data_session = OfflineDataSession(repo, strings=w.strings)
         w.guide.refresh()
         w.render()
-        line = w._guide_line
-        self.assertIn(first_line, [image for image, _ in w.pool])
-        self.assertGreater(line.ident, max(control.ident for pair in w.pool for control in pair))
-        self.assertEqual(line.properties['setHeight'], (477,))
+        self.assertIs(w._guide_ticks[0], first_line)
+        for row, tick in enumerate(w._guide_ticks):
+            self.assertEqual(tick.properties['setPosition'][1], ROW_TOP + (row + 1) * 80 - 5)
+            self.assertEqual(tick.properties['setHeight'], (4,))
+            self.assertIsNone(w._chrome.capture(tick.ident))
         self.action(NAV_BACK)
-        self.assertEqual(line.properties['setVisible'], (False,))
+        self.assertTrue(all(t.properties['setVisible'] == (False,) for t in w._guide_ticks))
 
     def test_stress_guide_keeps_mouse_and_draw_budgets_and_skips_overflow_targets(self):
         self.seed()
