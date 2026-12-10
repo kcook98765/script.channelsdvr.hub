@@ -13,6 +13,10 @@
     <forum>https://forum.kodi.tv/showthread.php?tid=389839</forum>
     <assets>
       <icon>resources/icon.png</icon>
+      <screenshot>resources/screenshots/guide.png</screenshot>
+      <screenshot>resources/screenshots/dashboard.png</screenshot>
+      <screenshot>resources/screenshots/theme-preview.png</screenshot>
+      <screenshot>resources/screenshots/passes.png</screenshot>
     </assets>
     <news>0.3.0 ALPHA: Refined Guide navigation with local Kodi library links, seven themes with live previews, readable DVR health checks, and individually gated DVR actions. On the tested Channels DVR build, create timed recordings and preview supported Series, Team and exact-title Advanced Pass changes. No retention or media deletion controls.</news>
   </extension>

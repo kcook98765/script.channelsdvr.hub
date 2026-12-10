@@ -67,6 +67,23 @@ class PackageTests(unittest.TestCase):
             with self.subTest(asset=node.text):
                 self.assert_exact_file(node.text)
 
+    def test_gallery_manifest_and_readme_use_the_same_bounded_full_hd_captures(self):
+        root = ET.parse(ADDON / "addon.xml").getroot()
+        gallery = {node.text for node in root.findall("extension/assets/screenshot")}
+        names = {'guide', 'dashboard', 'theme-preview', 'passes'}
+        self.assertEqual(gallery, {'resources/screenshots/' + name + '.png' for name in names})
+        self.assertEqual({str(x.relative_to(ADDON)) for x in (ADDON / 'resources/screenshots').iterdir()}, gallery)
+        intro = (ADDON.parent / 'README.md').read_text()
+        total = 0
+        for name in gallery:
+            raw = (ADDON / name).read_bytes()
+            self.assertEqual(raw[:8], bytes.fromhex('89504e470d0a1a0a'))
+            self.assertEqual(raw[12:16], b'IHDR')
+            self.assertEqual((int.from_bytes(raw[16:20],'big'), int.from_bytes(raw[20:24],'big')), (1920,1080))
+            self.assertIn('script.channelsdvr.hub/' + name, intro)
+            total += len(raw)
+        self.assertLess(total, 768 * 1024)
+
     def test_window_xml_path_and_texture_references_exist_with_exact_case(self):
         self.assert_exact_file("resources/skins/Default/1080i/ChannelsDvr.xml")
         root = ET.parse(SKIN / "1080i/ChannelsDvr.xml").getroot()
@@ -463,10 +480,11 @@ class PackageTests(unittest.TestCase):
         self.assertLess((LIB / "kodi_ui.py").stat().st_size, 49 * 1024)
         for file in ADDON.rglob('*'):
             if file.is_file():
-                # Localized Dashboard, Favourites, Guide facts and diagnostics expand the catalog;
-                # retain the existing 48-KiB source/asset bound everywhere else.
+                # Full-HD gallery captures are bounded separately; no broader asset exception.
+                screenshots = {ADDON / 'resources/screenshots' / (name + '.png')
+                               for name in ('guide', 'dashboard', 'theme-preview', 'passes')}
                 limit = {ADDON / 'resources/language/resource.language.en_gb/strings.po': 64 * 1024,
-                         LIB / 'kodi_ui.py': 49 * 1024}.get(file, 49152)
+                         LIB / 'kodi_ui.py': 49 * 1024}.get(file, 256 * 1024 if file in screenshots else 49152)
                 self.assertLess(file.stat().st_size, limit, str(file.relative_to(ADDON)))
 
     def test_ast_no_playback_resolver_external_execution_or_persistent_writes(self):

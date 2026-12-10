@@ -48,6 +48,28 @@ and use **Install from zip file**. Do not install GitHub’s automatic source ar
   `2026.10.24.0621`. Preview matches before saving and find teams by name using
   the connected guide. No retention or completed-recording deletion controls.
 
+## Screenshots
+
+Captured in Kodi 21.3 Omega at 1080p using fictional channels, programmes and
+Passes. No personal DVR or library data is shown.
+
+**Guide:** Remote focus, source names, and the focused programme's art and
+details in the lower panel.
+
+![Channels DVR Hub Guide with programme details](script.channelsdvr.hub/resources/screenshots/guide.png)
+
+**Theme preview:** Move the highlight to preview a theme, then press OK to
+save or Back to keep the current theme.
+
+![Forest theme preview in Channels DVR Hub](script.channelsdvr.hub/resources/screenshots/theme-preview.png)
+
+**DVR Passes:** Browse Series, Team and Advanced Passes and their status.
+Changes require a separately enabled permission and confirmation.
+
+![Channels DVR Hub DVR screen with example Passes](script.channelsdvr.hub/resources/screenshots/passes.png)
+
+[See the Dashboard screenshot](script.channelsdvr.hub/resources/screenshots/dashboard.png).
+
 ## Configure your DVR
 
 The DVR address starts blank. In Hub **Settings → Configure DVR address**, enter
