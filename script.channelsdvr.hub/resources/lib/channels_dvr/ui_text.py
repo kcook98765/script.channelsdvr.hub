@@ -21,6 +21,10 @@ from .dvr_catalog import ROWS as DVR_ROWS
 from .recordings_catalog import ROWS as RECORDINGS_ROWS
 
 _ROWS = (
+    ('favourite_menu', 31020, 'Add shortcut to Kodi Favourites'),
+    ('favourite_exists', 31021, 'This shortcut is already in Kodi Favourites.'),
+    ('favourite_added', 31022, 'Shortcut added. Find it in Kodi Favourites.'),
+    ('favourite_unavailable', 31023, 'Could not confirm the shortcut. Check Kodi Favourites.'),
     ('connection', 30000, 'Connection'),
     ('address', 30001, 'DVR IP address'),
     ('address_help', 30002, 'Enter a numeric DVR IP (e.g. 192.0.2.10) or http://IP:8089. Uses HTTP port 8089. Hostnames, HTTPS, other ports, credentials and paths are unsupported.'),

@@ -239,7 +239,7 @@ class NavigationTests(unittest.TestCase):
         launch = Mock()
         addon = SimpleNamespace(getAddonInfo=lambda _: str(ADDON))
         fake_entry = SimpleNamespace(open_window=launch)
-        with patch.dict(sys.modules, {'xbmcaddon': SimpleNamespace(Addon=lambda: addon),
+        with patch.dict(sys.modules, {'xbmcaddon': SimpleNamespace(Addon=lambda addon_id: addon),
                                      'channels_dvr.kodi_ui': fake_entry}), patch.object(sys, 'path', sys.path.copy()):
             for arguments, view in (([], None), (['Dashboard'], 'Dashboard'), (['unknown'], 'Dashboard'),
                                     (['Scheduled'], 'DVR'), (['Guide'], 'Guide'),
@@ -2718,6 +2718,7 @@ class NavigationTests(unittest.TestCase):
         self.assertEqual([row.id for row in w._rows()], [
             'connection.configure', 'connection.connect', 'connection.refresh', 'connection.status',
             'connection.disconnect', 'connection.settings', 'connection.storage', 'connection.diagnostics',
+            'kodi.favourites',
         ])
         self.assertEqual(w.controls[113].properties['setLabel'], (w.t('connection_prompt'),))
         for ident in (*DVR_TABS, *RECORDINGS_TABS):

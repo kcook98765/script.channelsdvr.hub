@@ -345,9 +345,9 @@ class PackageTests(unittest.TestCase):
         self.assertLess((LIB / "kodi_ui.py").stat().st_size, 48 * 1024)
         for file in ADDON.rglob('*'):
             if file.is_file():
-                # Localized Dashboard settings/status expand this one catalog;
+                # Localized Dashboard and Favourites copy expand this one catalog;
                 # retain the existing 48-KiB source/asset bound everywhere else.
-                limit = 52 * 1024 if file == ADDON / 'resources/language/resource.language.en_gb/strings.po' else 49152
+                limit = 53 * 1024 if file == ADDON / 'resources/language/resource.language.en_gb/strings.po' else 49152
                 self.assertLess(file.stat().st_size, limit, str(file.relative_to(ADDON)))
 
     def test_ast_no_playback_resolver_external_execution_or_persistent_writes(self):

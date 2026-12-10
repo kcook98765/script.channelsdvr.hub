@@ -6,7 +6,8 @@ CONNECTION = (
     ('connection.disconnect', 'disconnect'), ('connection.settings', 'connection_settings'),
     ('connection.storage', 'storage_title'),
 )
-SETTINGS = (*CONNECTION, ('connection.diagnostics', 'connection_diagnostics'))
+SETTINGS = (*CONNECTION, ('connection.diagnostics', 'connection_diagnostics'),
+            ('kodi.favourites', 'favourite_menu'))
 PROGRAMME = (
     ('programme.preview', 'preview'), ('programme.saved', 'saved_series'),
     ('programme.prepare', 'prepare_pass'), ('programme.status', 'pass_status'),

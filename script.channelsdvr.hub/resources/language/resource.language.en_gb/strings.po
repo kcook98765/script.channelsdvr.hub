@@ -2310,3 +2310,19 @@ msgstr ""
 msgctxt "#30955"
 msgid "Reported activity"
 msgstr ""
+
+msgctxt "#31020"
+msgid "Add shortcut to Kodi Favourites"
+msgstr ""
+
+msgctxt "#31021"
+msgid "This shortcut is already in Kodi Favourites."
+msgstr ""
+
+msgctxt "#31022"
+msgid "Shortcut added. Find it in Kodi Favourites."
+msgstr ""
+
+msgctxt "#31023"
+msgid "Could not confirm the shortcut. Check Kodi Favourites."
+msgstr ""

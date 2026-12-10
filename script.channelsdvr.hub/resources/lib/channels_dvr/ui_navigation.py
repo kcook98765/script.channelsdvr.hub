@@ -1,6 +1,7 @@
 """Owner-only menu orchestration, extracted from the bounded WindowXML adapter."""
 from types import MappingProxyType
 
+
 from .dvr_ui import DVR_LABELS, DVR_MORE
 from .guide_screen import choose_group, choose_time
 from .ui_menu import CONNECTION, DEVELOPER, SETTINGS, command, select
@@ -82,7 +83,7 @@ def command_label(w, code):
         return label if view in ('Dashboard', 'Guide', 'Settings') and w.developer_enabled() else None
     if code == 'connection.menu' and view != 'Settings':
         return None
-    if code == 'connection.diagnostics' and view != 'Settings':
+    if code in ('connection.diagnostics', 'kodi.favourites') and view != 'Settings':
         return None
     if code == 'series.manager':
         return label if w._guide_runtime._mode is None and w._recording_ui._current_config() is not None else None
@@ -230,6 +231,14 @@ def _execute_workflow(w, gui, selected, origin, *, guide_ok=False):
         if guide_ok and selected == 'selection.activate' and w._playback_ui.request_guide_ok():
             return
         w._details(allow_search_action=selected != 'selection.info', origin=origin)
+    elif selected == 'kodi.favourites':
+        dialog = dialog_for(w, gui)
+        entries = (('Guide', 'guide'), ('Recordings', 'recordings'))
+        view = select(dialog, w.strings, 'favourite_menu', entries)
+        if view is not None:
+            title = w.t('header', view=w.t(VIEW_KEYS[view]))
+            result = w.add_kodi_favourite(view, title)
+            dialog.ok(w.t('favourite_menu'), w.t(result))
     elif selected == 'connection.diagnostics':
         from .build_status_ui import status_text
         body = '\n\n'.join((status_text(w), w._artwork_ui.diagnostic_text(), w._playback_ui.diagnostic_text()))

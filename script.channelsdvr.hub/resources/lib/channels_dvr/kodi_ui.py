@@ -41,6 +41,7 @@ from .series_manager_models import RuleRow
 from .ui_dispatch import UiDispatcher
 from .ui_text import capture, text
 from .ui_menu import SETTINGS
+from .kodi_favourites import add_shortcut
 from .ui_navigation import execute_command
 from .ui_routes import Route, SearchReturn, VIEW_KEYS, enter, launch_view, presentation_scope
 from .ui_hits import Hit
@@ -129,6 +130,10 @@ class ChannelsWindow(xbmcgui.WindowXML):
         self._playback_ui = PlaybackUI(self)
         self._dashboard_ui = DashboardUI(self, timestamp=self._dashboard_timestamp)
         self._chrome = WindowChrome(self)
+
+    def add_kodi_favourite(self, view, title):
+        self._dispatcher.assert_owner()
+        return add_shortcut(xbmc.executeJSONRPC, view, title)
 
     def onInit(self):
         self._dispatcher.post(("initialize", None))

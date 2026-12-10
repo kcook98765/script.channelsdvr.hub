@@ -56,3 +56,12 @@ Source is licensed under the [MIT license](LICENSE). This independent project
 has no affiliation with or endorsement from Channels or Fancy Bits, LLC.
 Provider authorization for all API operations and content rights remain
 unverified. See [known limitations](docs/LIMITATIONS.md).
+
+### Kodi Favourites shortcuts
+
+In Hub, open **Settings → Add shortcut to Kodi Favourites** and choose
+**Guide** or **Recordings**. The shortcut opens that screen directly from
+Kodi Favourites. Back returns through the Hub Dashboard as usual. Choose
+each shortcut separately. Selecting it again leaves it in place. Rename
+or remove it from Kodi Favourites. Shortcuts belong to the current Kodi
+profile and store no server address or credentials.
