@@ -901,7 +901,8 @@ class NavigationTests(unittest.TestCase):
         self.enter('Guide')
         w = self.w
         w.time_display = SimpleNamespace(clock=lambda value, zone: f'clock:{value}',
-            date=lambda value, zone: f'date:{value}', stamp=lambda value: f'stamp:{value}')
+            date=lambda value, zone: f'date:{value}',
+            stamp=lambda value, *, seconds=False: ('precise:' if seconds else 'stamp:') + str(value))
         w.render()
         viewport = w.guide.viewport
         self.assertEqual(w.controls[140].properties['setLabel'], (f'clock:{viewport}',))
@@ -911,8 +912,8 @@ class NavigationTests(unittest.TestCase):
         self.assertIn(f'stamp:{event.start}', w.controls[151].properties['setLabel'][0])
         from channels_dvr.event_details_ui import selected_text
         details = selected_text(w, event)
-        self.assertIn(f'stamp:{event.start}', details)
-        self.assertIn(f'stamp:{event.end}', details)
+        self.assertIn(f'precise:{event.start}', details)
+        self.assertIn(f'precise:{event.end}', details)
 
         start = w.guide.repository.horizon[0]
         def select(heading, labels, **_):

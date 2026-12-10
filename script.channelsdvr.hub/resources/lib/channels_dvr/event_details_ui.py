@@ -51,8 +51,10 @@ def selected_text(window, event: Event) -> str:
     catalog = window.guide.repository.channels
     source = window.guide.projection.update(catalog).source_label(event.channel)
     formatter = getattr(window, 'time_display', None)
-    return event_text(event, channel, source, getattr(window, 'strings', FALLBACK),
-                      stamp=formatter.stamp if formatter is not None else utc)
+    # Exact details and the recording preview retain seconds from the
+    # original UTC captions, but use the preferred local clock and offset.
+    stamp = (lambda value: formatter.stamp(value, seconds=True)) if formatter is not None else utc
+    return event_text(event, channel, source, getattr(window, 'strings', FALLBACK), stamp=stamp)
 
 
 def show_event_details(window, event: Event, dialog) -> None:
