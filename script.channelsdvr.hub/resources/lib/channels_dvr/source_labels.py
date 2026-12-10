@@ -3,9 +3,8 @@
 from ipaddress import ip_address
 import unicodedata
 
-from .pass_browser import display_text
-
 MAX_SOURCE_NAME = 60
+_BRACKETS = str.maketrans("[]", "()")
 
 
 def clean_source_name(value, source_id):
@@ -20,5 +19,6 @@ def clean_source_name(value, source_id):
     try:
         ip_address(label)
     except ValueError:
-        return display_text(label, MAX_SOURCE_NAME) or ''
+        # Use glyphs Kodi ships in its default fonts, with no markup tokens.
+        return label.translate(_BRACKETS)
     return ''

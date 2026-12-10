@@ -3315,8 +3315,8 @@ class SourcesInspectTests(unittest.TestCase):
         self.dialog.select.side_effect = (1, -1)
         show(self.window, self.gui)
         self.assertEqual(self.dialog.select.call_args.args[1],
-                         ['Overview and coverage', 'Roof ［A］ | 1 listed', 'Source 2 | 2 listed'])
-        self.assertEqual(self.dialog.textviewer.call_args.args[0], 'Roof ［A］ | 1 listed')
+                         ['Overview and coverage', 'Roof (A) | 1 listed', 'Source 2 | 2 listed'])
+        self.assertEqual(self.dialog.textviewer.call_args.args[0], 'Roof (A) | 1 listed')
 
     def test_snapshot_change_and_different_config_abort_browsing(self):
         from channels_dvr.sources_ui import show

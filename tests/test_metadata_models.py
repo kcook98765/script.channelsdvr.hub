@@ -92,12 +92,12 @@ class MetadataModelsTests(unittest.TestCase):
         supplied = public_channels([channel(source_name="  Attic  [HD]  "),
                                     channel(id="002", source_name=None)], NS)
         self.assertEqual(supplied, baseline)
-        self.assertEqual([row.source_name for row in supplied.items], ["Attic ［HD］"] * 2)
+        self.assertEqual([row.source_name for row in supplied.items], ["Attic (HD)"] * 2)
         self.assertNotIn("Attic", repr(supplied))
         self.assertEqual(guide_window([guide_row()], supplied.items, NS, NOW),
                          guide_window([guide_row()], baseline.items, NS, NOW))
         projection = ChannelProjection().update(list(supplied.items))
-        self.assertEqual(projection.source_label(supplied.items[0].key), "Attic ［HD］")
+        self.assertEqual(projection.source_label(supplied.items[0].key), "Attic (HD)")
         projection.update(list(baseline.items))
         self.assertEqual(projection.source_label(supplied.items[0].key), "Source 1")
 
