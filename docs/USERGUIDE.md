@@ -130,8 +130,11 @@ presentation; the client does not provide a separate image-processing pipeline.
 Use the Hub's **Search** destination for **All**, **Guide programmes**,
 **Recordings**, **Scheduled recordings** or **Passes**. From Guide, Recordings or
 DVR, the Search command under **More** opens that category and Back returns to
-the invoking view. The Recordings tab named Search is still the local library
-filter. In unified Search, enter up to 128 characters. All groups results by
+the invoking view. The Recordings tab named Search is still the local recording
+filter. On a blank Search screen, **OK** opens the keyboard directly if there
+are no recent terms or presets. Entering a term moves focus to its results
+when available; cancelling or finding no results keeps focus on Search.
+In unified Search, enter up to 128 characters. All groups results by
 category and shows up to 100 across the groups; select a category to search it
 separately if earlier groups fill the page.
 
