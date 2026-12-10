@@ -12,22 +12,22 @@ from .artwork import event_key
 MAX_EVENT_TIME = 253402300799
 
 
-def event_start(event: Event) -> str:
+def event_start(event: Event, *, stamp=utc) -> str:
     # Public Event DTO seconds are nonnegative integers. Bound datetime's range
     # explicitly (including on Windows); never guess units or format bad values.
     if type(event.start) is not int or not 0 <= event.start <= MAX_EVENT_TIME:
         raise ValueError('invalid_event_time')
-    return utc(event.start)
+    return stamp(event.start)
 
 
-def event_text(event: Event, channel: Channel | None, source: str, strings=FALLBACK) -> str:
-    start = event_start(event)
+def event_text(event: Event, channel: Channel | None, source: str, strings=FALLBACK, *, stamp=utc) -> str:
+    start = event_start(event, stamp=stamp)
     if event.end is None:
         end, duration = text(strings, 'unknown_end'), text(strings, 'unknown')
     else:
         if (type(event.end) is not int or not event.start < event.end <= MAX_EVENT_TIME):
             raise ValueError('invalid_event_time')
-        end, duration = utc(event.end), text(strings, 'seconds', count=event.end - event.start)
+        end, duration = stamp(event.end), text(strings, 'seconds', count=event.end - event.start)
     joined = channel is not None and channel.key == event.channel
     name = (' '.join(filter(None, (display_text(channel.number, 128, strings), display_text(channel.name, 512, strings))))
             if channel is not None and joined else text(strings, 'unknown'))
@@ -50,7 +50,9 @@ def selected_text(window, event: Event) -> str:
     # Synthetic IDs and private source/channel selectors are never display labels.
     catalog = window.guide.repository.channels
     source = window.guide.projection.update(catalog).source_label(event.channel)
-    return event_text(event, channel, source, getattr(window, 'strings', FALLBACK))
+    formatter = getattr(window, 'time_display', None)
+    return event_text(event, channel, source, getattr(window, 'strings', FALLBACK),
+                      stamp=formatter.stamp if formatter is not None else utc)
 
 
 def show_event_details(window, event: Event, dialog) -> None:

@@ -896,6 +896,37 @@ class NavigationTests(unittest.TestCase):
         self.assertEqual(w.guide.selection.anchor, repo.horizon[1] - 1)
         self.assertEqual(w.getFocusId(), 307)
 
+    def test_guide_uses_display_formatter_without_changing_jump_identity(self):
+        self.seed()
+        self.enter('Guide')
+        w = self.w
+        w.time_display = SimpleNamespace(clock=lambda value, zone: f'clock:{value}',
+            date=lambda value, zone: f'date:{value}', stamp=lambda value: f'stamp:{value}')
+        w.render()
+        viewport = w.guide.viewport
+        self.assertEqual(w.controls[140].properties['setLabel'], (f'clock:{viewport}',))
+        self.assertIn(f'stamp:{viewport}', w.controls[153].properties['setLabel'][0])
+        event = w.guide.selected_event()
+        self.assertIsNotNone(event)
+        self.assertIn(f'stamp:{event.start}', w.controls[151].properties['setLabel'][0])
+        from channels_dvr.event_details_ui import selected_text
+        details = selected_text(w, event)
+        self.assertIn(f'stamp:{event.start}', details)
+        self.assertIn(f'stamp:{event.end}', details)
+
+        start = w.guide.repository.horizon[0]
+        def select(heading, labels, **_):
+            if heading == w.t('guide_day'):
+                self.assertIn(f'date:{start}', labels)
+            else:
+                self.assertEqual(heading, w.t('date_offset'))
+                self.assertIn(f'stamp:{start}', labels)
+            return 0
+        self.dialog.select.side_effect = select
+        self.click(307)
+        self.assertEqual(self.dialog.select.call_count, 2)
+        self.assertEqual(w.guide.selection.anchor, start)
+
     def test_date_shortcuts_jump_to_exact_retained_endpoints_without_loading(self):
         repo = self.seed()
         self.enter('Guide')

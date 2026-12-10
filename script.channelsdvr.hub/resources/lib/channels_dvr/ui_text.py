@@ -145,7 +145,7 @@ _ROWS = (
     ('choose_date', 30170, 'Choose date and hour'),
     ('earliest', 30171, 'Earliest listing time'),
     ('latest', 30172, 'Latest listing time'),
-    ('date_offset', 30173, 'Date and hour (with UTC offset)'),
+    ('date_offset', 30173, 'Choose a time'),
     ('preview', 30174, 'Preview matching airings'),
     ('saved_series', 30175, 'Saved passes for this series (read only)'),
     ('prepare_pass', 30176, 'Prepare programme pass'),

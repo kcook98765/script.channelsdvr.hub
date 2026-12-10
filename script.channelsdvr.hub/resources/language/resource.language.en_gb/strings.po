@@ -307,7 +307,7 @@ msgid "Latest listing time"
 msgstr ""
 
 msgctxt "#30173"
-msgid "Date and hour (with UTC offset)"
+msgid "Choose a time"
 msgstr ""
 
 msgctxt "#30174"

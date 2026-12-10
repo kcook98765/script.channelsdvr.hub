@@ -27,12 +27,17 @@ def now_position(now: int, left: int, span: int) -> int | None:
 
 
 def time_axis(left: int, span: int, zone: tzinfo | None = None, *,
-              horizon_end: int | None = None) -> tuple[tuple[int, str], ...]:
+              horizon_end: int | None = None, time_display=None) -> tuple[tuple[int, str], ...]:
     # Use the same viewport as the cells even when the left edge is not a
     # round half-hour. Local conversion is per instant, including DST folds.
     end = left + span if horizon_end is None else min(left + span, horizon_end)
-    return tuple((timeline_x(tick, left, span), local_stamp(tick, zone).strftime('%H:%M %z'))
+    clock = time_display.clock if time_display is not None else _offset_clock
+    return tuple((timeline_x(tick, left, span), clock(tick, zone))
                  for tick in range(left, end, TICK_SECONDS))
+
+
+def _offset_clock(value, zone):
+    return local_stamp(value, zone).strftime('%H:%M %z')
 
 
 def cell_rect(cell: Cell, left: int, span: int, split: bool, *,
@@ -114,12 +119,13 @@ def paint_guide(w, retained):
     horizon_end = guide.repository.horizon[1]
     end = min(guide.viewport + guide.span, horizon_end)
     w._label(RANGE, w.t('guide_range', group=group,
-                       start=time_label(guide.viewport), end=time_label(end)))
+                       start=_listing_time(w, guide.viewport), end=_listing_time(w, end)))
     _guide_status(w, True)
     for ident in (TITLE, METADATA, DESCRIPTION, RANGE, PANEL, POSTER_WELL, RATINGS):
         _set(w, ident, 'setVisible', True)
     axis_right = timeline_x(end, guide.viewport, guide.span)
-    for index, (x, caption) in enumerate(time_axis(guide.viewport, guide.span, horizon_end=end)):
+    for index, (x, caption) in enumerate(time_axis(guide.viewport, guide.span, horizon_end=end,
+                                                   time_display=getattr(w, 'time_display', None))):
         _set(w, 140 + index, 'setPosition', x, AXIS_TOP)
         _set(w, 140 + index, 'setWidth', max(0, min(355, axis_right - x)))
         w._label(140 + index, caption)
@@ -176,7 +182,8 @@ def _station(w, channel):
 def _listing_time(w, seconds):
     if 0 <= seconds <= MAX_EVENT_TIME:
         try:
-            return time_label(seconds)
+            formatter = getattr(w, 'time_display', None)
+            return formatter.stamp(seconds) if formatter is not None else time_label(seconds)
         except (OverflowError, OSError, ValueError):
             pass  # Even a valid UTC end may overflow in the local time zone.
     return w.t('time_unavailable')
@@ -196,12 +203,12 @@ def _context(w, retained):
         if event is None:
             gap = station_label(channel, strings=w.strings)
             title = gap or w.t('no_listing_selected')
-            metadata = f'{station}  |  {time_label(guide.selection.anchor)}'
+            metadata = f'{station}  |  {_listing_time(w, guide.selection.anchor)}'
             body = w.t('guide_station_detail' if gap else 'temporal_gap')
         else:
             title = display_text(event.title, 180, w.strings) or w.t('untitled')
             end = _listing_time(w, event.end) if event.end is not None else w.t('unknown_end')
-            metadata = f'{station}  |  {time_label(event.start)} — {end}'
+            metadata = f'{station}  |  {_listing_time(w, event.start)} — {end}'
             episode = display_text(event.episode_title, 80, w.strings)
             if episode and episode != title:
                 metadata += f'  ·  {episode}'
@@ -217,7 +224,8 @@ def _context(w, retained):
     _set(w, DESCRIPTION, 'setText', body)
 
 
-def day_choices(start: int, end: int, zone: tzinfo | None = None) -> tuple[tuple[date, str, tuple[int, ...]], ...]:
+def day_choices(start: int, end: int, zone: tzinfo | None = None, *,
+                time_display=None) -> tuple[tuple[date, str, tuple[int, ...]], ...]:
     """Group bounded UTC slots by local date without inventing civil times.
 
     Current Hub products cover at most 72 hours. The cap also bounds this
@@ -229,7 +237,11 @@ def day_choices(start: int, end: int, zone: tzinfo | None = None) -> tuple[tuple
     for slot in chain((start,), range(start - start % TICK_SECONDS + TICK_SECONDS,
                                       min(end, start + 3 * 86400), TICK_SECONDS)):
         stamp = local_stamp(slot, zone)
-        grouped.setdefault(stamp.date(), (stamp.strftime('%a %d %b %Y'), []))[1].append(slot)
+        day = stamp.date()
+        if day not in grouped:
+            label = time_display.date(slot, zone) if time_display is not None else stamp.strftime('%a %d %b %Y')
+            grouped[day] = (label, [])
+        grouped[day][1].append(slot)
     return tuple((day, label, tuple(slots)) for day, (label, slots) in grouped.items())
 
 
@@ -256,7 +268,7 @@ def choose_group(w, gui):
 def choose_time(w, gui):
     proof = _scope(w)
     horizon = w.guide.repository.horizon
-    days = day_choices(*horizon)
+    days = day_choices(*horizon, time_display=getattr(w, 'time_display', None))
     if not days:
         return
 
@@ -279,7 +291,7 @@ def choose_time(w, gui):
         return
     slots = days[i][2]
     selected = command(tuple((slot, '') for slot in slots), dialog_for(w, gui).select(
-        w.t('date_offset'), [time_label(slot) for slot in slots],
+        w.t('date_offset'), [_listing_time(w, slot) for slot in slots],
         preselect=max(0, bisect_right(slots, anchor) - 1) if i == index else 0))
     if selected is not None and current():
         w.guide.jump(selected)  # In the accepted horizon; no request or cache switch.
