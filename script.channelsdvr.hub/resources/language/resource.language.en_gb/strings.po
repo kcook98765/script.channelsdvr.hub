@@ -2916,15 +2916,15 @@ msgid "Condition value"
 msgstr ""
 
 msgctxt "#31243"
-msgid "Draft a timed recording"
+msgid "Set up a timed recording"
 msgstr ""
 
 msgctxt "#31244"
-msgid "Timed recording draft only"
+msgid "Timed recording"
 msgstr ""
 
 msgctxt "#31245"
-msgid "Start in how many minutes? (30–2880)"
+msgid "Start in how many minutes? (31–2880)"
 msgstr ""
 
 msgctxt "#31246"
@@ -2940,7 +2940,7 @@ msgid "This channel or timer value could not be verified."
 msgstr ""
 
 msgctxt "#31249"
-msgid "Channel: {channel}\nStart: {start}\nEnd: {end}\nLength: {minutes} minutes\n\nDraft only. Nothing has been scheduled."
+msgid "Channel: {channel}\nStart: {start}\nEnd: {end}\nLength: {minutes} minutes"
 msgstr ""
 
 msgctxt "#31250"
@@ -2949,4 +2949,16 @@ msgstr ""
 
 msgctxt "#31251"
 msgid "Enter another value…"
+msgstr ""
+
+msgctxt "#31252"
+msgid "Schedule this timed recording on Channels DVR?"
+msgstr ""
+
+msgctxt "#31253"
+msgid "Scheduled and verified in the Channels DVR calendar."
+msgstr ""
+
+msgctxt "#31254"
+msgid "This Channels DVR build has not been verified for timed recordings. Nothing was sent."
 msgstr ""

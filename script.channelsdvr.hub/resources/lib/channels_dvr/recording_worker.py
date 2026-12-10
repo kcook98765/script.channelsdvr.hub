@@ -12,14 +12,15 @@ from uuid import uuid4
 
 from . import metadata_models as dto
 from .live_loader import DevelopmentConfig, _default_client
-from .models import Event
+from .models import ChannelKey, Event
+from .manual_timer import ManualTimer
 from .normalization import DataState
 from .recording_commands import (
     RecordingCommand, RecordingError, RecordingPlan, ensure_cancel_future,
     internal_jobs, public_jobs, require_server_binding,
 )
 from .recording_http import ChannelsRecordingClient
-from .recording_journal import MAX_HISTORY, PrivateJournal, journal_state
+from .recording_journal import MAX_HISTORY, PrivateJournal, active_plan, journal_state
 from .control_lifetime import ControlWorkerTicket
 from .dvr_write_controls import RECORD_CREATE, RECORD_CANCEL
 
@@ -102,6 +103,8 @@ class _SessionClient:
     def create_job(self, plan, *, confirmed):
         self.worker._check_open()  # admission boundary, no condition held over I/O
         self.worker._require_write(RECORD_CREATE)
+        if type(plan) is ManualTimer:
+            return self.client.create_manual_job(plan, confirmed=confirmed)
         return self.client.create_job(plan, confirmed=confirmed)
 
     def cancel_job(self, job_id, *, expected_start, confirmed):
@@ -118,6 +121,8 @@ class _SessionClient:
                 or job_id in active["command"]["baseline_ids"]):
             raise RecordingError("ownership_unverified")
         self.worker._require_write(RECORD_CANCEL)
+        if "manual_timer" in active:
+            self.client.require_manual_build()
         return self.client.cancel_job(job_id, expected_start=expected_start, confirmed=confirmed)
 
 
@@ -131,7 +136,7 @@ class RecordingWorker:
         self._write_allowed = write_allowed
         self._condition = Condition()
         self._closed = False
-        self._intent: tuple[str, Event | None, int, bool] | None = None
+        self._intent: tuple | None = None
         self._result: RecordingResult | None = None
         self._busy = False
         self._thread: Thread | None = None
@@ -140,7 +145,7 @@ class RecordingWorker:
         self._saved: dict | None = None
         self._client: _SessionClient | None = None
         self._command: RecordingCommand | None = None
-        self._plan: RecordingPlan | None = None
+        self._plan: RecordingPlan | ManualTimer | None = None
         self._event: Event | None = None
         self._active: dict | None = None
         self._history: list = []
@@ -151,13 +156,14 @@ class RecordingWorker:
         self._lifetime = ControlWorkerTicket()
 
     def submit(self, operation: str, *, event: Event | None = None, token: int = 0,
-               confirmed: bool = False) -> bool:
-        if operation not in {"prepare", "abort", "schedule", "status", "cancel", "rollover"}:
+               confirmed: bool = False, timer: ManualTimer | None = None,
+               channel: ChannelKey | None = None) -> bool:
+        if operation not in {"prepare", "abort", "schedule", "status", "cancel", "rollover", "manual_schedule"}:
             raise ValueError("unknown_recording_operation")
         with self._condition:
             if self._closed or self._busy or self._intent is not None or self._result is not None:
                 return False
-            self._intent = (operation, event, token, confirmed)
+            self._intent = (operation, event, token, confirmed, timer, channel)
             self._busy = True
             if self._thread is None:
                 self._thread = Thread(target=self._run, name="channels-recording", daemon=True)
@@ -221,7 +227,11 @@ class RecordingWorker:
 
     def _save(self, snapshot: dict) -> None:
         assert self._journal is not None and self._plan is not None
-        active = {"command": snapshot, "airing": self._plan.body()["Airing"]}
+        active = {"command": snapshot}
+        if type(self._plan) is ManualTimer:
+            active["manual_timer"] = self._plan.checkpoint_data()
+        else:
+            active["airing"] = self._plan.body()["Airing"]
         if self._saved is not None and self._saved["version"] == 1:
             value = {"version": 1, **active}  # legacy status never migrates
         else:
@@ -265,7 +275,7 @@ class RecordingWorker:
             return
         assert self._client is not None
         saved = self._active["command"]
-        self._plan = RecordingPlan.from_airing(self._active["airing"], now=saved["expected_start"] - 1800)
+        self._plan = active_plan(self._active, start=saved["expected_start"])
         # closed is a session dispatch guard, not revocation of durable ownership.
         # A new explicit session can reconcile, then confirm a first owned cancel.
         restored = dict(saved, closed=False)
@@ -276,10 +286,41 @@ class RecordingWorker:
         if self._write_allowed(key) is not True:
             raise RecordingError('write_disabled')
 
-    def _execute(self, operation, event, token, confirmed) -> RecordingResult:
+    def _manual_schedule(self, timer, channel, confirmed):
+        if confirmed is not True or type(timer) is not ManualTimer or type(channel) is not ChannelKey:
+            raise RecordingError("confirmation_required")
+        if self._active is not None or self._command is not None:
+            raise RecordingError("duplicate_blocked")
+        if channel.namespace != self.config.namespace:
+            raise RecordingError("invalid_airing")
+        metadata = self._metadata_factory(self.config)
+        metadata.verify_status()
         self._check_open()
-        if operation in ('schedule', 'cancel'):
-            self._require_write(RECORD_CREATE if operation == 'schedule' else RECORD_CANCEL)
+        raw = metadata.public_channels()
+        channels = dto.public_channels(raw, self.config.namespace)
+        if (channels.state is not DataState.READY
+                or not any(c.key == channel and c.number == timer.channel for c in channels.items)
+                or sum(type(row) is dict and row.get("number") == timer.channel for row in raw) != 1):
+            raise RecordingError("invalid_airing")
+        assert self._client is not None
+        self._client.verify_status()
+        self._client.client.require_manual_build()
+        self._check_open()
+        self._token += 1
+        self._plan, self._event = timer, None
+        self._command = RecordingCommand(
+            self._client, timer, clock=self._clock, checkpoint=self._checkpoint(),
+            baseline_check=timer.preflight, exact_receipt=True)
+        try:
+            return self._command.schedule(confirmed=True)
+        finally:
+            if self._command.state == "ready":
+                self._command = self._plan = None  # no POST attempted or durable reservation
+
+    def _execute(self, operation, event, token, confirmed, timer=None, channel=None) -> RecordingResult:
+        self._check_open()
+        if operation in ('schedule', 'manual_schedule', 'cancel'):
+            self._require_write(RECORD_CANCEL if operation == 'cancel' else RECORD_CREATE)
         if operation == "rollover" and (confirmed is not True or self._rollover_token is None
                                         or token != self._rollover_token):
             raise RecordingError("confirmation_required")  # no disk/network I/O
@@ -313,7 +354,9 @@ class RecordingWorker:
                 self._plan = self._event = None
                 self._token += 1
             return RecordingResult(operation, "aborted", self._token)
-        if operation == "schedule":
+        if operation == "manual_schedule":
+            state = self._manual_schedule(timer, channel, confirmed)
+        elif operation == "schedule":
             if confirmed is not True or token != self._token or self._plan is None:
                 raise RecordingError("confirmation_required")
             if self._active is not None or self._command is not None:
@@ -335,6 +378,8 @@ class RecordingWorker:
                 return RecordingResult(operation, "none", self._token, history_count=len(self._history))
             self._client.verify_status()
             if operation == "cancel":
+                if type(self._plan) is ManualTimer:
+                    self._client.client.require_manual_build()
                 if confirmed is not True or token != self._token:
                     raise RecordingError("confirmation_required")
                 state = self._command.cancel_owned(confirmed=True)

@@ -25,6 +25,7 @@ _PROGRAMME = {
     'ineligible': 'error_ineligible',
 }
 _RECORDING = {
+    'manual_build_unsupported': 'manual_timer_unsupported',
     'invalid_airing': 'error_selection', 'near_start': 'error_recording_near',
     'baseline_conflict': 'error_recording_conflict', 'duplicate_blocked': 'error_recording_duplicate',
     'history_limit': 'error_recording_duplicate', 'ownership_unverified': 'error_recording_ownership',

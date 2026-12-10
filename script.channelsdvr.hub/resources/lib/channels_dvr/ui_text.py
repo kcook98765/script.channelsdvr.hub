@@ -21,15 +21,18 @@ from .dvr_catalog import ROWS as DVR_ROWS
 from .recordings_catalog import ROWS as RECORDINGS_ROWS
 
 _ROWS = (
+    ('manual_timer_confirm', 31252, 'Schedule this timed recording on Channels DVR?'),
+    ('manual_timer_saved', 31253, 'Scheduled and verified in the Channels DVR calendar.'),
+    ('manual_timer_unsupported', 31254, 'This Channels DVR build has not been verified for timed recordings. Nothing was sent.'),
     ('manual_timer_minutes', 31250, '{minutes} minutes'),
     ('manual_timer_custom', 31251, 'Enter another value…'),
-    ('manual_timer_draft', 31243, 'Draft a timed recording'),
-    ('manual_timer_heading', 31244, 'Timed recording draft only'),
-    ('manual_timer_start', 31245, 'Start in how many minutes? (30–2880)'),
+    ('manual_timer_draft', 31243, 'Set up a timed recording'),
+    ('manual_timer_heading', 31244, 'Timed recording'),
+    ('manual_timer_start', 31245, 'Start in how many minutes? (31–2880)'),
     ('manual_timer_length', 31246, 'Record for how many minutes? (1–240)'),
     ('manual_timer_default', 31247, 'Manual recording'),
     ('manual_timer_bad', 31248, 'This channel or timer value could not be verified.'),
-    ('manual_timer_review', 31249, 'Channel: {channel}\nStart: {start}\nEnd: {end}\nLength: {minutes} minutes\n\nDraft only. Nothing has been scheduled.'),
+    ('manual_timer_review', 31249, 'Channel: {channel}\nStart: {start}\nEnd: {end}\nLength: {minutes} minutes'),
     ('pass_draft', 31210, 'Draft pass options (no DVR changes)'),
     ('pass_draft_family', 31211, 'Pass type'),
     ('pass_draft_series', 31212, 'Series pass'),

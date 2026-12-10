@@ -116,6 +116,19 @@ class RecordingUI:
             if schedule:
                 self._prepare_context = context
 
+    def request_manual(self, timer, channel) -> None:
+        self.window._dispatcher.assert_owner()
+        if not self.window.dvr_write_allowed(RECORD_CREATE):
+            dialog_for(self.window, xbmcgui).ok(self.t('recording'), self.t('dvr_operation_disabled'))
+            return
+        worker = self._get_worker()
+        if worker is None:
+            return
+        if worker.submit("manual_schedule", timer=timer, channel=channel, confirmed=True):
+            self._presentation = presentation_scope(self.window)
+        else:
+            dialog_for(self.window, xbmcgui).ok(self.t('recording'), self.t('pending_operation'))
+
     def _prepared_current(self, worker: RecordingWorker | None, event) -> bool:
         if worker is None:
             return False
@@ -196,6 +209,10 @@ class RecordingUI:
             if choice == 'status' and self.worker is worker and self._current_config() == worker.config:
                 worker.submit("status")
         elif result.state == "owned" and result.can_cancel and result.error is None:
+            if result.operation == "manual_schedule":
+                dialog_for(self.window, xbmcgui).ok(self.t('manual_timer_heading'), self.t('manual_timer_saved'))
+                if self.worker is not worker or self._presentation is not presentation_scope(self.window):
+                    return
             entries = (('status', self.t('status_read')),)
             if self.window.dvr_write_allowed(RECORD_CANCEL):
                 entries = (('cancel', self.t('cancel_this')),) + entries

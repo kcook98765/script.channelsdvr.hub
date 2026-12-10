@@ -1,6 +1,6 @@
 """Pure manual timer validation for the qualified Channels DVR calendar shape.
 
-No transport, UI, credential or automatic rollback is provided here. Channel
+This module does not dispatch or automatically roll back operations. Channel
 numbers are backend selectors, not source pins. A missing POST receipt is
 never enough to adopt a job. UI and transport must separately gate writes.
 """
@@ -11,7 +11,7 @@ import re
 from zoneinfo import ZoneInfo
 
 from .recording_commands import (
-    MAX_LEAD, MIN_LEAD, RecordingError, ensure_cancel_future, internal_jobs,
+    MAX_LEAD, MIN_LEAD, RecordingError, _digest, ensure_cancel_future, internal_jobs,
     public_jobs, seconds, text,
 )
 
@@ -87,10 +87,10 @@ class ManualTimer:
     def end(self) -> int:
         return self.start + self.duration
 
-    def ensure_future(self, now: float) -> None:
+    def ensure_future(self, now: float, margin: float = 0) -> None:
         """Use the same conservative scheduling window as guide recordings."""
         seconds(now, 946684800, 4102444800)
-        if not MIN_LEAD <= self.start - now <= MAX_LEAD:
+        if not MIN_LEAD + margin <= self.start - now <= MAX_LEAD:
             raise RecordingError("near_start")
 
     def payload(self) -> dict:
@@ -98,6 +98,33 @@ class ManualTimer:
                 "Channels": [self.channel],
                 "Airing": {"Source": "manual", "Channel": self.channel,
                            "Time": self.start, "Duration": self.duration, "Title": self.title}}
+
+    def body(self) -> dict:
+        return self.payload()
+
+    @property
+    def binding_sha256(self) -> str:
+        return _digest(self.payload())
+
+    @classmethod
+    def from_checkpoint(cls, data: object) -> "ManualTimer":
+        """Reconstruct exact private data without granting lineup or write authority."""
+        if type(data) is not dict or set(data) != {"channel", "title", "start", "duration"}:
+            raise RecordingError("checkpoint_failed")
+        channel, title, start, duration = (data[key] for key in ("channel", "title", "start", "duration"))
+        if (type(start) is not int or not 946684800 <= start < 4102444800 or start % 60
+                or type(duration) is not int or duration % 60):
+            raise RecordingError("checkpoint_failed")
+        utc = datetime.fromtimestamp(start, timezone.utc)
+        wall = datetime(utc.year, utc.month, utc.day, utc.hour, utc.minute)
+        return cls.build(channel, title, wall, timezone.utc, duration // 60,
+                         public_channels=[{"id": channel, "number": channel}], now=start - 3600)
+
+    def checkpoint_data(self) -> dict:
+        return dict(channel=self.channel, title=self.title, start=self.start, duration=self.duration)
+
+    def matches(self, row: object) -> bool:
+        return self.matches_internal(row)
 
     def matches_internal(self, row: object) -> bool:
         if type(row) is not dict:

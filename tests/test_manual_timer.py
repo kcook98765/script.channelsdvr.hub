@@ -103,3 +103,70 @@ class ManualTimerTests(TestCase):
         self.assertFalse(timer.can_clean_up(**(clean | {"now": self.start - 90})))
         self.assertFalse(timer.can_clean_up(**(clean | {"detail": row | {"ID": "unrelated"}})))
         self.assertFalse(timer.can_clean_up(**(clean | {"internal_before": [row]})))
+
+    def test_persisted_manual_type_and_exact_receipt_survive_reopen(self):
+        from channels_dvr.recording_commands import RecordingCommand
+        from channels_dvr.recording_journal import journal_state
+
+        timer = self.timer()
+        self.assertEqual(ManualTimer.from_checkpoint(timer.checkpoint_data()).payload(), timer.payload())
+
+        class Client:
+            server_binding_sha256 = "1" * 64
+            row = None
+            attempts = 0
+            deletes = 0
+            valid_receipt = True
+
+            def verify_status(self):
+                return None
+
+            def jobs(self):
+                return [self.row] if self.row else []
+
+            def public_jobs(self):
+                return [{"id": timer.job_id, "start_time": timer.start, "end_time": timer.end}] if self.row else []
+
+            def job_detail(self, job_id):
+                assert job_id == timer.job_id
+                return self.row
+
+            def create_job(self, plan, *, confirmed):
+                assert confirmed is True and plan is timer
+                self.attempts += 1
+                self.row = timer.payload() | {"ID": timer.job_id}
+                return self.row if self.valid_receipt else {"ID": timer.job_id}
+
+            def cancel_job(self, job_id, *, expected_start, confirmed):
+                assert (job_id, expected_start, confirmed) == (timer.job_id, timer.start, True)
+                self.deletes += 1
+                self.row = None
+
+        clock = lambda: timer.start - 3600
+        for good in (False, True):
+            with self.subTest(exact_receipt=good):
+                client, saved = Client(), []
+                client.valid_receipt = good
+
+                def checkpoint(state):
+                    active = {"command": state, "manual_timer": timer.checkpoint_data(), "lifecycle_seq": 1}
+                    journal_state(dict(version=2, active=active, history=[],
+                                       server_binding_sha256=client.server_binding_sha256))
+                    saved.append(state)
+
+                command = RecordingCommand(client, timer, clock=clock, checkpoint=checkpoint,
+                                           baseline_check=timer.preflight, exact_receipt=True)
+                self.assertEqual(command.schedule(confirmed=True), "owned" if good else "create_unknown")
+                self.assertEqual(saved[0]["state"], "create_unknown")
+                self.assertIsNone(saved[0]["returned_id"])
+                restored = RecordingCommand.resume_for_reconciliation(client, timer, saved[-1], clock=clock)
+                if good:
+                    self.assertEqual(restored.cancel_owned(confirmed=True), "cancelled")
+                    self.assertEqual(client.deletes, 1)
+                else:
+                    self.assertIsNone(saved[-1]["returned_id"])
+                    self.assertEqual(restored.reconcile(), "create_unknown")
+                    with self.assertRaisesRegex(RecordingError, "ownership"):
+                        restored.cancel_owned(confirmed=True)
+                    self.assertEqual(client.deletes, 0)
+                self.assertEqual(client.attempts, 1)

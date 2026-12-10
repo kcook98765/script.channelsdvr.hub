@@ -1,6 +1,7 @@
-"""Local timer draft based on an exact selected channel. No DVR mutation."""
+"""Review and confirm a timed recording against an exact selected channel."""
 from datetime import datetime, timezone
 
+from .dvr_write_controls import RECORD_CREATE
 from .manual_timer import ManualTimer
 from .pass_browser import display_text
 from .recording_commands import RecordingError
@@ -40,7 +41,7 @@ def show(w, gui):
         return result
 
     try:
-        minutes = integer('manual_timer_start', 60, 30, 2880, (30, 60, 90, 120, 240))
+        minutes = integer('manual_timer_start', 60, 31, 2880, (31, 60, 90, 120, 240))
         if minutes is None:
             return
         length = integer('manual_timer_length', 30, 1, 240, (3, 5, 15, 30, 60, 90, 120, 240))
@@ -56,10 +57,15 @@ def show(w, gui):
         plan = ManualTimer.build(channel.number, w.t('manual_timer_default'), wall, timezone.utc, length,
                                  public_channels=catalogue, now=now)
         name = display_text(channel.name, 72, w.strings) or ''
-        if current():
-            dialog.textviewer(w.t('manual_timer_heading'), w.t('manual_timer_review',
-                channel=f'{plan.channel} {name}'.strip(), start=w.time_display.stamp(plan.start),
-                end=w.time_display.stamp(plan.end), minutes=length))
+        if not current():
+            return
+        summary = w.t('manual_timer_review', channel=f'{plan.channel} {name}'.strip(),
+                      start=w.time_display.stamp(plan.start), end=w.time_display.stamp(plan.end), minutes=length)
+        if not w.dvr_write_allowed(RECORD_CREATE):
+            dialog.textviewer(w.t('manual_timer_heading'), summary + '\n\n' + w.t('dvr_operation_disabled'))
+        elif dialog.yesno(w.t('manual_timer_heading'), summary + '\n\n' + w.t('manual_timer_confirm'),
+                          defaultbutton=gui.DLG_YESNO_NO_BTN) is True and current():
+            w._recording_ui.request_manual(plan, channel.key)
     except (ValueError, TypeError, OverflowError, OSError, RecordingError):
         if current():
             dialog.ok(w.t('manual_timer_heading'), w.t('manual_timer_bad'))

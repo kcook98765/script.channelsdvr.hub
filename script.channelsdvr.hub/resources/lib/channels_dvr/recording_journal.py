@@ -4,6 +4,7 @@ import json
 import re
 
 from .recording_commands import RecordingError, RecordingPlan, seconds, text
+from .manual_timer import ManualTimer
 from .operation_storage import OperationStore, Scope
 
 
@@ -13,6 +14,12 @@ MAX_BYTES = 131072
 
 def _hash(value) -> bool:
     return type(value) is str and re.fullmatch(r"[0-9a-f]{64}", value) is not None
+
+
+def active_plan(active: dict, *, start: float):
+    if "manual_timer" in active:
+        return ManualTimer.from_checkpoint(active["manual_timer"])
+    return RecordingPlan.from_airing(active["airing"], now=start - 1800)
 
 
 def journal_state(value: dict | None) -> tuple[dict | None, list, str | None]:
@@ -64,7 +71,8 @@ def journal_state(value: dict | None) -> tuple[dict | None, list, str | None]:
             raise RecordingError("checkpoint_failed")
     if active is not None:
         if (type(active) is not dict or (set(active) - ({"lifecycle_seq"} if numbered else set())) not in
-                ({"command", "airing"}, {"command", "airing", "terminal_at"})):
+                ({"command", "airing"}, {"command", "airing", "terminal_at"},
+                 {"command", "manual_timer"}, {"command", "manual_timer", "terminal_at"})):
             raise RecordingError("checkpoint_failed")
         if numbered and (type(active.get("lifecycle_seq")) is not int
                          or active["lifecycle_seq"] != len(history) + 1):
@@ -78,7 +86,10 @@ def journal_state(value: dict | None) -> tuple[dict | None, list, str | None]:
                 or len(command["baseline_ids"]) > 1000):
             raise RecordingError("checkpoint_failed")
         start = seconds(command["expected_start"], 946684800, 4102444800)
-        plan = RecordingPlan.from_airing(active["airing"], now=start - 1800)
+        plan = active_plan(active, start=start)
+        if type(plan) is ManualTimer and (not numbered or command["state"] == "ready"
+                or command["returned_id"] not in (None, plan.job_id)):
+            raise RecordingError("ownership_unverified")
         baseline = [text(identity) for identity in command["baseline_ids"]]
         identity = command["returned_id"]
         if identity is not None:
