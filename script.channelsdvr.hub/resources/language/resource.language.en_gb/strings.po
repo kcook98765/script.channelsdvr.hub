@@ -2418,3 +2418,7 @@ msgstr ""
 msgctxt "#31070"
 msgid "Go to top tabs"
 msgstr ""
+
+msgctxt "#31090"
+msgid "Channels {first}–{last} of {total}"
+msgstr ""

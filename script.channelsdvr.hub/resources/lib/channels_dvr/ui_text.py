@@ -37,6 +37,7 @@ _ROWS = (
     ('sources_guide_unknown', 31053, 'Guide station unknown'),
     ('sources_channel_row', 31054, '{number}  {name}  ·  {mapping}'),
     ('sources_channel_limit', 31055, 'Showing {count} of {total} channels from this source.'),
+    ('sources_channel_range', 31090, 'Channels {first}–{last} of {total}'),
     ('sources_manage_hint', 31056, 'Manage on Channels DVR: open your usual web admin address and choose Settings → Sources.'),
     ('guide_quality_rating', 31026, 'Quality: {rating}'),
     ('favourite_menu', 31020, 'Add shortcut to Kodi Favourites'),

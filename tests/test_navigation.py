@@ -3253,3 +3253,33 @@ class SourcesInspectTests(unittest.TestCase):
         self.window._saved_config = lambda: object()
         show(self.window, self.gui)
         self.assertIn('No DVR channel list', self.dialog.ok.call_args.args[1])
+
+    def _long_lineup(self):
+        from channels_dvr.models import Channel, ChannelKey
+        rows = tuple(Channel(ChannelKey('s', 'a', str(i)), str(i), f'Test station #{i}')
+                     for i in range(1, 156))
+        self.window._live_session.channel_inventory.return_value = (rows, None, False)
+        return rows
+
+    def test_long_lineup_can_open_the_last_page_without_a_network_read(self):
+        from channels_dvr.sources_ui import show
+        self._long_lineup()
+        self.dialog.select.side_effect = (1, 3)
+        show(self.window, self.gui)
+        self.assertEqual(self.dialog.select.call_args.args[1], [
+            'Channels 1–50 of 155', 'Channels 51–100 of 155',
+            'Channels 101–150 of 155', 'Channels 151–155 of 155'])
+        body = self.dialog.textviewer.call_args.args[1]
+        self.assertIn('Test station #155', body)
+        self.assertNotIn('Test station #150', body)
+        self.dialog.yesno.assert_not_called()
+
+    def test_changed_snapshot_at_page_selection_does_not_show_stale_channels(self):
+        from channels_dvr.sources_ui import show
+        rows = self._long_lineup()
+        self.window._live_session.channel_inventory.side_effect = [
+            (rows, None, False), (rows, None, False), (rows[1:], None, False)]
+        self.dialog.select.side_effect = (1, 3)
+        show(self.window, self.gui)
+        self.dialog.textviewer.assert_not_called()
+        self.assertIn('channel list changed', self.dialog.ok.call_args.args[1])

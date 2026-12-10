@@ -4,7 +4,7 @@ from .ui_menu import command
 from .ui_modal import dialog_for
 
 MAX_SOURCES = 128
-MAX_CHANNELS_PER_VIEW = 150
+CHANNELS_PER_PAGE = 50
 
 
 def _current(w):
@@ -16,6 +16,12 @@ def _current(w):
         return None
     inventory = session.channel_inventory()
     return (session, inventory) if inventory is not None else None
+
+
+def _unchanged(w, session, inventory):
+    current = _current(w)
+    return (current is not None and current[0] is session
+            and current[1][0] is inventory[0] and current[1][1:] == inventory[1:])
 
 
 def show(w, gui):
@@ -49,21 +55,32 @@ def show(w, gui):
     picked = command((('overview', 'sources_overview'), *choices), dialog.select(heading, labels))
     if picked is None:
         return
-    fresh = _current(w)
-    if fresh is None or fresh[0] is not session or fresh[1][0] is not channels or fresh[1][1:] != inventory[1:]:
+    if not _unchanged(w, session, inventory):
         dialog.ok(heading, w.t('sources_changed'))
         return
     if picked == 'overview':
         dialog.textviewer(heading, summary)
         return
     _, rows = entries[picked]
+    source_heading = choices[picked][1]
+    if len(rows) > CHANNELS_PER_PAGE:
+        ranges = tuple((start, w.t('sources_channel_range', first=start + 1,
+                                   last=min(start + CHANNELS_PER_PAGE, len(rows)), total=len(rows)))
+                       for start in range(0, len(rows), CHANNELS_PER_PAGE))
+        start = command(ranges, dialog.select(source_heading, [label for _, label in ranges]))
+        if start is None:
+            return
+        if not _unchanged(w, session, inventory):
+            dialog.ok(heading, w.t('sources_changed'))
+            return
+        summary += '\n' + ranges[start // CHANNELS_PER_PAGE][1]
+    else:
+        start = 0
     lines = []
-    for row in rows[:MAX_CHANNELS_PER_VIEW]:
+    for row in rows[start:start + CHANNELS_PER_PAGE]:
         mapping = ('sources_guide_mapped' if 'Guide station present' in row.groups else
                    'sources_guide_missing' if 'Guide station missing' in row.groups else 'sources_guide_unknown')
         number = display_text(row.number, 24, w.strings) or w.t('unknown')
         name = display_text(row.name, 100, w.strings) or number
         lines.append(w.t('sources_channel_row', number=number, name=name, mapping=w.t(mapping)))
-    if len(rows) > len(lines):
-        lines.append(w.t('sources_channel_limit', count=len(lines), total=len(rows)))
-    dialog.textviewer(choices[picked][1], summary + '\n\n' + '\n'.join(lines))
+    dialog.textviewer(source_heading, summary + '\n\n' + '\n'.join(lines))
