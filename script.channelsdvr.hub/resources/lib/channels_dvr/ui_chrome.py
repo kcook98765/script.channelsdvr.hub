@@ -4,6 +4,7 @@ from types import MappingProxyType
 
 from .dvr_ui import TABS as DVR_TABS
 from .guide_render import RenderMemo
+from .hub_theme import DEFAULT as DEFAULT_THEME
 from .ui_activation import ButtonActivation, ShortcutActivation
 from .ui_hits import ContentHits
 from .ui_navigation import DESTINATIONS, SELECTION_COMMANDS, command_label, execute_command
@@ -34,8 +35,9 @@ SHORTCUTS = {INFO: 'selection.info', CONTEXT: 'window.actions',
 
 
 class WindowChrome:
-    def __init__(self, window):
+    def __init__(self, window, *, theme=DEFAULT_THEME):
         self.w = window
+        self.theme = theme
         self.memo = RenderMemo()
         self.presented: Mapping[int, ButtonActivation] = MappingProxyType({})
         self.layout = object()
@@ -262,7 +264,7 @@ class WindowChrome:
                 committed = self.memo.best_effort(control, method, *args) and committed
             if shown and committed:
                 active = NAV.get(ident) == 'view.' + w.view.lower() or ident == active_tab
-                self.memo.best_effort(control, 'setTextColor', 'FFDEB560' if active else 'FFFFFFFF')
+                self.memo.best_effort(control, 'setTextColor', self.theme.active_text if active else 'FFFFFFFF')
             else:
                 available.pop(ident, None)
                 if shown:

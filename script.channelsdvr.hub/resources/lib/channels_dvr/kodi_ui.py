@@ -52,6 +52,7 @@ from .ui_status import STATUS_KEYS
 from .artwork_ui import ArtworkUI, show_media_details
 from .playback_ui import PlaybackUI
 from .dashboard_ui import DashboardUI, format_timestamp
+from .hub_theme import DEFAULT as DEFAULT_THEME, select_theme
 from .ui_chrome import BACK, CONTEXT, DOWN, LEFT, NAV_BACK, RIGHT, UP, WindowChrome
 
 
@@ -71,6 +72,7 @@ class SettingsProtocol(Protocol):
 class ChannelsWindow(xbmcgui.WindowXML):
     def __init__(self, *args, **kwargs):
         requested_view = kwargs.pop('start_view', None)
+        self.theme = kwargs.pop('theme', DEFAULT_THEME)
         start_view = launch_view(requested_view or 'Dashboard')
         super().__init__(*args, **kwargs)
         self._dispatcher = UiDispatcher()
@@ -129,7 +131,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
         self._artwork_ui = ArtworkUI(self)
         self._playback_ui = PlaybackUI(self)
         self._dashboard_ui = DashboardUI(self, timestamp=self._dashboard_timestamp)
-        self._chrome = WindowChrome(self)
+        self._chrome = WindowChrome(self, theme=self.theme)
 
     def add_kodi_favourite(self, view, title):
         self._dispatcher.assert_owner()
@@ -531,12 +533,15 @@ class ChannelsWindow(xbmcgui.WindowXML):
     def _label(self, control_id: int, label: str) -> None:
         self._render_memo.label(self, xbmcgui, control_id, label)
 
-    def _texture(self, name: str) -> str:
+    def _texture_file(self, name: str) -> str:
         return os.path.join(self.path, "resources", "skins", "Default", "media", name)
+
+    def _texture(self, name: str) -> str:
+        return self._texture_file(self.theme.texture(name))
 
     def _ensure_guide_line(self) -> "xbmcgui.ControlImage":
         if self._guide_line is None:
-            line = xbmcgui.ControlImage(0, 0, 1, 1, self._texture("selected.png"))
+            line = xbmcgui.ControlImage(0, 0, 1, 1, self._texture_file(self.theme.now_texture))
             self.addControls([line])
             self._guide_line = line
         return self._guide_line
@@ -967,7 +972,11 @@ class ChannelsWindow(xbmcgui.WindowXML):
 
 
 def open_window(addon_path: str, addon: SettingsProtocol | None = None, *, start_view: str | None = None) -> None:
-    window = ChannelsWindow("ChannelsDvr.xml", addon_path, "Default", "1080i", start_view=start_view)
+    try:
+        theme = select_theme(addon.getSettingString("hub_theme") if addon is not None else None)
+    except (AttributeError, RuntimeError, TypeError, ValueError):
+        theme = DEFAULT_THEME
+    window = ChannelsWindow(theme.layout, addon_path, "Default", "1080i", start_view=start_view, theme=theme)
     window.path = addon_path
     window._addon = addon
     monitor = xbmc.Monitor()

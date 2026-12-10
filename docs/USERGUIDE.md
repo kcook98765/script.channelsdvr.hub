@@ -183,3 +183,12 @@ focus the channel again and choose **Unhide this channel in Hub**. Choose
 select **Hub Favourites** or **Hidden in Hub** from **Channel collection**.
 This only applies to channels already listed by Channels; it cannot unhide
 a channel the DVR itself omits.
+
+
+### Appearance
+
+Open **Settings → Kodi add-on preferences → Appearance → Hub theme**. Choose
+**High contrast** for black surfaces, brighter text and a strong focus outline.
+**Default** keeps the regular dark-blue appearance. Close and reopen Hub to
+apply the setting. It is per Kodi profile, needs no additional skin, and does
+not change Kodi's own menus or dialogs.

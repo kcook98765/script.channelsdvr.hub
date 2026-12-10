@@ -83,6 +83,28 @@ class PackageTests(unittest.TestCase):
             with self.subTest(texture=texture):
                 self.assert_exact_file(f"resources/skins/Default/media/{texture}")
 
+    def test_high_contrast_is_a_closed_exact_layout_variant(self):
+        import runpy
+        from channels_dvr.hub_theme import DEFAULT, HIGH_CONTRAST, select_theme
+        self.assertIs(select_theme('high-contrast'), HIGH_CONTRAST)
+        for unknown in ('default', 'High Contrast', None, 'file:///tmp/else.xml', '../bad'):
+            self.assertIs(select_theme(unknown), DEFAULT)
+        generator = runpy.run_path(str(ADDON.parent / 'tools/generate_artwork.py'))
+        layout = SKIN / '1080i'
+        alternate = layout / HIGH_CONTRAST.layout
+        self.assertEqual(generator['contrast_layout']((layout / DEFAULT.layout).read_bytes()),
+                         alternate.read_bytes())
+        for name, content in generator['artwork']().items():
+            self.assertEqual((ADDON / name).read_bytes(), content)
+        primary = ET.parse(layout / DEFAULT.layout)
+        high = ET.parse(alternate)
+        for tag in ('onleft', 'onright', 'onup', 'ondown', 'onclick', 'left', 'top', 'width', 'height'):
+            self.assertEqual([n.text for n in primary.iter(tag)], [n.text for n in high.iter(tag)])
+        for tag in ('texture', 'texturefocus', 'texturenofocus'):
+            for n in high.iter(tag):
+                self.assert_exact_file(f'resources/skins/Default/media/{n.text}')
+        self.assertIn('contrast-nav-focus.png', {n.text for n in high.iter('texturefocus')})
+
     def test_xml_control_ids_unique_and_adapter_labels_exist(self):
         root = ET.parse(SKIN / "1080i/ChannelsDvr.xml").getroot()
         controls = root.findall(".//control[@id]")

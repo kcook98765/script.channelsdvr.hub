@@ -21,6 +21,11 @@ from .dvr_catalog import ROWS as DVR_ROWS
 from .recordings_catalog import ROWS as RECORDINGS_ROWS
 
 _ROWS = (
+    ('appearance', 31120, 'Appearance'),
+    ('hub_theme', 31121, 'Hub theme'),
+    ('hub_theme_default', 31122, 'Default'),
+    ('hub_theme_contrast', 31123, 'High contrast'),
+    ('hub_theme_help', 31124, 'Changes text and surfaces in Hub. Close and reopen Hub to apply. Does not change the Kodi skin.'),
     ('hub_channel_prefs', 31060, 'Hub channel preferences'),
     ('hub_channel_prefs_for', 31061, 'Hub channel preferences: {channel}'),
     ('hub_channel_favourite', 31062, 'Add to Hub Favourites'),
@@ -157,7 +162,7 @@ _ROWS = (
     ('guide_no_channels', 30981, 'No channels here'),
     ('guide_controls', 30982, 'Guide controls'),
     ('guide_top_navigation', 31070, 'Go to top tabs'),
-    ('guide_keys', 30983, 'Info: details | PgUp/PgDn: channels | Blue line: Now | {footer}'),
+    ('guide_keys', 30983, 'Info: details | PgUp/PgDn: channels | Vertical line: Now | {footer}'),
     ('guide_dense_notice', 30984, 'Some listings hidden. Use arrows or change time.'),
     ('search_category_guide', 30995, 'Guide programmes'),
     ('search_category_scheduled', 30988, 'Scheduled recordings'),

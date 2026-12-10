@@ -2224,7 +2224,7 @@ msgid "Guide controls"
 msgstr ""
 
 msgctxt "#30983"
-msgid "Info: details | PgUp/PgDn: channels | Blue line: Now | {footer}"
+msgid "Info: details | PgUp/PgDn: channels | Vertical line: Now | {footer}"
 msgstr ""
 
 msgctxt "#30984"
@@ -2469,4 +2469,24 @@ msgstr ""
 
 msgctxt "#31082"
 msgid "Could not save or read Hub-only channel preferences. No DVR settings were changed."
+msgstr ""
+
+msgctxt "#31120"
+msgid "Appearance"
+msgstr ""
+
+msgctxt "#31121"
+msgid "Hub theme"
+msgstr ""
+
+msgctxt "#31122"
+msgid "Default"
+msgstr ""
+
+msgctxt "#31123"
+msgid "High contrast"
+msgstr ""
+
+msgctxt "#31124"
+msgid "Changes text and surfaces in Hub. Close and reopen Hub to apply. Does not change the Kodi skin."
 msgstr ""
