@@ -48,7 +48,12 @@ rule revision and chosen conditions. A missing or ambiguous channel or stale rul
 stops the save. Existing settings outside the condition fields are preserved;
 Channels can recalculate future jobs and their count.
 
-Retention, Advanced and Team rule edits remain draft-only. Retention settings are never written by this
+On that same build, a simple managed Team pass can change its New/All and channel
+settings without changing its team ID. A managed Advanced pass with an exact
+Title (and optional Channel and New tag) can change only that Title. Both require
+**Keep all** already set and use the same preview, confirmation and exact readback.
+New Team/Advanced creation, other condition operators, team discovery, and
+retention changes remain draft-only or unavailable. Retention settings are never written by this
 operation. This does not qualify capture or completed recording playback.
 
 ### Candidate rollout

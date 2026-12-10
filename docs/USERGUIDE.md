@@ -212,6 +212,13 @@ the old and proposed values and the current count of upcoming matches. **No**
 leaves the rule unchanged. Saving can add or remove future scheduled jobs;
 retention and existing recordings are not edited by this action.
 
+With **Keep all** already set, existing simple Team passes offer the same
+episode and channel choices without changing the team. An existing managed
+Advanced pass with an exact Title and optional Channel or New filter offers
+**Edit exact title condition**; other conditions remain unchanged. Both show
+the upcoming match count before asking for confirmation. Team/Advanced
+creation and edits outside those forms are not offered.
+
 Keep confirmations and ownership checks intact. If a write has an uncertain
 outcome, do not repeat it blindly or use a new profile to bypass the barrier.
 Retain operation history and reconcile current backend state first. Unavailable
