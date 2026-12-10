@@ -2618,3 +2618,7 @@ msgstr ""
 msgctxt "#31160"
 msgid "Kodi could not open this copy for playback."
 msgstr ""
+
+msgctxt "#31161"
+msgid "{close} | Up/Down: scroll | Right: Kodi library | Back: close"
+msgstr ""

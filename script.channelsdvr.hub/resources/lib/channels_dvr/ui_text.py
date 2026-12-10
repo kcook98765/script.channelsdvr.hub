@@ -202,6 +202,7 @@ _ROWS = (
     ('library_copy_play', 31158, 'Play Kodi copy'),
     ('library_copy_changed', 31159, 'Could not recheck this Kodi copy. Open Programme details again.'),
     ('library_copy_play_failed', 31160, 'Kodi could not open this copy for playback.'),
+    ('scope_copy_footer', 31161, '{close} | Up/Down: scroll | Right: Kodi library | Back: close'),
     ('guide_programme_actions', 31149, 'Programme actions'),
     ('guide_watch_keys', 31150, 'OK: Watch live when available, otherwise actions | Info: details | {footer}'),
     ('guide_ok_action', 30998, 'Guide OK action'),

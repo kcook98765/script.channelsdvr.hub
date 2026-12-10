@@ -14,7 +14,8 @@ class ProgrammeScopeDialog(xbmcgui.WindowXMLDialog):
     def __init__(self, *args, heading, text, strings=FALLBACK, art_path=None, library_label=None):
         super().__init__(*args)
         self._heading, self._text = heading, text
-        self._footer = ui_text(strings, 'scope_footer', close=ui_text(strings, 'close'))
+        footer = 'scope_copy_footer' if library_label else 'scope_footer'
+        self._footer = ui_text(strings, footer, close=ui_text(strings, 'close'))
         self._initialized = self._dismissed = self._failed = self._disposed = False
         self._art_path = art_path
         self._art_image = None
@@ -82,6 +83,8 @@ class ProgrammeScopeDialog(xbmcgui.WindowXMLDialog):
             ident = action.getId()
             if ident in (xbmcgui.ACTION_NAV_BACK, xbmcgui.ACTION_PREVIOUS_MENU):
                 self.close()
+            elif ident == 2 and self._library_label and self.getFocusId() in (100, 202):
+                self.setFocusId(101)
             # Other actions belong to native focused XML controls. No requested
             # offset to drift beyond the rendered bottom or unwind on reversal.
         except Exception:
