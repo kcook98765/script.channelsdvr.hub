@@ -2414,3 +2414,7 @@ msgstr ""
 msgctxt "#31056"
 msgid "Manage on Channels DVR: open your usual web admin address and choose Settings → Sources."
 msgstr ""
+
+msgctxt "#31070"
+msgid "Go to top tabs"
+msgstr ""

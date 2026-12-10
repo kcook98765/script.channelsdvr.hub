@@ -201,6 +201,12 @@ class WindowChrome:
         if target is not None:
             self._set_focus(target)
 
+    def focus_active_primary(self):
+        ident = next((i for i in NAV if i in self.presented
+                      and DESTINATIONS[NAV[i]] == self.w.view), None)
+        if ident is not None:
+            self._set_focus(ident)
+
     def restore(self, origin):
         if not self.w._closed and self.focus() is not None:
             self.initialize_focus(origin)

@@ -814,6 +814,30 @@ class NavigationTests(unittest.TestCase):
         self.assertEqual(w.view, 'Dashboard')
         self.assertEqual(w.getFocusId(), 201)
 
+    def test_guide_more_jumps_to_top_tabs_from_bottom_without_resetting_selection(self):
+        self.seed()
+        self.enter('Guide')
+        w = self.w
+        while w.guide.selection.channel != w.guide.channels[-1].key:
+            self.action(DOWN)
+        self.action(RIGHT)
+        saved = w.guide.bookmark()
+        self.action(DOWN)  # Guide control rail, below the selected programme.
+        self.dialog.select.side_effect = lambda _, labels: labels.index(w.t('guide_top_navigation'))
+        self.action(CONTEXT)
+        self.assertEqual(w.getFocusId(), 201)
+        self.assertEqual(w.guide.bookmark(), saved)
+        self.action(DOWN)
+        self.assertEqual(w.getFocusId(), CONTENT)
+        self.assertEqual(w.guide.bookmark(), saved)
+        self.action(CONTEXT)
+        self.action(RIGHT)
+        self.click(202)
+        self.assertEqual(w.view, 'Recordings')
+        self.click(201)
+        self.assertEqual(w.guide.bookmark(), saved)
+        w._playback_ui.request.assert_not_called()
+
     def test_guide_group_day_now_controls_and_primary_bookmark(self):
         repo = self.seed()
         self.enter('Guide')

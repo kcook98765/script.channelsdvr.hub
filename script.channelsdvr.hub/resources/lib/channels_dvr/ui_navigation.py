@@ -18,6 +18,7 @@ LABELS = MappingProxyType({
     **ui_search.LABELS,
     **ui_recordings.LABELS, 'guide.collection': 'collection',
     'guide.controls': 'guide_controls',
+    'guide.top_navigation': 'guide_top_navigation',
     'guide.now': 'now', 'guide.time': 'date_time', 'guide.previous': 'previous_hour', 'guide.next': 'next_hour',
     'playback.resume': 'resume_channels',
     'playback.play': 'play_short', 'recording.schedule': 'schedule', 'recording.status': 'recording_status',
@@ -30,7 +31,7 @@ LABELS = MappingProxyType({
 CONNECTION_ACTIONS = frozenset(code for code, _ in CONNECTION)
 MORE_COMMANDS = {
     'Dashboard': ('connection.status', 'developer.menu'),
-    'Guide': ('guide.controls', 'search.programmes', 'view.search', 'view.settings',
+    'Guide': ('guide.controls', 'guide.top_navigation', 'search.programmes', 'view.search', 'view.settings',
               'guide.previous', 'guide.next', 'playback.play', 'recording.schedule',
               'recording.status', 'programme.tools', 'series.manager', 'sources.inspect', 'developer.menu'),
     'Recordings': ('playback.resume', 'search.context'),
@@ -115,6 +116,8 @@ def command_label(w, code):
         return label if view == 'Dashboard' else None
     if code == 'connection.configure' and view == 'Dashboard':
         return 'dashboard_configure'
+    if code == 'guide.top_navigation':
+        return label if view == 'Guide' else None
     if code.startswith('guide.'):
         if view != 'Guide' or w._development_blocked is not None or (w._live_session is None and not w.demo_allowed()):
             return None
@@ -210,6 +213,9 @@ def execute_command(w, gui, selected, *, origin=100, guide_ok=False):
     w._playback_ui.cancel()
     if selected == 'window.actions':
         main_menu(w, gui, origin)
+        return True
+    if selected == 'guide.top_navigation':
+        w._chrome.focus_active_primary()
         return True
     if selected == 'guide.controls':
         w._chrome.initialize_focus(306)
