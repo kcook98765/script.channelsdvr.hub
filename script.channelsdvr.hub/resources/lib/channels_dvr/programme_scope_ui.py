@@ -48,8 +48,6 @@ class ProgrammeScopeDialog(xbmcgui.WindowXMLDialog):
             if self._library_label:
                 link.setLabel(self._library_label)
                 button.setWidth(1150)
-                button.controlRight(link)
-                self.getControl(202).controlRight(link)
             if self._art_path:
                 # Resolved URL, not a ready local file. Kodi owns asynchronous
                 # load/decode/cache; a later decode miss cannot reflow this box.

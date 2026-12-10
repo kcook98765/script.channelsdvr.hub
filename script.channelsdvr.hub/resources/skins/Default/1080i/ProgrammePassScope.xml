@@ -13,7 +13,7 @@
       <texturesliderbackground>gap.png</texturesliderbackground>
       <texturesliderbar>cell.png</texturesliderbar><texturesliderbarfocus>selected.png</texturesliderbarfocus>
       <textureslidernib></textureslidernib><textureslidernibfocus></textureslidernibfocus>
-      <onup>202</onup><ondown>202</ondown><onleft>100</onleft><onright>100</onright>
+      <onup>202</onup><ondown>202</ondown><onleft>100</onleft><onright condition="Control.IsVisible(101)">101</onright><onright condition="!Control.IsVisible(101)">100</onright>
     </control>
     <control type="button" id="100">
       <left>80</left><top>940</top><width>1760</width><height>65</height>
@@ -21,7 +21,7 @@
       <!-- Owner onInit sets the captured localized Close + instructions. -->
       <label>Close</label>
       <texturefocus>background.png</texturefocus><texturenofocus>background.png</texturenofocus>
-      <onleft>202</onleft><onright>202</onright><onup>202</onup><ondown>202</ondown>
+      <onleft>202</onleft><onright condition="Control.IsVisible(101)">101</onright><onright condition="!Control.IsVisible(101)">202</onright><onup>202</onup><ondown>202</ondown>
     </control>
     <control type="button" id="101">
       <left>1280</left><top>940</top><width>560</width><height>65</height>
