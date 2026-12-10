@@ -2786,3 +2786,131 @@ msgstr ""
 msgctxt "#31197"
 msgid "The DVR health check timed out. No DVR changes were made."
 msgstr ""
+
+msgctxt "#31210"
+msgid "Draft pass options (no DVR changes)"
+msgstr ""
+
+msgctxt "#31211"
+msgid "Pass type"
+msgstr ""
+
+msgctxt "#31212"
+msgid "Series pass"
+msgstr ""
+
+msgctxt "#31213"
+msgid "Team pass"
+msgstr ""
+
+msgctxt "#31214"
+msgid "Advanced pass"
+msgstr ""
+
+msgctxt "#31215"
+msgid "Channels series ID"
+msgstr ""
+
+msgctxt "#31216"
+msgid "Channels team ID"
+msgstr ""
+
+msgctxt "#31217"
+msgid "That draft value is not supported. No change was made."
+msgstr ""
+
+msgctxt "#31218"
+msgid "Review draft"
+msgstr ""
+
+msgctxt "#31219"
+msgid "Pass name"
+msgstr ""
+
+msgctxt "#31220"
+msgid "Episodes"
+msgstr ""
+
+msgctxt "#31221"
+msgid "Channel"
+msgstr ""
+
+msgctxt "#31222"
+msgid "Padding (seconds)"
+msgstr ""
+
+msgctxt "#31223"
+msgid "Keep recordings"
+msgstr ""
+
+msgctxt "#31224"
+msgid "Recording limit (0 = no limit)"
+msgstr ""
+
+msgctxt "#31225"
+msgid "Re-record"
+msgstr ""
+
+msgctxt "#31226"
+msgid "Edit condition"
+msgstr ""
+
+msgctxt "#31227"
+msgid "Draft only. Back discards it. Nothing is sent to the DVR."
+msgstr ""
+
+msgctxt "#31228"
+msgid "Add at least one matching condition."
+msgstr ""
+
+msgctxt "#31229"
+msgid "New episodes only"
+msgstr ""
+
+msgctxt "#31230"
+msgid "All"
+msgstr ""
+
+msgctxt "#31231"
+msgid "Any channel"
+msgstr ""
+
+msgctxt "#31232"
+msgid "Start padding"
+msgstr ""
+
+msgctxt "#31233"
+msgid "End padding"
+msgstr ""
+
+msgctxt "#31234"
+msgid "Signed seconds"
+msgstr ""
+
+msgctxt "#31235"
+msgid "Keep unwatched plus a count of watched"
+msgstr ""
+
+msgctxt "#31236"
+msgid "Keep the most recent"
+msgstr ""
+
+msgctxt "#31237"
+msgid "How many to keep"
+msgstr ""
+
+msgctxt "#31238"
+msgid "Operator"
+msgstr ""
+
+msgctxt "#31239"
+msgid "Remove this condition"
+msgstr ""
+
+msgctxt "#31240"
+msgid "Values (separate with semicolons)"
+msgstr ""
+
+msgctxt "#31241"
+msgid "Condition value"
+msgstr ""

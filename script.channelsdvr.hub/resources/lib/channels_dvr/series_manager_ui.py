@@ -397,7 +397,7 @@ class SeriesManagerUI:
             return
         entries = tuple((action, ACTION_KEYS[action]) for action in actions
                         if action in ACTION_KEYS and action != 'create' and type(result.token) is str)
-        entries += (('raw', 'series_raw'),)
+        entries += (('raw', 'series_raw'), ('draft', 'pass_draft'))
         action = None
         while self._review_current(generation):
             action = command(entries, self._modal(generation, 'select', self.t('series_manager'), [self.t(k) for _, k in entries]))
@@ -405,6 +405,18 @@ class SeriesManagerUI:
                 break
             if not self._show(generation, result.row.raw):
                 return
+        if action == 'draft':
+            from .pass_editor_ui import edit_draft
+
+            class ReviewDialog:
+                def __getattr__(_, method):
+                    return lambda *args, **kwargs: self._modal(generation, method, *args, **kwargs)
+
+            edit_draft(self.t, self.strings, ReviewDialog(), initial=result.row.payload(),
+                       valid=lambda: self._review_current(generation))
+            if self._review_current(generation):
+                self._queue(generation, 'abort')
+            return
         if action is None or not pass_allowed(self._write_allowed, SERIES_WRITES[action]):
             self._queue(generation, 'abort')
             return

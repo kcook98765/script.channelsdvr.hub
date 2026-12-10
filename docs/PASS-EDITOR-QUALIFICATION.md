@@ -1,5 +1,7 @@
 # Pass editor parity qualification
 
+Try the local draft from Hub **Settings → Draft pass options**, or from a
+pass opened through **Series passes**. Closing it discards the draft.
 Planning and offline draft validation only. The add-on does not yet submit
 arbitrary Advanced/Team Pass changes. Do not treat a draft or browser observation
 as permission to call the DVR.

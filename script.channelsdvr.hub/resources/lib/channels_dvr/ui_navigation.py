@@ -291,6 +291,9 @@ def _execute_workflow(w, gui, selected, origin, *, guide_ok=False):
         channel_preferences_ui.show(w, gui)
     elif selected == 'sources.inspect':
         sources_ui.show(w, gui)
+    elif selected == 'pass.draft':
+        from .pass_editor_ui import open_draft
+        open_draft(w, gui)
     elif selected == 'connection.health':
         from .dvr_health import show
         show(w, gui)
