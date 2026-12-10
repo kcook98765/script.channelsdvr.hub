@@ -22,8 +22,14 @@ def show(w, gui):
                 and w.guide is guide and w._recording_ui._current_config() == cfg
                 and guide.selection.channel == channel.key)
 
-    def integer(key, default, low, high):
-        value = dialog.input(w.t(key), defaultt=str(default))
+    def integer(key, default, low, high, presets):
+        labels = [w.t('manual_timer_minutes', minutes=value) for value in presets] + [w.t('manual_timer_custom')]
+        choice = dialog.select(w.t(key), labels, preselect=presets.index(default))
+        if not current() or type(choice) is not int or not 0 <= choice <= len(presets):
+            return None
+        if choice < len(presets):
+            return presets[choice]
+        value = dialog.input(w.t(key))
         if not value or not current():
             return None
         if type(value) is not str or not value.isascii() or not value.isdecimal() or len(value) > 4:
@@ -34,10 +40,10 @@ def show(w, gui):
         return result
 
     try:
-        minutes = integer('manual_timer_start', 60, 30, 2880)
+        minutes = integer('manual_timer_start', 60, 30, 2880, (30, 60, 90, 120, 240))
         if minutes is None:
             return
-        length = integer('manual_timer_length', 30, 1, 240)
+        length = integer('manual_timer_length', 30, 1, 240, (3, 5, 15, 30, 60, 90, 120, 240))
         if length is None:
             return
         now = w.utc_now()

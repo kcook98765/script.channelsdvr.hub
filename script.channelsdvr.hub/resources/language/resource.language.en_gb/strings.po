@@ -2942,3 +2942,11 @@ msgstr ""
 msgctxt "#31249"
 msgid "Channel: {channel}\nStart: {start}\nEnd: {end}\nLength: {minutes} minutes\n\nDraft only. Nothing has been scheduled."
 msgstr ""
+
+msgctxt "#31250"
+msgid "{minutes} minutes"
+msgstr ""
+
+msgctxt "#31251"
+msgid "Enter another value…"
+msgstr ""

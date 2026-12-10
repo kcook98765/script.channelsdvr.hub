@@ -21,6 +21,8 @@ from .dvr_catalog import ROWS as DVR_ROWS
 from .recordings_catalog import ROWS as RECORDINGS_ROWS
 
 _ROWS = (
+    ('manual_timer_minutes', 31250, '{minutes} minutes'),
+    ('manual_timer_custom', 31251, 'Enter another value…'),
     ('manual_timer_draft', 31243, 'Draft a timed recording'),
     ('manual_timer_heading', 31244, 'Timed recording draft only'),
     ('manual_timer_start', 31245, 'Start in how many minutes? (30–2880)'),
