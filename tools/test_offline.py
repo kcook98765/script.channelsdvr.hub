@@ -19,7 +19,7 @@ MODULES = (
     "test_series_manager", "test_bookmark_storage", "test_connection_config",
     "test_dashboard", "test_kodi_favourites", "test_navigation",
     "test_playback_adapter", "test_player_ownership", "test_time_display",
-    "test_guide_library_match", "test_guide_library_actions", "test_pass_editor_draft", "test_dvr_health",
+    "test_guide_library_match", "test_guide_library_actions", "test_pass_editor_draft", "test_recording_thumbnail", "test_manual_timer", "test_dvr_health",
 )
 
 

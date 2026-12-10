@@ -321,7 +321,8 @@ class ArchitectureTests(unittest.TestCase):
     def test_artwork_ast_has_no_runtime_io_platform_decoder_or_worker_imports(self):
         lib = ROOT / 'script.channelsdvr.hub/resources/lib/channels_dvr'
         allowed = {'dataclasses', 'types', 'typing', 'models', 're', 'urllib.parse',
-                   'artwork', 'artwork_refs', 'guide_render', 'ui_text', 'programme_scope_ui'}
+                   'artwork', 'artwork_refs', 'guide_render', 'ui_text', 'programme_scope_ui',
+                   'recording_thumbnail'}
         for name in ('artwork.py', 'artwork_refs.py', 'artwork_ui.py'):
             tree = ast.parse((lib / name).read_text())
             for node in ast.walk(tree):

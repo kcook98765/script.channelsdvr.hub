@@ -369,7 +369,7 @@ class PackageTests(unittest.TestCase):
                                 }
                                 self.assertIn(module, permitted)
                                 self.assertLessEqual({a.name for a in node.names}, permitted[module])
-                            elif path == LIB / 'playback_http.py':
+                            elif path in {LIB / 'playback_http.py', LIB / 'recording_thumbnail.py'}:
                                 permitted = {'urllib.error': {'HTTPError'},
                                              'urllib.request': {'ProxyHandler','Request','build_opener'}}
                                 self.assertIn(module, permitted)
@@ -524,6 +524,15 @@ class PackageTests(unittest.TestCase):
                                                   if k.arg == 'isolation_level'), None)
                     elif path == BOOKMARK_STORAGE and qualified in BOOKMARK_WRITES:
                         self.assertEqual(ast.unparse(node), BOOKMARK_WRITES[qualified])
+                    elif path == LIB / 'recording_thumbnail.py' and qualified in {
+                        'tempfile.NamedTemporaryFile', 'stream.write', 'os.unlink'
+                    }:
+                        self.assertEqual(ast.unparse(node), {
+                            'tempfile.NamedTemporaryFile': ("tempfile.NamedTemporaryFile(mode='wb', "
+                                "prefix='channels-preview-', suffix='.jpg', delete=False)"),
+                            'stream.write': 'stream.write(jpeg)',
+                            'os.unlink': 'unlink(name)',
+                        }[qualified])
                     elif qualified != "dataclasses.replace":
                         self.assertNotIn(leaf, forbidden_calls)
                     if leaf in {"open", "File"}:

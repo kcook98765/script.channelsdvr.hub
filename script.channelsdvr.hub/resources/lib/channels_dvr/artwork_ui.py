@@ -226,13 +226,18 @@ class ArtworkUI:
         self._assigned.clear()
 
 
-def show_media_details(window, row):
-    """Completed text modal only; image delivery is delegated to Kodi."""
+def show_media_details(window, row, *, gui=None):
+    """Show exact recording thumbnail when available, otherwise existing poster/text."""
     try:
         if not row.detail or len(row.detail.encode('utf-8')) > 32768:
             return False
         from .programme_scope_ui import show_scope
-        return show_scope(window.path, row.label, row.detail, strings=window.strings,
-                          art_path=window._artwork_ui.ready(), modal_owner=window) is True
+        from .recording_thumbnail import lookup, display
+        current, jpeg = lookup(window, row, gui) if gui is not None else (True, None)
+        if not current:
+            return True  # Do not open fallback for a dismissed or stale selection.
+        return display(jpeg, window._artwork_ui.ready(), lambda art_path: show_scope(
+            window.path, row.label, row.detail, strings=window.strings,
+            art_path=art_path, modal_owner=window)) is True
     except Exception:
         return False

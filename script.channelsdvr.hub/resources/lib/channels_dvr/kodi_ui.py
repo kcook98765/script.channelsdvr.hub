@@ -877,7 +877,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
             if row is None:
                 dialog_for(self, xbmcgui).ok(self.t('recordings'), self.t('recording_select_item'))
                 return
-            if not self._artwork_ui.ready() or show_media_details(self, row) is not True:
+            if show_media_details(self, row, gui=xbmcgui) is not True:
                 dialog_for(self, xbmcgui).textviewer(row.label, self._detail_text(row.detail))
         else:
             rows = self._rows()
