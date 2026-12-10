@@ -9,6 +9,7 @@ from .series_manager_worker import SeriesManagerWorker
 from .series_manager_models import ManagerView, RuleRow
 from .ui_menu import command
 from .ui_text import text
+from .pass_browser import utc
 from .series_manager_presentation import (rule_label, rule_details, episode_label, episode_details,
                                         text_pages, RowPages, MAX_READER_BYTES)
 
@@ -28,9 +29,10 @@ class DvrReview:
 class SeriesManagerUI:
     def __init__(self, *, assert_owner, dialog, profile, config, selection, viewer,
                  strings, default_no, source_scope, worker_factory=SeriesManagerWorker,
-                 presentation_scope=lambda: None, status_finished=lambda result: None):
+                 presentation_scope=lambda: None, status_finished=lambda result: None, timestamp=utc):
         self._owner, self._dialog, self._profile, self._config = assert_owner, dialog, profile, config
         self._selection, self._viewer, self.strings = selection, viewer, strings
+        self._timestamp = timestamp
         self._factory = worker_factory
         self._context = source_scope
         self._scope = None
@@ -225,7 +227,7 @@ class SeriesManagerUI:
         if not result.matches:
             return self._show(generation, self.t('preview_empty', count=0))
         page = 0
-        pager = RowPages(result.matches, lambda row: episode_label(row, self.strings), self.t('preview_details'))
+        pager = RowPages(result.matches, lambda row: episode_label(row, self.strings, self._timestamp), self.t('preview_details'))
         while self._valid(generation):
             start, stop, labels = pager.page(page)
             rows = result.matches[start:stop]
@@ -242,7 +244,7 @@ class SeriesManagerUI:
             if kind != 'row':
                 page += 1 if kind == 'next' else -1
                 continue
-            if not self._show(generation, episode_details(row, result.observed_at, self.strings)):
+            if not self._show(generation, episode_details(row, result.observed_at, self.strings, self._timestamp)):
                 return False
             raw = self._modal(generation, 'select', self.t('preview_details'), [self.t('series_raw')])
             if type(raw) is int and raw == 0:

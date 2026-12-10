@@ -194,3 +194,14 @@ text and a distinct focus outline. **Default** keeps the regular dark-blue
 appearance. Close and reopen Hub to
 apply the setting. It is per Kodi profile, needs no additional skin, and does
 not change Kodi's own menus or dialogs.
+
+### Date and time display
+
+Under **Settings → Kodi add-on preferences → Appearance**, choose
+**Time format**: **Kodi regional settings**, **12-hour (AM/PM)**, or
+**24-hour**. Dates follow Kodi's regional date format. Under **UTC offset**,
+choose whether to show the offset always or only when local clock times repeat
+as daylight saving time ends. Close and reopen Hub to apply the settings.
+
+These settings change how Hub shows clock times. They do not change airing
+times, deadlines, recording lengths, or DVR schedules.

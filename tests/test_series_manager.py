@@ -28,6 +28,25 @@ from channels_dvr.series_contracts import rename_payload
 from channels_dvr.ui_text import FALLBACK, IDS, capture
 from channels_dvr.ui_navigation import LABELS
 
+class SeriesTimeDisplayTests(unittest.TestCase):
+    def test_episode_receipt_formats_wall_time_without_treating_duration_as_time(self):
+        from channels_dvr.series_manager_presentation import episode_details, episode_label
+        from datetime import datetime, timezone
+
+        record = {'Title': 'Fixture', 'Time': 1793000000, 'Duration': 3600}
+        row = SimpleNamespace(index=0, payload=lambda: record)
+        def user_time(stamp):
+            return datetime.fromtimestamp(stamp, timezone.utc).strftime('%I:%M %p')
+        observed = record['Time'] - 60
+        self.assertIn(user_time(record['Time']), episode_label(row, FALLBACK, user_time))
+        details = episode_details(row, observed, FALLBACK, user_time)
+        for moment in (record['Time'], record['Time']+record['Duration'], observed):
+            self.assertIn(user_time(moment), details)
+        self.assertIn('3600', details)
+        self.assertNotIn('UTC', details)
+        self.assertEqual(row.payload(), {'Title': 'Fixture', 'Time': 1793000000, 'Duration': 3600})
+
+
 CONFIG = DevelopmentConfig('http://192.0.2.20:8089')
 BINDING = profile_binding(CONFIG.origin, CONFIG.namespace, CONFIG.expected_version)
 NOW = 1793000000
