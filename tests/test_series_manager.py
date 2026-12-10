@@ -75,6 +75,7 @@ class FakeBackend:
         self.preview = []
         self.lineup = ['qualified-catalog-double']
         self.scopes = []
+        self.teams = []
         self.writes = []
         self.store = None
         self.on_write = None
@@ -98,6 +99,7 @@ class FakeBackend:
             def public_channels(self): return deepcopy(backend.lineup)
             def guide_window(self, start): return ['qualified-guide-double', start]
             def preview(self, plan): return deepcopy(backend.preview)
+            def team_groups(self, query): return deepcopy(backend.teams)
             def preview_scope(self, body):
                 backend.scopes.append(deepcopy(body['EQ']))
                 return deepcopy(backend.preview)
@@ -261,6 +263,35 @@ class ManagerTests(unittest.TestCase):
         self.assertEqual(self.backend.scopes, [expected,expected])
         self.assertIsNone(self.store.root['pending'])
         self.assertIn('scope', self.commands.details('rule-A').actions)
+
+    def test_team_picker_uses_only_exact_groups_and_rechecks_before_save(self):
+        self.backend.teams = [
+            {'ID':'programme','Name':'Seattle Seahawks'},
+            {'ID':'TEAM-58','Name':'Seattle Seahawks'},
+            {'ID':'TEAM-58','Name':'Seattle Seahawks'},
+            {'ID':'TEAM-11','Name':'Conflicting A'},
+            {'ID':'TEAM-11','Name':'Conflicting B'},
+            {'ID':'TEAM-extra/else','Name':'Invalid'},
+            {'ID':'TEAM-59','Name':'Seattle Seahawks'},
+        ]
+        first = self.commands.team_search(query='Seattle')
+        self.assertEqual(first.teams, (('58','Seattle Seahawks'),('59','Seattle Seahawks')))
+        before = deepcopy(self.backend.rows)
+        values = dict(family='team',name='Seattle Seahawks',match='58',new_only=True,channel='')
+        chosen = self.commands.prepare_scoped(**values,team_token=first.token)
+        self.assertEqual(chosen.plan.body()['EQ'], {'TeamIDs':'58','Tags':'New'})
+        self.assertEqual(self.backend.rows,before)
+        self.backend.teams = self.backend.teams[-1:]
+        with self.assertRaises(ManagerError):
+            self.commands.execute('create', token=chosen.token, confirmed=True)
+        self.assertEqual(self.backend.writes, [])
+
+    def test_team_search_query_is_plain_bounded_and_url_has_one_named_route(self):
+        from channels_dvr.series_http import search_suffix
+        self.assertEqual(search_suffix("St. John's"), '?q=St.+John%27s&limit=24')
+        for invalid in ("TeamID=x", "x&limit=99999", "x/../../a", "a"*81, ""):
+            with self.assertRaises(ValueError):
+                search_suffix(invalid)
 
     def test_create_team_and_advanced_require_exact_preview_and_keep_all(self):
         self.backend.lineup = [{'number':'28.1'}]

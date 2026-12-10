@@ -290,6 +290,7 @@ class ManagerView:
     token: str | None = field(default=None, repr=False)
     actions: tuple[str, ...] = ()
     preview: str | None = field(default=None, repr=False)
+    teams: tuple[tuple[str, str], ...] = field(default=(), repr=False, kw_only=True)
     scope: tuple[bool, str, int] | tuple[str, int] | None = field(default=None, repr=False, kw_only=True)
     plan: GeneralSeriesPlan | ScopedCreatePlan | None = field(default=None, repr=False)
     provenance: str | None = None

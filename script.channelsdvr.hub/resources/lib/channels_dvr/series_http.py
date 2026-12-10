@@ -22,6 +22,11 @@ from .series_manager_models import GeneralSeriesPlan, ManagerError, need
 from .series_manager_store import checked_dispatch
 from .series_manager_store import consume_dispatch
 from .pass_http import conditions
+from .team_picker import TEAM_ROWS, search_term
+
+def search_suffix(value):
+    return '?' + urlencode(dict(q=search_term(value), limit=TEAM_ROWS))
+
 
 _MANAGER_READS = object()
 _STATUS_REFUSAL = object()
@@ -160,6 +165,9 @@ class SeriesHTTP:
         need(type(plan) is GeneralSeriesPlan)
         return self._request('preview', body=plan.conditions())
 
+    def team_groups(self, query):
+        return self._request('team_groups', team_query=query)
+
     def preview_scope(self, body):
         from .series_models import MAPS, pass_family
         need(pass_family(body) is not None, 'schema')
@@ -262,9 +270,11 @@ class SeriesHTTP:
         return self._request(proof.operation, suffix=suffix,
             body=json.loads(proof.body) if proof.body is not None else None, capture=capture, proof=proof)
 
-    def _request(self, operation, *, suffix='', body=None, capture=None, proof=None):
+    def _request(self, operation, *, suffix='', body=None, capture=None, proof=None, team_query=None):
+        need(team_query is None or operation == 'team_groups')
         routes = {'status': ('GET', '/status'), 'rules': ('GET', '/dvr/rules'),
             'jobs': ('GET', '/dvr/jobs'), 'public_jobs': ('GET', '/api/v1/jobs'),
+            'team_groups': ('GET', '/dvr/guide/search/groups'),
             'channels': ('GET', '/api/v1/channels'), 'guide': ('GET', '/devices/ANY/guide'),
             'detail': ('GET', '/dvr/rules/'), 'preview': ('POST', '/dvr/rules/test'),
             'create': ('POST', '/dvr/rules/new'), 'rename': ('PUT', '/dvr/rules/'),
@@ -292,7 +302,10 @@ class SeriesHTTP:
                 need(suffix == '' and canonical(body) == canonical(conditions(body['EQ'].get('SeriesID'))))
             else:
                 need(body is None)
-                if operation == 'detail':
+                if operation == 'team_groups':
+                    need(suffix == '')
+                    suffix = search_suffix(team_query)
+                elif operation == 'detail':
                     need(segment(suffix) == suffix)
                 elif operation == 'guide':
                     need(type(suffix) is str and re.fullmatch(r'\?time=[0-9]{1,10}&duration=1800&raw=false', suffix) is not None)

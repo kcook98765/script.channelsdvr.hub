@@ -8,7 +8,7 @@ ROWS = (
     ('series_resume', 30645, 'Resume'),
     ('series_remove', 30646, 'Remove pass'),
     ('series_reconfirm', 30647, 'Accept external changes'),
-    ('series_scope', 30648, 'Persistent Series pass: all seasons, no end date. The DVR may use another source. The preview is a current sample; future jobs may be created indefinitely.\n\n{title}\n{details}'),
+    ('series_scope', 30648, 'Series pass: no end date. Preview is a sample. Future jobs may use another source.\n\n{title}\n{details}'),
     ('series_consent', 30649, 'Confirm this pass and scope? Manage saves consent only in Kodi. Pause does not stop recordings underway. Remove deletes the pass, not recordings. Active or unknown jobs block changes.'),
     ('series_readonly', 30650, 'Read only until supported and approved. Retention stays unchanged.'),
     ('series_stopped', 30651, 'Pass action stopped. Refresh before trying again. Unknown results stay read only.'),
@@ -36,5 +36,7 @@ ROWS = (
     ('series_title_confirm', 30674, 'Title: {before} → {after}\nUpcoming matches: {count}\n\nSave this title change? It can add or remove future scheduled jobs.'),
     ('series_new', 30675, 'Create Team or Advanced Pass'),
     ('series_new_summary', 30676, 'Matches: {count}\nKeep all; no padding. Create this pass?'),
+    ('series_find_team', 30677, 'Find a team by name'),
+    ('series_team_empty', 30678, 'No matching teams in this DVR guide. Try another name.'),
     ('series_padding_invalid', 30663, 'Enter a different whole number from −18000 to 18000 seconds. No change was sent.'),
 )

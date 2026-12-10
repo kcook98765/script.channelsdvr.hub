@@ -25,6 +25,8 @@ class Review:
     name: str | None = field(default=None, repr=False)
     drift: bool = False
     proposed: str | None = field(default=None, repr=False)
+    team_query: str | None = field(default=None, repr=False)
+    teams: tuple[tuple[str, str], ...] = field(default=(), repr=False)
 
 
 SCOPE_BUILD = '2026.10.24.0621'
@@ -202,13 +204,35 @@ class SeriesManagerCommands:
         result = (title, len(matches)) if family == 'advanced' else (new_only, channel, len(matches))
         return ManagerView('scope_preview', row=row, token=approved, scope=result)
 
-    def prepare_scoped(self, *, family, name, match, new_only, channel):
+    def _teams(self, client, query):
+        from .team_picker import search_term, team_options
+        return team_options(client.team_groups(search_term(query)))
+
+    def team_search(self, *, query):
         self._review = None
+        client, actual = self._client()
+        need(actual == SCOPE_BUILD, 'source')
+        teams = self._teams(client, query)
+        need(self._status(client) == actual, 'source')
+        token = secrets.token_hex(32)
+        self._review = Review(token, self._clock(), actual, 'team_search', team_query=query, teams=teams)
+        return ManagerView('team_search', token=token, teams=teams)
+
+    def prepare_scoped(self, *, family, name, match, new_only, channel, team_token=None):
+        prior, self._review = self._review, None
         self._mutable()
         self.store.reserve('create')
         plan = ScopedCreatePlan(family, name, match, new_only, channel)
         client, actual = self._client()
         need(actual == SCOPE_BUILD, 'source')
+        query, selection = None, ()
+        if team_token is not None:
+            need(family == 'team' and prior is not None and prior.operation == 'team_search'
+                 and prior.token == team_token and prior.actual == actual and prior.team_query is not None
+                 and 0 <= self._clock() - prior.at <= TTL, 'stale')
+            query = prior.team_query
+            selection = tuple(row for row in prior.teams if row[0] == match)
+            need(len(selection) == 1 and selection[0] in self._teams(client, query), 'stale')
         self._scope_channel(client, plan.channel)
         found = client.preview_scope(plan.body())
         need(type(found) is list and len(found) <= 10000, 'schema')
@@ -217,7 +241,8 @@ class SeriesManagerCommands:
             canonical(row)
         need(self._status(client) == actual, 'source')
         token = secrets.token_hex(32)
-        self._review = Review(token, self._clock(), actual, 'create_scoped', plan=plan)
+        self._review = Review(token, self._clock(), actual, 'create_scoped', plan=plan,
+                              team_query=query, teams=selection)
         return ManagerView('prepare_scoped', token=token, plan=plan, preview=str(len(found)), actions=('create',))
 
     def abort(self):
@@ -254,6 +279,8 @@ class SeriesManagerCommands:
         if operation == 'create':
             if type(review.plan) is ScopedCreatePlan:
                 need(review.operation == 'create_scoped' and actual == SCOPE_BUILD, 'source')
+                if review.team_query is not None:
+                    need(len(review.teams) == 1 and review.teams[0] in self._teams(client, review.team_query), 'stale')
                 self._scope_channel(client, review.plan.channel)
             else:
                 need(review.operation == 'create' and type(review.plan) is GeneralSeriesPlan, 'stale')

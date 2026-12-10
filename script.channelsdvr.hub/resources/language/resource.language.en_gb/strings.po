@@ -1820,7 +1820,7 @@ msgid "Accept external changes"
 msgstr ""
 
 msgctxt "#30648"
-msgid "Persistent Series pass: all seasons, no end date. The DVR may use another source. The preview is a current sample; future jobs may be created indefinitely.\n\n{title}\n{details}"
+msgid "Series pass: no end date. Preview is a sample. Future jobs may use another source.\n\n{title}\n{details}"
 msgstr ""
 
 msgctxt "#30649"
@@ -3021,4 +3021,12 @@ msgstr ""
 
 msgctxt "#30676"
 msgid "Matches: {count}\nKeep all; no padding. Create this pass?"
+msgstr ""
+
+msgctxt "#30677"
+msgid "Find a team by name"
+msgstr ""
+
+msgctxt "#30678"
+msgid "No matching teams in this DVR guide. Try another name."
 msgstr ""

@@ -202,33 +202,65 @@ class SeriesManagerUI:
         if generation is None or not pass_allowed(self._write_allowed, CREATE):
             return False
 
-        def select(heading, keys):
-            result = self._modal(generation, 'select', self.t(heading), [self.t(k) for k in keys])
-            return result if type(result) is int and 0 <= result < len(keys) else None
-
-        def entry(label):
-            result = self._modal(generation, 'input', self.t(label))
-            if type(result) is str and result.isprintable() and 0 < len(result.strip()) <= 128:
-                return result.strip()
-            return None
-
-        choice = select('pass_draft_family', ('pass_draft_team', 'pass_draft_advanced'))
+        choice = self._new_choice(generation, 'pass_draft_family', ('pass_draft_team', 'pass_draft_advanced'))
         if choice is None:
             return False
-        family = 'team' if choice == 0 else 'advanced'
-        name = entry('pass_draft_name')
+        if choice == 0:
+            mode = self._new_choice(generation, 'pass_draft_team',
+                                    ('series_find_team', 'pass_draft_team_id'))
+            if mode is None:
+                return False
+            if mode == 0:
+                from .team_picker import search_term
+                query = self._new_entry(generation, 'series_find_team')
+                if not query:
+                    return False
+                try:
+                    search_term(query)
+                except ValueError:
+                    self._modal(generation, 'ok', self.t('series_new'), self.t('pass_draft_bad'))
+                    return False
+                return self._queue(generation, 'team_search', query=query)
+        return self._new_form(generation, 'team' if choice == 0 else 'advanced')
+
+    def _new_choice(self, generation, heading, keys):
+        result = self._modal(generation, 'select', self.t(heading), [self.t(k) for k in keys])
+        return result if type(result) is int and 0 <= result < len(keys) else None
+
+    def _new_entry(self, generation, label, default=''):
+        result = self._modal(generation, 'input', self.t(label), defaultt=default)
+        if type(result) is str and result.isprintable() and 0 < len(result.strip()) <= 128:
+            return result.strip()
+        return None
+
+    def _pick_team(self, generation, result):
+        if not result.teams:
+            self._modal(generation, 'ok', self.t('series_find_team'), self.t('series_team_empty'))
+            self._queue(generation, 'abort')
+            return
+        labels = [display_text(name, 128, self.strings) + ' · ' + team for team, name in result.teams]
+        index = self._modal(generation, 'select', self.t('series_find_team'), labels)
+        if type(index) is int and 0 <= index < len(labels):
+            team, name = result.teams[index]
+            self._new_form(generation, 'team', team=(team, name), team_token=result.token)
+        else:
+            self._queue(generation, 'abort')
+
+    def _new_form(self, generation, family, *, team=None, team_token=None):
+        name = self._new_entry(generation, 'pass_draft_name', display_text(team[1], 128, self.strings) if team else '')
         if not name:
             return False
-        match = entry('pass_draft_team_id' if family == 'team' else 'series_scope_title')
+        match = team[0] if team else self._new_entry(generation,
+            'pass_draft_team_id' if family == 'team' else 'series_scope_title')
         if not match:
             return False
-        mode = select('pass_draft_episodes', ('pass_draft_new', 'series_scope_all'))
+        mode = self._new_choice(generation, 'pass_draft_episodes', ('pass_draft_new', 'series_scope_all'))
         if mode is None:
             return False
-        limit = select('pass_draft_channel', ('series_scope_any', 'series_scope_one'))
+        limit = self._new_choice(generation, 'pass_draft_channel', ('series_scope_any', 'series_scope_one'))
         if limit is None:
             return False
-        channel = entry('series_scope_number') if limit == 1 else ''
+        channel = self._new_entry(generation, 'series_scope_number') if limit == 1 else ''
         if channel is None:
             return False
         try:
@@ -237,7 +269,7 @@ class SeriesManagerUI:
             self._modal(generation, 'ok', self.t('series_new'), self.t('pass_draft_bad'))
             return False
         return self._queue(generation, 'prepare_scoped', family=family, name=name, match=match,
-                           new_only=mode == 0, channel=channel)
+                           new_only=mode == 0, channel=channel, team_token=team_token)
 
     def request_dvr(self, row, current, finished, *, source_current):
         self._owner()
@@ -355,6 +387,8 @@ class SeriesManagerUI:
             return
         if result.operation == 'list':
             self._browse(generation, result.rows, result.provenances)
+        elif result.operation == 'team_search':
+            self._pick_team(generation, result)
         elif result.operation == 'prepare_scoped' and type(result.plan) is ScopedCreatePlan:
             plan = result.plan
             lines = [self.t('pass_draft_team' if plan.family == 'team' else 'pass_draft_advanced'),
