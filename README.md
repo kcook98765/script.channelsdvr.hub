@@ -73,3 +73,17 @@ Hub rechecks the exact recording and uses the latest position reported by
 Channels when that position is valid. If Channels has no usable position,
 nothing starts. Choose **Play** to start from the beginning instead.
 Hub does not send Kodi viewing progress or watched changes back to Channels.
+
+### Guide remote navigation
+
+The top bar stays visible across the Hub. **Home** opens the dashboard.
+**Library** opens recordings. In the Guide, Left/Right changes time and
+Up/Down changes channel. Press Up from the first channel to reach the top
+bar, or Down from the last channel to reach Guide actions. Moving focus to
+either bar doesn't change the selected programme. Back returns to Home.
+
+The reserved panel below the grid shows the focused programme's airtime,
+episode, summary, poster and ratings when Channels supplies them. The
+content rating is not an audience score. Missing art or ratings are left
+blank rather than reused from another programme. No separate ratings
+account is required.
