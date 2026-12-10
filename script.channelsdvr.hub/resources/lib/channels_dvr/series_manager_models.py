@@ -54,6 +54,47 @@ class GeneralSeriesPlan:
 
 
 @dataclass(frozen=True, repr=False)
+class ScopedCreatePlan:
+    family: str
+    name: str = field(repr=False)
+    match: str = field(repr=False)
+    new_only: bool = False
+    channel: str = ''
+
+    def __post_init__(self):
+        from .series_models import body_fields
+        need(self.family in ('team', 'advanced') and type(self.new_only) is bool
+             and type(self.name) is str and self.name.isprintable()
+             and self.name == self.name.strip() and 0 < len(self.name) <= 128
+             and type(self.match) is str and type(self.channel) is str, 'unsupported')
+        body = self.body()
+        body_fields(body)
+        need(pass_family(body) == self.family, 'unsupported')
+
+    def body(self):
+        eq = {'TeamIDs' if self.family == 'team' else 'Title': self.match}
+        if self.new_only:
+            eq['Tags'] = 'New'
+        if self.channel:
+            eq['Channel'] = self.channel
+        return dict(Name=self.name, EQ=eq, NE=None, GT=None, LT=None, IN=None, NI=None,
+                    PaddingStart=0, PaddingEnd=0, KeepOnly='', KeepNum=0, Rerecord=False, Limit=0)
+
+    @classmethod
+    def from_body(cls, body):
+        eq = body['EQ']
+        family = pass_family(body)
+        need(family in ('team','advanced'), 'unsupported')
+        plan = cls(family, body['Name'], eq.get('TeamIDs') if family == 'team' else eq.get('Title'),
+                   eq.get('Tags') == 'New', eq.get('Channel',''))
+        need(canonical(body) == canonical(plan.body()), 'schema')
+        return plan
+
+    def __repr__(self):
+        return 'ScopedCreatePlan(private=True)'
+
+
+@dataclass(frozen=True, repr=False)
 class RuleRow:
     key: str = field(repr=False)
     raw: str = field(repr=False)
@@ -250,7 +291,7 @@ class ManagerView:
     actions: tuple[str, ...] = ()
     preview: str | None = field(default=None, repr=False)
     scope: tuple[bool, str, int] | tuple[str, int] | None = field(default=None, repr=False, kw_only=True)
-    plan: GeneralSeriesPlan | None = field(default=None, repr=False)
+    plan: GeneralSeriesPlan | ScopedCreatePlan | None = field(default=None, repr=False)
     provenance: str | None = None
     error: str | None = None
     matches: tuple[EpisodePreview, ...] = field(default=(), repr=False)

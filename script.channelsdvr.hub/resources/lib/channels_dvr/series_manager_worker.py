@@ -32,7 +32,7 @@ class SeriesManagerWorker:
             if operation != 'browse' or values:
                 return False
         elif operation not in {'list', 'status', 'details', 'prepare', 'abort', 'scope_preview', 'create', 'adopt',
-                             'refresh_consent', 'rename', 'padding', 'pause', 'resume', 'remove', 'scope', 'scope_preview'}:
+                             'refresh_consent', 'rename', 'padding', 'pause', 'resume', 'remove', 'scope', 'scope_preview', 'prepare_scoped'}:
             return False
         with self._condition:
             # An unread result retains the sole slot; no dropped review/result.
@@ -96,7 +96,7 @@ class SeriesManagerWorker:
                         result = self._browse()
                     elif failed or commands is None:
                         raise ManagerError('storage')
-                    elif operation in {'list', 'status', 'details', 'prepare', 'abort', 'scope_preview'}:
+                    elif operation in {'list', 'status', 'details', 'prepare', 'abort', 'scope_preview', 'prepare_scoped'}:
                         result = getattr(commands, operation)(**values)
                     else:
                         need(pass_allowed(self._write_allowed, SERIES_WRITES[operation]), 'dvr_operation_disabled')

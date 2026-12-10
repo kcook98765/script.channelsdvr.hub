@@ -69,10 +69,13 @@ def validate(root):
         need((entry['state'] != 'intent' or entry['dispatched'] is False)
              and (entry['state'] != 'unknown' or entry['dispatched'] is True))
         if entry['operation'] == 'create':
-            from .series_manager_models import GeneralSeriesPlan
+            from .series_manager_models import GeneralSeriesPlan, ScopedCreatePlan
             body = entry['body']
             need(type(body) is dict and type(body.get('EQ')) is dict)
-            need(canonical(body) == canonical(GeneralSeriesPlan(body['EQ'].get('SeriesID'), body.get('Name')).body()))
+            if 'SeriesID' in body['EQ']:
+                need(canonical(body) == canonical(GeneralSeriesPlan(body['EQ'].get('SeriesID'), body.get('Name')).body()))
+            else:
+                ScopedCreatePlan.from_body(body)
             need(entry['id'] is None and entry['before'] is None)
             ids = entry['baseline_ids']
             need(type(ids) is list and len(ids) <= 10000 and len(set(ids)) == len(ids))

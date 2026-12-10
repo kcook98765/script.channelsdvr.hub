@@ -7,7 +7,7 @@ from collections.abc import Callable
 
 from .dvr_catalog import STATUS_MESSAGES
 from .series_manager_worker import SeriesManagerWorker
-from .series_manager_models import ManagerView, RuleRow
+from .series_manager_models import ManagerView, RuleRow, ScopedCreatePlan
 from .series_models import pass_family
 from .ui_menu import command
 from .pass_write_permissions import CREATE, SERIES_WRITES, pass_allowed
@@ -197,6 +197,48 @@ class SeriesManagerUI:
             self._event = event
             self._queue(generation, 'prepare', event=event)
 
+    def new_scoped(self):
+        generation = self._begin()
+        if generation is None or not pass_allowed(self._write_allowed, CREATE):
+            return False
+
+        def select(heading, keys):
+            result = self._modal(generation, 'select', self.t(heading), [self.t(k) for k in keys])
+            return result if type(result) is int and 0 <= result < len(keys) else None
+
+        def entry(label):
+            result = self._modal(generation, 'input', self.t(label))
+            if type(result) is str and result.isprintable() and 0 < len(result.strip()) <= 128:
+                return result.strip()
+            return None
+
+        choice = select('pass_draft_family', ('pass_draft_team', 'pass_draft_advanced'))
+        if choice is None:
+            return False
+        family = 'team' if choice == 0 else 'advanced'
+        name = entry('pass_draft_name')
+        if not name:
+            return False
+        match = entry('pass_draft_team_id' if family == 'team' else 'series_scope_title')
+        if not match:
+            return False
+        mode = select('pass_draft_episodes', ('pass_draft_new', 'series_scope_all'))
+        if mode is None:
+            return False
+        limit = select('pass_draft_channel', ('series_scope_any', 'series_scope_one'))
+        if limit is None:
+            return False
+        channel = entry('series_scope_number') if limit == 1 else ''
+        if channel is None:
+            return False
+        try:
+            ScopedCreatePlan(family, name, match, mode == 0, channel)
+        except Exception:
+            self._modal(generation, 'ok', self.t('series_new'), self.t('pass_draft_bad'))
+            return False
+        return self._queue(generation, 'prepare_scoped', family=family, name=name, match=match,
+                           new_only=mode == 0, channel=channel)
+
     def request_dvr(self, row, current, finished, *, source_current):
         self._owner()
         if not current() or (row is not None and not row.supported):
@@ -305,7 +347,7 @@ class SeriesManagerUI:
             # Status is source-wide, but dialogs and the follow-up list are not.
             self._status_finished(result)
         if self._presentation is not self._presentation_scope():
-            if result.operation == 'prepare':
+            if result.operation in {'prepare', 'prepare_scoped'}:
                 self.close()  # Drop the unconfirmed review without cross-route activation.
             return
         if result.error is not None:
@@ -313,6 +355,19 @@ class SeriesManagerUI:
             return
         if result.operation == 'list':
             self._browse(generation, result.rows, result.provenances)
+        elif result.operation == 'prepare_scoped' and type(result.plan) is ScopedCreatePlan:
+            plan = result.plan
+            lines = [self.t('pass_draft_team' if plan.family == 'team' else 'pass_draft_advanced'),
+                     display_text(plan.name, 128, self.strings),
+                     self.t('pass_draft_team_id' if plan.family == 'team' else 'series_scope_title') + ': ' +
+                        display_text(plan.match, 128, self.strings),
+                     self.t('pass_draft_new' if plan.new_only else 'series_scope_all'),
+                     self.t('pass_draft_channel') + ': ' + (plan.channel or self.t('series_scope_any')),
+                     self.t('series_new_summary', count=result.preview)]
+            answer = self._modal(generation, 'yesno', self.t('series_new'), '\n'.join(lines),
+                                 defaultbutton=self._default_no)
+            self._queue(generation, 'create' if answer is True else 'abort',
+                        **dict(token=result.token, confirmed=True) if answer is True else {})
         elif result.operation == 'prepare':
             if result.plan is None or result.preview is None:
                 self.close()

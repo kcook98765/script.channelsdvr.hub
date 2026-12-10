@@ -6,7 +6,7 @@ import time
 
 from . import series_contracts as contracts
 from .series_models import RuleSnapshot, RuleRef, SparseMutationReply, SeriesContractError, canonical, text, pass_family
-from .series_manager_models import (GeneralSeriesPlan, ManagerView, ManagerError, TTL,
+from .series_manager_models import (GeneralSeriesPlan, ScopedCreatePlan, ManagerView, ManagerError, TTL,
     rule_rows, associated_inactive, digest, need, EpisodePreview)
 from .pass_preview import selected_series
 from .models import Event
@@ -20,7 +20,7 @@ class Review:
     actual: str
     operation: str
     snapshot: RuleSnapshot | None = field(default=None, repr=False)
-    plan: GeneralSeriesPlan | None = field(default=None, repr=False)
+    plan: GeneralSeriesPlan | ScopedCreatePlan | None = field(default=None, repr=False)
     event: Event | None = field(default=None, repr=False)
     name: str | None = field(default=None, repr=False)
     drift: bool = False
@@ -202,6 +202,24 @@ class SeriesManagerCommands:
         result = (title, len(matches)) if family == 'advanced' else (new_only, channel, len(matches))
         return ManagerView('scope_preview', row=row, token=approved, scope=result)
 
+    def prepare_scoped(self, *, family, name, match, new_only, channel):
+        self._review = None
+        self._mutable()
+        self.store.reserve('create')
+        plan = ScopedCreatePlan(family, name, match, new_only, channel)
+        client, actual = self._client()
+        need(actual == SCOPE_BUILD, 'source')
+        self._scope_channel(client, plan.channel)
+        found = client.preview_scope(plan.body())
+        need(type(found) is list and len(found) <= 10000, 'schema')
+        for row in found:
+            need(type(row) is dict, 'schema')
+            canonical(row)
+        need(self._status(client) == actual, 'source')
+        token = secrets.token_hex(32)
+        self._review = Review(token, self._clock(), actual, 'create_scoped', plan=plan)
+        return ManagerView('prepare_scoped', token=token, plan=plan, preview=str(len(found)), actions=('create',))
+
     def abort(self):
         self._review = None
         return ManagerView('abort')
@@ -234,13 +252,17 @@ class SeriesManagerCommands:
         before = None
         body = None
         if operation == 'create':
-            need(review.operation == 'create' and type(review.plan) is GeneralSeriesPlan, 'stale')
+            if type(review.plan) is ScopedCreatePlan:
+                need(review.operation == 'create_scoped' and actual == SCOPE_BUILD, 'source')
+                self._scope_channel(client, review.plan.channel)
+            else:
+                need(review.operation == 'create' and type(review.plan) is GeneralSeriesPlan, 'stale')
+                event = review.event
+                need(event is not None, 'stale')
+                assert event is not None
+                series = selected_series(client.public_channels(), client.guide_window(event.start), self.config.namespace, event)
+                need(GeneralSeriesPlan(series, event.title) == review.plan, 'stale')
             assert review.plan is not None
-            event = review.event
-            need(event is not None, 'stale')
-            assert event is not None
-            series = selected_series(client.public_channels(), client.guide_window(event.start), self.config.namespace, event)
-            need(GeneralSeriesPlan(series, event.title) == review.plan, 'stale')
             body = review.plan.body()
             # No name/SeriesID duplicate ownership or immutable all-job assumption.
             self._before_ids = {r.key for r in rule_rows(client.rules())}
@@ -299,8 +321,11 @@ class SeriesManagerCommands:
             associated_inactive(client.jobs(), client.public_jobs(), fresh.key, self._clock())
             if operation == 'scope':
                 self._scope_channel(client, body['EQ'].get('Channel', ''))
+        elif type(review.plan) is ScopedCreatePlan:
+            self._scope_channel(client, review.plan.channel)
+            need({r.key for r in rule_rows(client.rules())} == self._before_ids, 'stale')
         else:
-            assert review.plan is not None and review.event is not None
+            assert type(review.plan) is GeneralSeriesPlan and review.event is not None
             series = selected_series(client.public_channels(), client.guide_window(review.event.start), self.config.namespace, review.event)
             need(series == review.plan.series_id, 'stale')
         need(self._status(client) == actual, 'source')

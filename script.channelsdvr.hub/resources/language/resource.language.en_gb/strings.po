@@ -1828,11 +1828,11 @@ msgid "Confirm this pass and scope? Manage saves consent only in Kodi. Pause doe
 msgstr ""
 
 msgctxt "#30650"
-msgid "Read only until the rule is supported and approved for management. Pending changes can block edits. Retention is never changed here."
+msgid "Read only until supported and approved. Retention stays unchanged."
 msgstr ""
 
 msgctxt "#30651"
-msgid "Pass action stopped. Refresh and confirm external changes. Unknown outcomes stay read only. History is never evicted."
+msgid "Pass action stopped. Refresh before trying again. Unknown results stay read only."
 msgstr ""
 
 msgctxt "#30652"
@@ -1868,7 +1868,7 @@ msgid "Complete raw data (read only)"
 msgstr ""
 
 msgctxt "#30660"
-msgid "Series storage is full (64 passes, 256 operations or status entries, 8 MiB). Changes are blocked; nothing is removed or reset."
+msgid "Pass storage is full. Nothing was removed or reset."
 msgstr ""
 
 msgctxt "#30661"
@@ -3013,4 +3013,12 @@ msgstr ""
 
 msgctxt "#30674"
 msgid "Title: {before} → {after}\nUpcoming matches: {count}\n\nSave this title change? It can add or remove future scheduled jobs."
+msgstr ""
+
+msgctxt "#30675"
+msgid "Create Team or Advanced Pass"
+msgstr ""
+
+msgctxt "#30676"
+msgid "Matches: {count}\nKeep all; no padding. Create this pass?"
 msgstr ""

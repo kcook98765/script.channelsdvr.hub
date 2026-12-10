@@ -29,7 +29,7 @@ LABELS = MappingProxyType({
     'connection.menu': 'connection', 'addon.settings': 'connection_settings', **dict(SETTINGS),
     'dashboard.refresh': 'dashboard_refresh', 'developer.menu': 'developer',
     'window.actions': 'more', 'window.back': 'back', 'window.exit': 'exit',
-    **DVR_LABELS,
+    **DVR_LABELS, 'dvr.new_pass': 'series_new',
 })
 CONNECTION_ACTIONS = frozenset(code for code, _ in CONNECTION)
 MORE_COMMANDS = {
@@ -39,7 +39,7 @@ MORE_COMMANDS = {
               'guide.channel_preferences', 'sources.inspect', 'series.manager',
               'guide.previous', 'guide.next', 'view.settings', 'developer.menu'),
     'Recordings': ('playback.resume', 'search.context'),
-    'DVR': ('search.context', *DVR_MORE),
+    'DVR': ('search.context', 'dvr.new_pass', *DVR_MORE),
     'Search': (),
     'Settings': ('sources.inspect', 'connection.storage', 'connection.health', 'connection.diagnostics', 'developer.menu'),
 }
@@ -72,6 +72,10 @@ def command_label(w, code):
     view = w.view
     if code in ('dvr.scheduled', 'dvr.passes'):
         return label if view == 'DVR' and not w._dvr.child else None
+    if code == 'dvr.new_pass':
+        from .pass_write_permissions import CREATE
+        return label if (view == 'DVR' and w._dvr.passes and not w._dvr.child
+                         and w._dvr.config() is not None and w.dvr_write_allowed(CREATE)) else None
     if code in ('dvr.manage', 'dvr.advanced', 'dvr.refresh', 'dvr.status'):
         if view != 'DVR' or not w._dvr.passes or w._dvr.child:
             return None
@@ -318,6 +322,9 @@ def _execute_workflow(w, gui, selected, origin, *, guide_ok=False):
         developer_menu(w, gui)
     elif selected == 'series.manager':
         w._series_manager_request(gui)
+    elif selected == 'dvr.new_pass':
+        if command_label(w, selected) is not None:
+            w._series_manager(gui).new_scoped()
     elif selected == 'dvr.refresh':
         w._dvr.request_refresh()
     elif selected == 'dvr.advanced':

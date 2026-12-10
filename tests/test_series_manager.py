@@ -110,7 +110,8 @@ class FakeBackend:
                 consume_dispatch(proof, self.binding)
                 backend.writes.append(proof.operation)
                 if proof.operation == 'create':
-                    row = dict(ID='created-ID', **json.loads(proof.body), Paused=False,
+                    key = 'created-ID' if not any(r['ID']=='created-ID' for r in backend.rows) else 'created-ID-2'
+                    row = dict(ID=key, **json.loads(proof.body), Paused=False,
                                NumJobs=len(backend.internal), Priority=0, UpdatedAt=2)
                     backend.rows.append(row)
                     reply = deepcopy(row)
@@ -260,6 +261,37 @@ class ManagerTests(unittest.TestCase):
         self.assertEqual(self.backend.scopes, [expected,expected])
         self.assertIsNone(self.store.root['pending'])
         self.assertIn('scope', self.commands.details('rule-A').actions)
+
+    def test_create_team_and_advanced_require_exact_preview_and_keep_all(self):
+        self.backend.lineup = [{'number':'28.1'}]
+        for family, match, cond in (('team','5081','TeamIDs'),('advanced','Title fixture','Title')):
+            options = dict(family=family, name=family, match=match, new_only=True, channel='28.1')
+            review = self.commands.prepare_scoped(**options)
+            self.assertEqual(review.preview, '0')
+            self.assertEqual(review.plan.body()['EQ'], {cond:match, 'Tags':'New', 'Channel':'28.1'})
+            self.assertEqual(review.plan.body()['KeepOnly'], '')
+            self.assertEqual(review.plan.body()['KeepNum'], 0)
+            previous = len(self.backend.writes)
+            self.commands.abort()
+            with self.assertRaises(ManagerError):
+                self.commands.execute('create', token=review.token, confirmed=True)
+            self.assertEqual(len(self.backend.writes), previous)
+            review = self.commands.prepare_scoped(**options)
+            self.commands.execute('create', token=review.token, confirmed=True)
+            self.assertEqual(self.backend.rows[-1]['EQ'], {cond:match, 'Tags':'New', 'Channel':'28.1'})
+            self.assertEqual(self.store.record(self.backend.rows[-1]['ID'])['provenance'], 'created')
+
+    def test_custom_create_rejects_wrong_build_and_missing_channel(self):
+        options = dict(family='advanced', name='Name', match='Exact title', new_only=False, channel='28.1')
+        self.backend.actual = '2026.11.01.0000'
+        with self.assertRaises(ManagerError):
+            self.commands.prepare_scoped(**options)
+        self.backend.actual = '2026.10.24.0621'
+        self.backend.lineup = [{'number':'28.1', 'hidden':True}]
+        with self.assertRaises(ManagerError):
+            self.commands.prepare_scoped(**options)
+        self.assertEqual(self.backend.writes, [])
+        self.assertEqual(self.backend.scopes, [])
 
     def test_team_scope_preserves_team_identity_and_does_not_offer_other_writes(self):
         self.backend.rows[0]['EQ'] = {'TeamIDs': 'team-123', 'Tags':'New'}
