@@ -52,8 +52,11 @@ On that same build, a simple managed Team pass can change its New/All and channe
 settings without changing its team ID. A managed Advanced pass with an exact
 Title (and optional Channel and New tag) can change only that Title. Both require
 **Keep all** already set and use the same preview, confirmation and exact readback.
-New Team/Advanced creation, other condition operators, team discovery, and
-retention changes remain draft-only or unavailable. Retention settings are never written by this
+The DVR Passes More menu also offers creation of these exact forms with a
+separate creation permission. Creation starts with Keep all, zero padding,
+no limit, and re-record off; it validates an optional channel and requires an
+exact preview, default-No confirmation and readback. Broader condition
+operators, team discovery and retention changes remain unavailable. Retention settings are never written by this
 operation. This does not qualify capture or completed recording playback.
 
 ### Candidate rollout

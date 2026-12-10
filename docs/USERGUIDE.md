@@ -216,8 +216,15 @@ With **Keep all** already set, existing simple Team passes offer the same
 episode and channel choices without changing the team. An existing managed
 Advanced pass with an exact Title and optional Channel or New filter offers
 **Edit exact title condition**; other conditions remain unchanged. Both show
-the upcoming match count before asking for confirmation. Team/Advanced
-creation and edits outside those forms are not offered.
+the upcoming match count before asking for confirmation. Edits outside those forms are not offered.
+
+To create a simple Team or exact-title Advanced pass on a qualified DVR, enable
+**Allow creating passes** and open **DVR → Passes → More → Create Team or
+Advanced Pass**. Enter a name and either a Channels team ID or an exact title.
+Choose New/All and Any/One channel. Review the upcoming count, then confirm
+(default **No**). Creation starts with **Keep all**, zero padding, and no limit.
+A preview is only a current sample; future airings can still create jobs.
+Team lookup is not included; copy the ID from Channels.
 
 Keep confirmations and ownership checks intact. If a write has an uncertain
 outcome, do not repeat it blindly or use a new profile to bypass the barrier.
