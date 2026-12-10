@@ -53,3 +53,25 @@ class CopyTests(unittest.TestCase):
                 current_copy(fake(detail=row), changed)
         with self.assertRaises(ValueError):
             candidates(fake(movies=[row]), 'Same!', '')
+
+
+class DetailsLinkTests(unittest.TestCase):
+    def test_match_only_link_and_back_returns_to_details(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock, patch
+        from channels_dvr.event_details_ui import show_event_details
+        from channels_dvr.models import ChannelKey, Event
+        from channels_dvr.ui_text import FALLBACK
+        event = Event('a', ChannelKey('server', 'source', 'one'), 100, 200, 'Same')
+        for possible in ((), (LibraryCopy('Same', 3, 1970),)):
+            library = SimpleNamespace(preview=Mock(return_value=possible), show=Mock(return_value=False))
+            window = SimpleNamespace(_dispatcher=SimpleNamespace(assert_owner=Mock()), selected_indexed_event=Mock(return_value=event),
+                                     strings=FALLBACK, _library_actions=library, _chrome=Mock(),
+                                     _closed=False, _owns_input=lambda: True, view='Guide', path='fixture')
+            with (patch('channels_dvr.event_details_ui.selected_text', return_value='Details'),
+                  patch('channels_dvr.event_details_ui.show_scope',
+                        side_effect=['library', True] if possible else [True]) as scope):
+                show_event_details(window, event, Mock(), gui=object())
+                self.assertEqual('library_label' in scope.call_args.kwargs, bool(possible))
+                self.assertEqual(scope.call_count, 2 if possible else 1)
+                self.assertEqual(library.show.call_count, int(bool(possible)))

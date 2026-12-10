@@ -39,9 +39,9 @@ def event_text(event: Event, channel: Channel | None, source: str, strings=FALLB
         notice=text(strings, 'details_notice'))
 
 
-def show_scope(addon_path, heading, text, strings=FALLBACK, *, art_path=None, modal_owner=None):
+def show_scope(addon_path, heading, text, strings=FALLBACK, *, art_path=None, modal_owner=None, library_label=None):
     from .programme_scope_ui import show_scope as owned_scope
-    return owned_scope(addon_path, heading, text, strings=strings, art_path=art_path, modal_owner=modal_owner)
+    return owned_scope(addon_path, heading, text, strings=strings, art_path=art_path, modal_owner=modal_owner, library_label=library_label)
 
 
 def selected_text(window, event: Event) -> str:
@@ -57,7 +57,7 @@ def selected_text(window, event: Event) -> str:
     return event_text(event, channel, source, getattr(window, 'strings', FALLBACK), stamp=stamp)
 
 
-def show_event_details(window, event: Event, dialog) -> None:
+def show_event_details(window, event: Event, dialog, *, gui=None) -> None:
     window._dispatcher.assert_owner()
     if window.selected_indexed_event(event) is None:
         return
@@ -68,8 +68,30 @@ def show_event_details(window, event: Event, dialog) -> None:
         art_ui = getattr(window, '_artwork_ui', None)
         art_path = art_ui.ready(event_key(event)) if art_ui is not None else None
         options = {'art_path': art_path} if art_path else {}
-        if show_scope(window.path, text(strings, 'event_details'), body, strings, modal_owner=window, **options) is not True:
-            raise RuntimeError('details_unavailable')
+        actions = getattr(window, '_library_actions', None)
+        copies = ()
+        if gui is not None and actions is not None and window.view == 'Guide':
+            anchor = window._chrome.command_activation('selection.open', 'details')
+
+            def current():
+                return (not window._closed and window._owns_input()
+                        and window.selected_indexed_event() is event
+                        and window._chrome.command_current(anchor))
+
+            copies = actions.preview(window, event)
+            if not current():
+                return
+            if copies:
+                options['library_label'] = text(strings, 'guide_library_copies')
+        while True:
+            outcome = show_scope(window.path, text(strings, 'event_details'), body, strings,
+                                 modal_owner=window, **options)
+            if outcome is True:
+                return
+            if outcome != 'library' or not copies:
+                raise RuntimeError('details_unavailable')
+            if actions.show(window, gui, copies, current) is True or not current():
+                return  # On playback handoff, leave the player/screen to Kodi.
     except Exception:
         if body is not None:
             try:

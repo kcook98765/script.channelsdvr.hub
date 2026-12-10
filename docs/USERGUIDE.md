@@ -95,8 +95,8 @@ return to Dashboard and stale statistics with automatic refresh disabled still w
   or a channel collection. **Back** dismisses the menu without moving the
   Guide. The **Info** button still opens details directly. Gaps and missing
   data do not imply that a programme is available to record or play.
-- Select **Kodi library copies…** from a Guide programme to check the current
-  Kodi video library without waiting for the focus hint. Choose **View Kodi
+- Open **Details** on a Guide programme. If the current Kodi video library
+  has a possible match, press **Right** to reach **Kodi library copies…**. Choose **View Kodi
   copy details** or **Play Kodi copy** (Kodi uses its normal player). A match
   is based on title, not edition; choose a specific result when several match.
   For TV, the show and episode title must both match. A show-only match never
@@ -118,7 +118,7 @@ return to Dashboard and stale statistics with automatic refresh disabled still w
   visible, currently airing programme from fresh eligible primary Guide listings
   opens the same default-No Watch Live flow after a metadata check. Other OK
   presses open Programme actions or show the Guide gap. Info still opens details
-  directly. A pointer click on a listing opens Programme actions, never Watch Live.
+  directly. A pointer click opens Details, never Watch Live.
 - There is no autoplay. Closing the Guide or changing the connected source does
   not automatically stop playback. Use Kodi's playback controls to stop it.
 

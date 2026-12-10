@@ -2612,7 +2612,7 @@ msgid "Play Kodi copy"
 msgstr ""
 
 msgctxt "#31159"
-msgid "Could not recheck this Kodi copy. Open Programme actions again."
+msgid "Could not recheck this Kodi copy. Open Programme details again."
 msgstr ""
 
 msgctxt "#31160"

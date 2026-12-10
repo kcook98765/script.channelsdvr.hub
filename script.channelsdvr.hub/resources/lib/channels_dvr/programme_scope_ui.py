@@ -11,13 +11,15 @@ from channels_dvr.ui_modal import modal_call
 
 
 class ProgrammeScopeDialog(xbmcgui.WindowXMLDialog):
-    def __init__(self, *args, heading, text, strings=FALLBACK, art_path=None):
+    def __init__(self, *args, heading, text, strings=FALLBACK, art_path=None, library_label=None):
         super().__init__(*args)
         self._heading, self._text = heading, text
         self._footer = ui_text(strings, 'scope_footer', close=ui_text(strings, 'close'))
         self._initialized = self._dismissed = self._failed = self._disposed = False
         self._art_path = art_path
         self._art_image = None
+        self._library_label = library_label
+        self._library_chosen = False
 
     def _live(self):
         return not (self._disposed or self._dismissed or self._failed)
@@ -40,6 +42,14 @@ class ProgrammeScopeDialog(xbmcgui.WindowXMLDialog):
                 raise RuntimeError('scope close control unavailable')
             label.setLabel(self._heading)
             button.setLabel(self._footer)
+            link = self.getControl(101)
+            link.setVisible(bool(self._library_label))
+            link.setEnabled(bool(self._library_label))
+            if self._library_label:
+                link.setLabel(self._library_label)
+                button.setWidth(1150)
+                button.controlRight(link)
+                self.getControl(202).controlRight(link)
             if self._art_path:
                 # Resolved URL, not a ready local file. Kodi owns asynchronous
                 # load/decode/cache; a later decode miss cannot reflow this box.
@@ -80,7 +90,10 @@ class ProgrammeScopeDialog(xbmcgui.WindowXMLDialog):
             self._failure()
 
     def onClick(self, controlId):
-        if self._live() and controlId == 100:
+        if self._live() and controlId == 101 and self._initialized and self._library_label:
+            self._library_chosen = True
+            self.close()
+        elif self._live() and controlId == 100:
             self.close()
 
     def close(self):
@@ -93,17 +106,17 @@ class ProgrammeScopeDialog(xbmcgui.WindowXMLDialog):
             self._failed = True
 
 
-def show_scope(addon_path, heading, text, strings=FALLBACK, *, art_path=None, modal_owner=None):
-    """True means successful display/dismissal ONLY; caller separately asks Save."""
+def show_scope(addon_path, heading, text, strings=FALLBACK, *, art_path=None, modal_owner=None, library_label=None):
+    """Return True for ordinary dismissal, or library for the optional link. Never Save."""
     if type(text) is not str or not text or len(text.encode('utf-8')) > 32768:
         raise ValueError('scope text unavailable')
     dialog = ProgrammeScopeDialog('ProgrammePassScope.xml', addon_path, 'Default', '1080i',
-                                  heading=heading, text=text, strings=strings, art_path=art_path)
+                                  heading=heading, text=text, strings=strings, art_path=art_path, library_label=library_label)
     try:
         modal_call(modal_owner, dialog.doModal)
         if dialog._failed or not dialog._initialized or not dialog._dismissed:
             raise RuntimeError('scope display failed')
-        return True
+        return 'library' if dialog._library_chosen else True
     finally:
         dialog.close()
         dialog._disposed = True

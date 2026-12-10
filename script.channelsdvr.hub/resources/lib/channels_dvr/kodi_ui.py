@@ -899,7 +899,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
         self._set_guide_match(self.t(key) if key else '')
 
     def _show_event_details(self, event: Event) -> None:
-        show_event_details(self, event, dialog_for(self, xbmcgui))
+        show_event_details(self, event, dialog_for(self, xbmcgui), gui=xbmcgui)
 
     def _set_search_query(self, text: str) -> None:
         normalized = normalize_query(text)

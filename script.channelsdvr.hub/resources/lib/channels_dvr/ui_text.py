@@ -200,7 +200,7 @@ _ROWS = (
     ('library_copy_numbered', 31156, '{title} (copy {number})'),
     ('library_copy_view', 31157, 'View Kodi copy details'),
     ('library_copy_play', 31158, 'Play Kodi copy'),
-    ('library_copy_changed', 31159, 'Could not recheck this Kodi copy. Open Programme actions again.'),
+    ('library_copy_changed', 31159, 'Could not recheck this Kodi copy. Open Programme details again.'),
     ('library_copy_play_failed', 31160, 'Kodi could not open this copy for playback.'),
     ('guide_programme_actions', 31149, 'Programme actions'),
     ('guide_watch_keys', 31150, 'OK: Watch live when available, otherwise actions | Info: details | {footer}'),

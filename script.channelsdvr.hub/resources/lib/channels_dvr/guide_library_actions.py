@@ -123,25 +123,17 @@ class LibraryActions:
                 return None
             return result[0] if done.wait(self.wait) else None
 
-    def show(self, w, gui):
-        w._dispatcher.assert_owner()
-        event = w.selected_indexed_event()
-        if event is None or not callable(self.rpc):
-            return
-        anchor = w._chrome.command_activation('guide.library', 'guide_library_copies')
-
-        def current():
-            return (not w._closed and w._owns_input() and w.selected_indexed_event() is event
-                    and w._chrome.command_current(anchor))
-
-        dialog = dialog_for(w, gui)
+    def preview(self, w, event):
+        if not callable(self.rpc):
+            return ()
         result = self._read(w, lambda rpc: candidates(rpc, event.title, event.episode_title))
-        if not current():
+        return result[0] if result is not None else ()
+
+    def show(self, w, gui, copies, current):
+        w._dispatcher.assert_owner()
+        if not copies or not current():
             return
-        if result is None or not result[0]:
-            dialog.ok(w.t('guide_library_copies'), w.t(result[1] if result is not None else 'local_match_unavailable'))
-            return
-        copies, _ = result
+        dialog = dialog_for(w, gui)
         if len(copies) > 1:
             titles = [copy.caption(w) for copy in copies]
             labels = [w.t('library_copy_numbered', title=title, number=i+1) if titles.count(title) > 1 else title
@@ -173,3 +165,4 @@ class LibraryActions:
                 opened = False
             if not opened:
                 dialog.ok(w.t('guide_library_copies'), w.t('library_copy_play_failed'))
+            return opened

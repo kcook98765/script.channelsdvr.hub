@@ -1596,17 +1596,6 @@ class NavigationTests(unittest.TestCase):
         self.assertEqual(w._show_event_details.call_count, 2)
         worker.submit.assert_not_called()
 
-    def test_guide_click_offers_local_copy_without_using_the_watch_shortcut(self):
-        worker, _, _ = self.guide_ok_fixture()
-        w = self.w
-        event = w.selected_indexed_event()
-        w._library_actions.rpc = lambda request: None
-        w._library_actions.show = Mock()
-        self.dialog.select.side_effect = lambda _, labels: labels.index(w.t('guide_library_copies'))
-        self.click(self.hits('cell')[(event.channel, event.id, event.start)])
-        w._library_actions.show.assert_called_once_with(w, self.gui)
-        worker.submit.assert_not_called()
-
     def test_guide_ok_refuses_a_menu_opened_on_the_previous_guide_publication(self):
         worker, _, _ = self.guide_ok_fixture(enabled=False)
         w = self.w
@@ -2708,7 +2697,6 @@ class NavigationTests(unittest.TestCase):
         initial = w.guide.selected_event()
         key, ident = next((key, ident) for key, ident in self.hits('cell').items()
                           if key[1] is not None and key[0] != initial.channel)
-        self.dialog.select.return_value = 0  # Details in the clicked airing menu
         self.click(ident)
         self.assertEqual(airing_key(w.guide.selected_event()), (key[0], key[1], key[2]))
         w._show_event_details.assert_called_once_with(w.guide.selected_event())
@@ -2738,7 +2726,6 @@ class NavigationTests(unittest.TestCase):
         self.assertEqual(len(images), 1)
         self.assertTrue(images[0].properties['setImage'][0].endswith('cell.png'))
         w._show_event_details = Mock()
-        self.dialog.select.return_value = 0  # Details in the clicked airing menu
         self.click(hit)
         w._show_event_details.assert_called_once_with(next_event)
 
@@ -2780,7 +2767,6 @@ class NavigationTests(unittest.TestCase):
             self.assertEqual(airing_key(event), key)
             self.assertEqual(w.controls[TITLE].properties['setLabel'], (event.title,))
 
-        self.dialog.select.return_value = 0  # Details in the clicked airing menu
         w._show_event_details.side_effect = details
         self.click(ident)
         w._show_event_details.assert_called_once()
