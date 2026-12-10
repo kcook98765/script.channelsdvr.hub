@@ -188,7 +188,11 @@ def execute_command(w, gui, selected, *, origin=100, guide_ok=False):
     if command_label(w, selected) is None:
         return False
     if selected in DESTINATIONS:
-        enter(w, DESTINATIONS[selected])
+        destination = DESTINATIONS[selected]
+        # The active top tab does not leave a nested view. Re-entering it
+        # can discard a contextual Search parent or a result's Back bookmark.
+        if w.view != destination or w._route.parent is None:
+            enter(w, destination)
         return True
     if selected in ('dvr.scheduled', 'dvr.passes'):
         hub = getattr(w, '_hub_session', None)

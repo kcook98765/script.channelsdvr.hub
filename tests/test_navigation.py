@@ -2108,6 +2108,36 @@ class NavigationTests(unittest.TestCase):
         self.enter('Guide')
         self.assertEqual(w.guide.bookmark(), primary)
 
+    def test_selecting_active_tab_does_not_discard_nested_back_context(self):
+        self.search_fixture()
+        w = self.w
+        self.enter('Guide')
+        self.dialog.select.side_effect = lambda _, labels: labels.index(w.t('search_programmes'))
+        self.click(304)
+        self.assertEqual(w._route, Route('Search', 'Guide'))
+        w._set_search_query('sample')
+        w.render()
+        selected = w.search_selection
+        self.click(204)  # Select current Search tab again (not a new route).
+        self.assertEqual(w._route, Route('Search', 'Guide'))
+        self.assertEqual(w.search_selection, selected)
+        self.click(302)
+        self.assertEqual(w._route, Route('Guide', 'Search'))
+        bookmark = w.guide.bookmark()
+        self.click(201)  # Select current Guide tab again from the reveal.
+        self.assertEqual(w._route, Route('Guide', 'Search'))
+        self.assertEqual(w.guide.bookmark(), bookmark)
+        self.action(NAV_BACK)
+        self.assertEqual((w._route, w.search_selection, w.getFocusId()),
+                         (Route('Search', 'Guide'), selected, 302))
+        self.action(NAV_BACK)
+        self.assertEqual((w._route, w.getFocusId()), (Route('Guide'), 304))
+        self.action(NAV_BACK)
+        self.assertEqual((w._route, w.getFocusId()), (Route('Dashboard'), 201))
+        self.action(NAV_BACK)
+        self.assertTrue(w._closed)
+        w._playback_ui.request.assert_not_called()
+
     def test_old_search_result_dialog_also_enters_a_child(self):
         self.seed()
         self.enter('Search')
