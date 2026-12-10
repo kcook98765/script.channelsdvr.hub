@@ -187,11 +187,11 @@ msgid "{view}: {status}"
 msgstr ""
 
 msgctxt "#30142"
-msgid "Settings → Refresh listings."
+msgid "Settings > Refresh listings."
 msgstr ""
 
 msgctxt "#30143"
-msgid "Developer tools → Demo data status → Recover. OK explains this Demo state."
+msgid "Developer tools > Demo data status > Recover. OK explains this Demo state."
 msgstr ""
 
 msgctxt "#30144"
@@ -2412,7 +2412,7 @@ msgid "Showing {count} of {total} channels from this source."
 msgstr ""
 
 msgctxt "#31056"
-msgid "Manage on Channels DVR: open your usual web admin address and choose Settings → Sources."
+msgid "Manage on Channels DVR: open your usual web admin address and choose Settings > Sources."
 msgstr ""
 
 msgctxt "#31070"
