@@ -205,3 +205,17 @@ as daylight saving time ends. Close and reopen Hub to apply the settings.
 
 These settings change how Hub shows clock times. They do not change airing
 times, deadlines, recording lengths, or DVR schedules.
+
+### Check the Kodi library from the Guide
+
+Pause on a programme in the grid for about 2½ seconds. The bottom details
+panel can show a **Kodi library** title match. A matching TV show alone
+does not confirm that the listed episode is in your library. Hub shows the
+more specific episode hint only when the episode title also matches.
+A title match is a hint, not proof of the exact edition or episode.
+
+Hub checks only the video library configured in the current Kodi profile.
+It does not send titles to Channels or a web service, change your library,
+or open media. The hint clears when you move away from the programme.
+To turn it off, use **Settings → Kodi add-on preferences → Appearance →
+Guide: check Kodi library**.
