@@ -583,6 +583,8 @@ class NavigationTests(unittest.TestCase):
         w = self.w
         a = DevelopmentConfig.from_address('192.0.2.10')
         b = DevelopmentConfig.from_address('192.0.2.11')
+        from channels_dvr.time_display import TimeDisplay
+        w.time_display = TimeDisplay(mode='12h', offset='when-needed')
         prefs = {'server_origin': a.origin}
         w._addon.getSettingString = lambda name: prefs.get(name, '')
         w._addon.getSettingBool = lambda name: name == 'development_metadata_enabled'
@@ -613,6 +615,7 @@ class NavigationTests(unittest.TestCase):
         self.assertEqual(runtime._request[1:], (b, w.utc_now()))
         loader.offer_retirement.return_value = object()
         self.assertTrue(runtime._change_mode())
+        self.assertEqual(w.library.stamp, w.time_display.stamp)
         runtime._start_request()
         self.assertEqual(loader.request.call_args.args, (b, 3600))
         self.assertEqual(w._intended_anchor, w.utc_now())

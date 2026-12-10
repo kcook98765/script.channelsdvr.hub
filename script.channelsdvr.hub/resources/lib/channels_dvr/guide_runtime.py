@@ -25,6 +25,7 @@ from .repository import MockRepository
 from .search import SearchRetirement
 from .session import OfflineDataSession, Presentation
 from .ui_text import text
+from .time_display import DEFAULT as DEFAULT_TIME
 
 if TYPE_CHECKING:
     from .kodi_ui import ChannelsWindow
@@ -479,7 +480,8 @@ class GuideRuntime:
             w.data_session = OfflineDataSession(repository, fixture.mode.value, strings=w.strings)
             w._large_fixture = fixture.mode in (FixtureMode.LARGE500, FixtureMode.DENSE500_48H)
             w.stress_fixture = False
-            w.library = LibraryBrowser((), strings=w.strings)
+            w.library = LibraryBrowser((), strings=w.strings,
+                                       stamp=getattr(w, "time_display", DEFAULT_TIME).stamp)
             w._reset_search()
             w._reset_dvr()
         w.guide = controller
@@ -565,7 +567,8 @@ class GuideRuntime:
         w._development_config = config
         w.guide = GuideController(display_repository(w.repository), deferred=True, strings=w.strings)
         self.display = None
-        w.library = LibraryBrowser(w.repository.recordings, strings=w.strings)
+        w.library = LibraryBrowser(w.repository.recordings, strings=w.strings,
+                                   stamp=getattr(w, "time_display", DEFAULT_TIME).stamp)
         w.positions.clear()
         w._guide_return = None
         w._reset_dvr()
