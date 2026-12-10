@@ -1,6 +1,6 @@
 """Display-only wall clocks; original UTC epochs and request bounds stay unchanged."""
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import re
 from time import mktime, localtime
 
@@ -29,7 +29,7 @@ def _pattern(value, allowed, required, fallback):
 
 
 def _local(value, zone):
-    utc = datetime.fromtimestamp(value, timezone.utc)
+    utc = datetime(1970, 1, 1, tzinfo=timezone.utc) + timedelta(seconds=value)
     try:
         return utc.astimezone(zone)
     except (OverflowError, OSError, ValueError):
@@ -38,7 +38,8 @@ def _local(value, zone):
 
 def _ambiguous(value, wall, zone):
     if zone is not None:
-        return wall.replace(fold=0).utcoffset() != wall.replace(fold=1).utcoffset()
+        values = (*wall.timetuple()[:6], wall.microsecond, zone)
+        return datetime(*values, fold=0).utcoffset() != datetime(*values, fold=1).utcoffset()
     # astimezone(None) drops the transition rules; validate both platform
     # DST interpretations by round-tripping the exact same civil time.
     try:
@@ -81,17 +82,20 @@ class TimeDisplay:
     def date(self, value, zone=None):
         return _local(value, zone).strftime(self.local_date)
 
-    def clock(self, value, zone=None):
+    def clock(self, value, zone=None, *, seconds=False):
         wall = _local(value, zone)
+        suffix = f':{wall.second:02d}' if seconds else ''
         if self.mode == '12h':
-            rendered = f'{wall.hour % 12 or 12}:{wall.minute:02d} {("AM", "PM")[wall.hour >= 12]}'
+            rendered = f'{wall.hour % 12 or 12}:{wall.minute:02d}{suffix} {("AM", "PM")[wall.hour >= 12]}'
         elif self.mode == '24h':
-            rendered = wall.strftime(_FALLBACK_TIME)
+            rendered = wall.strftime(_FALLBACK_TIME) + suffix
         else:
             # Python's locale need not match Kodi's selected AM/PM labels.
             clock = self.local_clock
+            if seconds:
+                clock = re.sub(r'%[-#]?M', r'\g<0>:%S', clock)
             if self.meridiem and '%p' in clock:
-                rendered = wall.strftime(clock.replace('%p', self.meridiem[wall.hour >= 12]))
+                rendered = wall.strftime(self.meridiem[wall.hour >= 12].join(clock.split('%p')))
             else:
                 rendered = wall.strftime(clock)
             if ('%I' in clock or '%-I' in clock or '%#I' in clock) and '%p' not in clock:
@@ -100,8 +104,8 @@ class TimeDisplay:
             rendered += wall.strftime(' %z')
         return rendered
 
-    def stamp(self, value, zone=None):
-        return f'{self.date(value, zone)} {self.clock(value, zone)}'
+    def stamp(self, value, zone=None, *, seconds=False):
+        return f'{self.date(value, zone)} {self.clock(value, zone, seconds=seconds)}'
 
     def range(self, start, end, zone=None):
         return f'{self.stamp(start, zone)} — {self.stamp(end, zone)}'

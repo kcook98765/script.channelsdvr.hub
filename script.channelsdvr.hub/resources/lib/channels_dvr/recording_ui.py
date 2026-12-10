@@ -16,6 +16,11 @@ from .ui_routes import presentation_scope
 
 
 class RecordingUI:
+    def _confirm_start(self, event):
+        formatter = getattr(self.window, 'time_display', None)
+        legacy = event_start(event)  # preserve the existing validation contract
+        return formatter.stamp(event.start) if formatter else legacy
+
     def __init__(self, window) -> None:
         self.window = window
         self.worker: RecordingWorker | None = None
@@ -156,7 +161,7 @@ class RecordingUI:
             try:
                 confirmed = dialog_for(self.window, xbmcgui).yesno(
                     self.t('schedule_question'), self.t('schedule_confirm',
-                        title=display_text(result.event.title, 80, getattr(self.window, 'strings', FALLBACK)) or self.t('untitled'), start=event_start(result.event)))
+                        title=display_text(result.event.title, 80, getattr(self.window, 'strings', FALLBACK)) or self.t('untitled'), start=self._confirm_start(result.event)))
             except Exception:
                 self.close()
                 return

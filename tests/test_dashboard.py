@@ -1568,13 +1568,13 @@ class DashboardOwnerIntegrationTests(DashboardFixture):
         self.assertEqual(refresh_seconds(adapter.get_setting(w, 'dashboard_refresh_minutes')), 300)
         self.assertIs(adapter.get_setting(w, 'development_metadata_enabled'), False)
 
-    def test_adapter_routes_kodi_region_provider_to_pure_formatter(self):
+    def test_adapter_routes_status_timestamp_through_bound_clock(self):
         adapter = self.adapter()
-        provider = Mock(return_value='%Y')
-        with patch('channels_dvr.kodi_ui.xbmc.getRegion', provider, create=True), \
-                patch('channels_dvr.kodi_ui.format_timestamp', return_value='region date') as formatter:
-            self.assertEqual(adapter._dashboard_timestamp(1000), 'region date')
-            formatter.assert_called_once_with(1000, provider)
+        formatter = Mock()
+        formatter.stamp.return_value = 'profile date'
+        window = SimpleNamespace(time_display=formatter)
+        self.assertEqual(adapter._dashboard_timestamp(window, 1000), 'profile date')
+        formatter.stamp.assert_called_once_with(1000)
 
     def test_actual_owner_loop_publishes_without_focus_change_and_polls_other_work(self):
         adapter = self.adapter()

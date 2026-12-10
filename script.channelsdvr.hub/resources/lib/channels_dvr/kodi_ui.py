@@ -51,7 +51,8 @@ from .ui_search import SearchUI
 from .ui_status import STATUS_KEYS
 from .artwork_ui import ArtworkUI, show_media_details
 from .playback_ui import PlaybackUI
-from .dashboard_ui import DashboardUI, format_timestamp
+from .dashboard_ui import DashboardUI
+from .time_display import DEFAULT as DEFAULT_TIME, TimeDisplay
 from .hub_theme import DEFAULT as DEFAULT_THEME, select_theme
 from .ui_chrome import BACK, CONTEXT, DOWN, LEFT, NAV_BACK, RIGHT, UP, WindowChrome
 
@@ -73,6 +74,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
     def __init__(self, *args, **kwargs):
         requested_view = kwargs.pop('start_view', None)
         self.theme = kwargs.pop('theme', DEFAULT_THEME)
+        self.time_display = kwargs.pop('time_display', DEFAULT_TIME)
         start_view = launch_view(requested_view or 'Dashboard')
         super().__init__(*args, **kwargs)
         self._dispatcher = UiDispatcher()
@@ -116,7 +118,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
         self._large_exercise = None
         self.exercise_summary = ''
         self.data_session = OfflineDataSession(self.repository)
-        self.library = LibraryBrowser(self.repository.recordings)
+        self.library = LibraryBrowser(self.repository.recordings, stamp=self.time_display.stamp)
         self.search_query = ""
         self.search_selection: SearchId | None = None
         self._search_index: ProgrammeSearchIndex | None = None
@@ -336,9 +338,8 @@ class ChannelsWindow(xbmcgui.WindowXML):
     def utc_now() -> int:
         return int(time())
 
-    @staticmethod
-    def _dashboard_timestamp(stamp):
-        return format_timestamp(stamp, getattr(xbmc, 'getRegion', None))
+    def _dashboard_timestamp(self, stamp):
+        return self.time_display.stamp(stamp)
 
     def developer_enabled(self) -> bool:
         try:
@@ -593,7 +594,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
             key = (id(jobs), id(r.events), id(r.channels), self._guide_runtime.revision,
                    session._catalog_epoch if session is not None else None, demo, id(self.strings))
             if key != self._dvr_rows_key:
-                self._dvr_rows = scheduled_rows(r, self.strings, demo=demo, jobs=jobs)
+                self._dvr_rows = scheduled_rows(r, self.strings, demo=demo, jobs=jobs, stamp=self.time_display.stamp)
                 self._dvr_rows_key = key
                 if self._dvr_rows:
                     self._select_list(self._dvr_rows, next((i for i, row in enumerate(self._dvr_rows)
@@ -975,7 +976,8 @@ def open_window(addon_path: str, addon: SettingsProtocol | None = None, *, start
         theme = select_theme(addon.getSettingString("hub_theme") if addon is not None else None)
     except (AttributeError, RuntimeError, TypeError, ValueError):
         theme = DEFAULT_THEME
-    window = ChannelsWindow(theme.layout, addon_path, "Default", "1080i", start_view=start_view, theme=theme)
+    window = ChannelsWindow(theme.layout, addon_path, "Default", "1080i", start_view=start_view, theme=theme,
+                            time_display=TimeDisplay.from_kodi(xbmc, addon))
     window.path = addon_path
     window._addon = addon
     monitor = xbmc.Monitor()

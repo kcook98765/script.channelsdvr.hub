@@ -31,9 +31,9 @@ def friendly_error(code, strings=FALLBACK):
     return error_message(code, strings)
 
 
-def prepared_scope(result, strings=FALLBACK):
+def prepared_scope(result, strings=FALLBACK, *, stamp=utc):
     return text(strings, 'prepared_scope', title=display_text(result.event.title, 512, strings),
-                start=utc(result.event.start), end=utc(result.event.end),
+                start=stamp(result.event.start), end=stamp(result.event.end),
                 lifecycle=lifecycle_scope(result, strings), scope=text(strings, 'programme_scope'),
                 confirmation=text(strings, 'scope_confirmation'))
 
@@ -56,7 +56,7 @@ class SourceScope:
 
 class ProgrammePassUI:
     def __init__(self, *, assert_owner, dialog, profile, config, context, worker_factory=ProgrammePassWorker,
-                 scope_display=None, message_display=None, strings=FALLBACK, presentation_scope=lambda: None):
+                 scope_display=None, message_display=None, strings=FALLBACK, presentation_scope=lambda: None, stamp=utc):
         self._owner, self._dialog, self._profile = assert_owner, dialog, profile
         self._config, self._context, self._factory = config, context, worker_factory
         self._scope_display = scope_display
@@ -68,6 +68,7 @@ class ProgrammePassUI:
         self._presentation_scope = presentation_scope
         self._presentation = None
         self.strings = strings
+        self.stamp = stamp
 
     def t(self, key, **values):
         return text(self.strings, key, **values)
@@ -147,7 +148,7 @@ class ProgrammePassUI:
 
     def _show_scope(self, generation, result):
         return self._viewer(generation, self._scope_display, self.t('programme_scope_title'),
-                             lambda: prepared_scope(result, self.strings), self.t('scope_failed'))
+                             lambda: prepared_scope(result, self.strings, stamp=self.stamp), self.t('scope_failed'))
 
     def _show_message(self, generation, heading, text):
         return self._viewer(generation, self._message_display, heading,

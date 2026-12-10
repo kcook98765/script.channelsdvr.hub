@@ -32,14 +32,14 @@ class ProgrammeHistoryResult:
     error: str | None = None
 
 
-def _time(value, strings):
+def _time(value, strings, stamp):
     # Keep display conversion bounded too, including an airing's end time.
     if type(value) not in (int, float) or not 946684800 <= value <= 4102488000:
         return text(strings, 'time_unavailable')
-    return utc(value)
+    return stamp(value)
 
 
-def history_snapshot(saved, binding, strings=FALLBACK):
+def history_snapshot(saved, binding, strings=FALLBACK, *, stamp=utc):
     """Worker only; validate the ENTIRE root before projecting any row."""
     rows = []
     if saved is not None:
@@ -56,12 +56,12 @@ def history_snapshot(saved, binding, strings=FALLBACK):
             state = text(strings, 'state_' + command['state'])
             sequence = receipt['sequence']
             proof = command['absence_proof']
-            proof_text = (_time(proof['checked_at'], strings) if proof is not None else text(strings, 'not_recorded'))
+            proof_text = (_time(proof['checked_at'], strings, stamp) if proof is not None else text(strings, 'not_recorded'))
             label = text(strings, 'history_row', sequence=sequence, location=location,
                          state=state, title=display_text(title, 80, strings))
             details = text(strings, 'history_details', sequence=sequence, location=location,
-                state=state, title=title, start=_time(airing['Time'], strings),
-                end=_time(airing['Time'] + airing['Duration'], strings),
+                state=state, title=title, start=_time(airing['Time'], strings, stamp),
+                end=_time(airing['Time'] + airing['Duration'], strings, stamp),
                 returned=text(strings, 'yes' if command['returned_id'] is not None else 'no'),
                 proof=proof_text, local=text(strings, 'history_local'), warning=text(strings, 'history_warning'))
             rows.append(ProgrammeHistoryRow(label, details))

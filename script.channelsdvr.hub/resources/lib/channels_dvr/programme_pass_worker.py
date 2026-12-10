@@ -4,6 +4,7 @@ Exactly one pending/admitted operation/result. No latest-wins write replacement.
 An in-flight write may finish durable receipt storage; late UI results are dropped.
 """
 from copy import deepcopy
+from functools import partial
 from dataclasses import dataclass, field
 from threading import Condition, Thread
 import time
@@ -44,10 +45,11 @@ class ProgrammeResult:
 
 class ProgrammePassWorker:
     def __init__(self, config, profile, *, client_factory=_client, journal_factory=ProgrammeJournal, clock=time.time,
-                 strings=None):
+                 strings=None, time_display=None):
         from types import MappingProxyType
         from .ui_text import FALLBACK
         # Frozen plain values only. No owner, window or SDK callback crosses.
+        self._time_display = time_display
         self._strings = MappingProxyType(dict(FALLBACK if strings is None else strings))
         self.config, self._profile = config, profile
         self._factory, self._journal_factory, self._clock = client_factory, journal_factory, clock
@@ -285,7 +287,8 @@ class ProgrammePassWorker:
         self._storage()  # Initial acquire/load only; may create the fixed lock directory/file.
         # NEVER reload a held journal here: load advances its root-CAS baseline.
         # _saved is replaced only by this serial worker after its own durable save.
-        return ProgrammeHistoryResult(history_snapshot(self._saved, _history_binding(self.config), self._strings))
+        return ProgrammeHistoryResult(history_snapshot(self._saved, _history_binding(self.config), self._strings,
+            **({'stamp': partial(self._time_display.stamp, seconds=True)} if self._time_display else {})))
 
     def _run(self):
         try:

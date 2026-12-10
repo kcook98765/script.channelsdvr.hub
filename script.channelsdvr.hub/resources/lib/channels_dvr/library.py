@@ -75,10 +75,11 @@ class LibraryBrowser:
     Only the current query's four origin contexts are retained, not query history.
     """
 
-    def __init__(self, records: Iterable[Recording], *, max_records: int = 10000, strings=FALLBACK) -> None:
+    def __init__(self, records: Iterable[Recording], *, max_records: int = 10000, strings=FALLBACK, stamp=None) -> None:
         if type(max_records) is not int or not 1 <= max_records <= 100000:
             raise ValueError("max_records must be an integer from 1 to 100000")
         self._max_records: int = max_records
+        self.stamp = stamp
         self._incarnation = object()
         self.strings = strings
         self._mode: str = "Shows"
@@ -216,7 +217,7 @@ class LibraryBrowser:
         retained: list[Recording] = []
         for record in accepted:
             try:
-                row = recording_row(record, self.strings)
+                row = recording_row(record, self.strings, stamp=self.stamp)
             except (ValueError, OverflowError, OSError):
                 # Unrepresentable timestamps are invalid, not guessed milliseconds.
                 self._coverage_limited = True

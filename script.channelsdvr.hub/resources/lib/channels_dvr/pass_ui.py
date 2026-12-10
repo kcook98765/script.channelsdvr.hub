@@ -39,6 +39,10 @@ class PassPreviewUI:
     def strings(self):
         return getattr(self.window, 'strings', FALLBACK)
 
+    def _stamp(self, value):
+        formatter = getattr(self.window, 'time_display', None)
+        return formatter.stamp(value) if formatter else utc(value)
+
     def t(self, key, **values):
         return text(self.strings, key, **values)
 
@@ -88,6 +92,8 @@ class PassPreviewUI:
         admission = SimpleNamespace(config=config, selected=event)
         generation = self.generation
         strings = getattr(self.window, 'strings', FALLBACK)
+        time_display = getattr(self.window, 'time_display', None)
+        time_opts = {'time_display': time_display} if time_display else {}
         selected = select(self._dialog(), strings, 'programme_tools', PROGRAMME)
         choice = {'programme.preview': 0, 'programme.saved': 1, 'programme.prepare': 2,
                   'programme.status': 3, 'programme.history': 4}.get(selected)
@@ -104,9 +110,9 @@ class PassPreviewUI:
                 self.controls = ProgrammePassUI(assert_owner=self.window._dispatcher.assert_owner,
                     dialog=self._dialog, profile=self.recording_ui._programme_profile,
                     config=self.recording_ui._current_config, context=self._control_context,
-                    worker_factory=lambda config, profile: ProgrammePassWorker(config, profile, strings=strings),
+                    worker_factory=lambda config, profile: ProgrammePassWorker(config, profile, strings=strings, **time_opts),
                     scope_display=self._show_scope, message_display=self._show_scope,
-                    strings=strings, presentation_scope=lambda: presentation_scope(self.window))
+                    strings=strings, presentation_scope=lambda: presentation_scope(self.window), stamp=self._stamp)
             self._read_close()
             if choice == 4:
                 self.controls.request_history()
@@ -117,7 +123,7 @@ class PassPreviewUI:
             self._read_close()
             return
         factory = PassPreviewWorker if choice == 0 else SavedPassesWorker
-        self.worker = factory(config, event, generation, strings=strings)
+        self.worker = factory(config, event, generation, strings=strings, **time_opts)
         self.worker.start()
 
     def poll(self) -> None:
@@ -220,7 +226,7 @@ class PassPreviewUI:
             age_label = self.t('age_seconds', count=age) if age >= 0 else self.t('age_unknown')
             heading = self.t('preview_heading', start=page * 50 + 1,
                 stop=min((page + 1) * 50, len(snapshot.matches)), count=len(snapshot.matches),
-                age=age_label, time=utc(snapshot.observed_at))
+                age=age_label, time=self._stamp(snapshot.observed_at))
             choice = self._dialog().select(heading, list(labels), preselect=bookmark)
             if not self._valid(worker, generation) or type(choice) is not int or not 0 <= choice < len(indices):
                 return

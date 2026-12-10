@@ -86,7 +86,7 @@ def preview_count(payload: object, series_id: str) -> int:
     return len(payload)
 
 
-def preview_matches(payload: object, series_id: str, *, observed_at: int, strings=None) -> PreviewSnapshot:
+def preview_matches(payload: object, series_id: str, *, observed_at: int, strings=None, time_display=None) -> PreviewSnapshot:
     from .ui_text import FALLBACK
     display_strings = FALLBACK if strings is None else strings
     """Preserve the exact core validator; publish only after every row passes."""
@@ -104,7 +104,8 @@ def preview_matches(payload: object, series_id: str, *, observed_at: int, string
             row["Time"], row["Time"] + row["Duration"], row["Duration"],
             tuple(row.get("Channels", ())), row.get("Channel") or None,
             display_text(row.get("FullSummary"), 16384, display_strings) or display_text(row.get("Summary"), 16384, display_strings)))
-    return prepare_snapshot(tuple(matches), observed_at, display_strings)
+    return prepare_snapshot(tuple(matches), observed_at, display_strings,
+                            **({'stamp': time_display.stamp} if time_display else {}))
 
 
 def _client(config):
@@ -126,10 +127,11 @@ class PreviewResult:
 class PassPreviewWorker:
     """One explicit request per instance; close signals, never joins or does I/O."""
     def __init__(self, config: DevelopmentConfig, selected: Event, generation: int,
-                 *, client_factory=_client, strings=None) -> None:
+                 *, client_factory=_client, strings=None, time_display=None) -> None:
         from types import MappingProxyType
         from .ui_text import FALLBACK
         self._strings = MappingProxyType(dict(FALLBACK if strings is None else strings))
+        self._time_display = time_display
         self.config, self.selected, self.generation = config, selected, generation
         self._factory = client_factory
         self._closed = Signal()
@@ -177,7 +179,7 @@ class PassPreviewWorker:
             payload = client.preview(series)
             self._check()
             observed_at = int(time.time())
-            snapshot = preview_matches(payload, series, observed_at=observed_at, strings=self._strings)
+            snapshot = preview_matches(payload, series, observed_at=observed_at, strings=self._strings, time_display=self._time_display)
             count = len(snapshot.matches)
             self._check()
         except (MetadataError, PreviewError) as failure:

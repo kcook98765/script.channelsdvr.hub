@@ -159,7 +159,7 @@ msgid "Demo guide"
 msgstr ""
 
 msgctxt "#30135"
-msgid "DVR listings • [?] End time unknown • Times include UTC offset"
+msgid "DVR listings • [?] End time unknown"
 msgstr ""
 
 msgctxt "#30136"

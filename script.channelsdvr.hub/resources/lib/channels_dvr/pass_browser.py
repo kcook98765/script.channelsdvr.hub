@@ -62,7 +62,7 @@ class PreviewSnapshot:
             raise ValueError("invalid_preview_snapshot")
 
 
-def prepare_snapshot(matches: tuple[PreviewMatch, ...], observed_at: int, strings=FALLBACK) -> PreviewSnapshot:
+def prepare_snapshot(matches: tuple[PreviewMatch, ...], observed_at: int, strings=FALLBACK, *, stamp=utc) -> PreviewSnapshot:
     """Called on worker only: sort and format the complete accepted dataset."""
     ordered = tuple(sorted(matches, key=lambda m: (m.start, m.response_index)))
     labels, details = [], []
@@ -74,12 +74,12 @@ def prepare_snapshot(matches: tuple[PreviewMatch, ...], observed_at: int, string
         episode = str(m.episode) if m.episode is not None else text(strings, 'unknown')
         phase = text(strings, 'preview_past' if m.end <= observed_at else
                      'preview_current' if m.start <= observed_at else 'preview_future')
-        labels.append(text(strings, 'preview_row', start=utc(m.start), title=title, index=m.response_index + 1))
+        labels.append(text(strings, 'preview_row', start=stamp(m.start), title=title, index=m.response_index + 1))
         details.append(text(strings, 'preview_fields', title=title,
             episode_title=m.episode_title or text(strings, 'unavailable'), season=season, episode=episode,
-            start=utc(m.start), end=utc(m.end), duration=text(strings, 'seconds', count=m.duration), phase=phase,
+            start=stamp(m.start), end=stamp(m.end), duration=text(strings, 'seconds', count=m.duration), phase=phase,
             channels=channels or text(strings, 'unavailable'), channel=channel,
-            summary=m.summary or text(strings, 'unavailable'), time=utc(observed_at)))
+            summary=m.summary or text(strings, 'unavailable'), time=stamp(observed_at)))
     return PreviewSnapshot(observed_at, ordered, tuple(labels), tuple(details))
 
 

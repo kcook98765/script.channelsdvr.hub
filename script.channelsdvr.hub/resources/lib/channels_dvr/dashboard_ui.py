@@ -4,7 +4,6 @@ from datetime import datetime
 import re
 from .dashboard_models import DashboardState
 from .dashboard_worker import DashboardWorker
-from .guide import time_label
 from .build_status_ui import current as current_status, fresh as fresh_status
 from .metadata_http import valid_status_sample
 
@@ -272,8 +271,8 @@ class DashboardUI:
             w.t('dashboard_passes_summary', **value('passes', ('total', 'paused', 'active', 'unknown'))),
             w.t('dashboard_loaded', channels=loaded('channels'), hidden=counts.get('hidden', unknown),
                 events=loaded('events'), recordings=loaded('recordings'),
-                start=time_label(events.horizon[0]) if events else unknown,
-                end=time_label(events.horizon[1]) if events else unknown),
+                start=self.timestamp(events.horizon[0]) if events else unknown,
+                end=self.timestamp(events.horizon[1]) if events else unknown),
             w.t('dashboard_activity_summary', **value('activity', ('streams', 'recordings', 'workers', 'other'))),
         )
 

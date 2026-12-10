@@ -124,8 +124,9 @@ class SavedSnapshot:
             _bad()
 
 
-def saved_snapshot(payload, series_id: str, *, observed_at: int, strings=FALLBACK) -> SavedSnapshot:
+def saved_snapshot(payload, series_id: str, *, observed_at: int, strings=FALLBACK, time_display=None) -> SavedSnapshot:
     """Worker-only preparation: validate full array and all IDs BEFORE filtering."""
+    stamp = time_display.stamp if time_display else utc
     try:
         series_text(series_id)
     except MetadataError:
@@ -157,22 +158,23 @@ def saved_snapshot(payload, series_id: str, *, observed_at: int, strings=FALLBAC
                   ('KeepNum', 'option_keep_num'), ('KeepOnly', 'option_keep_only'), ('Limit', 'option_limit'),
                   ('Duplicates', 'option_duplicates'), ('Rerecord', 'option_rerecord'),
                   ('Priority', 'option_priority'), ('UpdatedAt', 'option_updated_at'))
-        lines.extend(ui_text(strings, 'field_value', label=ui_text(strings, caption), value=_value(row, key, strings))
+        lines.extend(ui_text(strings, 'field_value', label=ui_text(strings, caption), value=(stamp(row[key]) if key == 'UpdatedAt' and type(row.get(key)) is int
+                             and 946684800 <= row[key] <= 4102444800 else _value(row, key, strings)))
                      for key, caption in fields)
         lines.append(ui_text(strings, 'saved_conditions'))
         lines.extend(ui_text(strings, 'field_value', label=key, value=_safe(row[key], strings)) for key in MAPS)
-        lines.extend((ui_text(strings, 'response_read', time=utc(observed_at)), ui_text(strings, 'saved_scope')))
+        lines.extend((ui_text(strings, 'response_read', time=stamp(observed_at)), ui_text(strings, 'saved_scope')))
         details.append("\n".join(lines))
     return SavedSnapshot(observed_at, series_id, tuple(frozen), tuple(rules), tuple(labels), tuple(details))
 
 
-def snapshot_age(snapshot: SavedSnapshot, now: int, strings=FALLBACK) -> str:
+def snapshot_age(snapshot: SavedSnapshot, now: int, strings=FALLBACK, *, stamp=utc) -> str:
     age = now - snapshot.observed_at
     if age < 0:
         state = ui_text(strings, 'age_unknown')
     else:
         state = ui_text(strings, 'age_seconds', count=age) + (' | ' + ui_text(strings, 'outdated') if age >= STALE_SECONDS else '')
-    return ui_text(strings, 'snapshot_age', status=state, seconds=STALE_SECONDS, time=utc(snapshot.observed_at))
+    return ui_text(strings, 'snapshot_age', status=state, seconds=STALE_SECONDS, time=stamp(snapshot.observed_at))
 
 
 def saved_list_heading(snapshot: SavedSnapshot, page: int, now: int, strings=FALLBACK) -> str:

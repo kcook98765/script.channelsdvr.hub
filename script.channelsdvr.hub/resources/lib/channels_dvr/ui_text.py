@@ -108,7 +108,7 @@ _ROWS = (
     ('disconnect_help', 30131, 'Disconnecting this guide does not stop DVR recordings or remove saved passes.'),
     ('header', 30132, 'Channels DVR Hub | {view}'),
     ('demo_guide', 30133, 'Demo guide'),
-    ('listings_footer', 30135, 'DVR listings • [?] End time unknown • Times include UTC offset'),
+    ('listings_footer', 30135, 'DVR listings • [?] End time unknown'),
     ('demo_footer', 30136, 'Sample listings — not your DVR'),
     ('no_listings', 30137, 'No listings loaded'),
     ('preparing_guide', 30138, 'Preparing guide…'),
