@@ -220,11 +220,14 @@ the upcoming match count before asking for confirmation. Edits outside those for
 
 To create a simple Team or exact-title Advanced pass on a qualified DVR, enable
 **Allow creating passes** and open **DVR → Passes → More → Create Team or
-Advanced Pass**. Enter a name and either a Channels team ID or an exact title.
+Advanced Pass**. For Team, search by name and select a team from the DVR guide, or enter the
+Channels team ID manually. The selected team name is the suggested pass name.
+For Advanced, enter a name and exact title.
 Choose New/All and Any/One channel. Review the upcoming count, then confirm
 (default **No**). Creation starts with **Keep all**, zero padding, and no limit.
 A preview is only a current sample; future airings can still create jobs.
-Team lookup is not included; copy the ID from Channels.
+Team lookup searches the connected guide, not every team worldwide. If a team
+is missing, try a shorter name or enter its known Channels ID.
 
 Keep confirmations and ownership checks intact. If a write has an uncertain
 outcome, do not repeat it blindly or use a new profile to bypass the barrier.

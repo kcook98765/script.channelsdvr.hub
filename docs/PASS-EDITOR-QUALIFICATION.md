@@ -56,7 +56,10 @@ The DVR Passes More menu also offers creation of these exact forms with a
 separate creation permission. Creation starts with Keep all, zero padding,
 no limit, and re-record off; it validates an optional channel and requires an
 exact preview, default-No confirmation and readback. Broader condition
-operators, team discovery and retention changes remain unavailable. Retention settings are never written by this
+operators and retention changes remain unavailable. Team lookup uses guide search
+on the configured DVR, retains only explicitly identified team groups, and
+rechecks the chosen ID and label before preview and Save. The manual ID option
+remains for teams not listed in that guide. Retention settings are never written by this
 operation. This does not qualify capture or completed recording playback.
 
 ### Candidate rollout
