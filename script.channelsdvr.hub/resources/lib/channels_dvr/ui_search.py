@@ -500,7 +500,10 @@ class SearchUI:
                 w._hub_session.remember_search_term(receipt, value)
             route_fence(w, guide=False)
             w.render()
-            w._chrome.initialize_focus(origin)
+            # A successful explicit search should hand the remote to the results;
+            # with no actionable result, keep it on Search instead of Coverage.
+            preferred = (100 if self.actionable() else 306) if code == 'search.query' else 306
+            w._chrome.initialize_focus(preferred)
 
     def _query(self, gui):
         w = self.w
@@ -514,7 +517,10 @@ class SearchUI:
         for code, term in recent.items():
             if (label := display_text(term, 72, w.strings)) is not None:
                 entries.append((code, f"{w.t('recordings_recent')}: {label}"))
-        chosen = command(tuple(entries), dialog.select(w.t('search'), [label for _, label in entries]))
+        if len(entries) == 2 and not normalize_query(w.search_query):
+            chosen = 'enter'  # No useful choice before the first search.
+        else:
+            chosen = command(tuple(entries), dialog.select(w.t('search'), [label for _, label in entries]))
         if chosen is None or not w._owns_input() or not w._chrome.command_current(intent):
             return None
         if chosen == 'clear':

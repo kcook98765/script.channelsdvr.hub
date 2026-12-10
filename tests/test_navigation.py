@@ -222,7 +222,7 @@ class NavigationTests(unittest.TestCase):
                 with self.subTest(view=view, focus=focus):
                     self.enter(view)
                     self.assertEqual(w.getFocusId(), {'Guide': 201, 'Recordings': 202,
-                                                       'DVR': 230, 'Search': 204, 'Settings': CONTENT}[view])
+                                                       'DVR': 230, 'Search': 306, 'Settings': CONTENT}[view])
                     w.focus_id = focus
                     self.action(NAV_BACK)
                     self.assertEqual(w.view, 'Dashboard')
@@ -1214,11 +1214,12 @@ class NavigationTests(unittest.TestCase):
         self.click(223)
         self.assertEqual((w.library.mode, len(w.library.rows())), ('All', 2))
         self.click(224)
-        self.assertEqual((w.library.mode, w.getFocusId()), ('Search', 224))
+        self.assertEqual((w.library.mode, w.getFocusId()), ('Search', QUERY))
         self.assertEqual(w.controls[113].properties['setLabel'], (w.t('recording_search_hint'),))
         self.dialog.select.return_value = 2  # Synthetic "atlas" preset, not programme Search.
         self.click(QUERY)
         self.assertEqual((w.library.query, len(w.library.rows()), w.search_query), ('atlas', 1, ''))
+        self.assertEqual(w.getFocusId(), CONTENT)
         self.dialog.select.return_value = 0  # Turn off the imported-only filter.
         self.click(SOURCE)
         self.assertEqual((w.library.provenance_filter, len(w.library.rows())), ('all', 4))
@@ -2189,8 +2190,7 @@ class NavigationTests(unittest.TestCase):
         self.enter('Search')
         w._set_search_query('synthetic')
         w.render()
-        self.action(DOWN)  # destination → category
-        self.action(DOWN)  # category → results
+        self.action(UP)  # Search action → newly available results
         self.action(PAGE_DOWN)
         result = w._selected_search_event()
         self.assertEqual(w.positions['Search'], 6)
@@ -2292,6 +2292,32 @@ class NavigationTests(unittest.TestCase):
         w.guide = GuideController(repo, strings=w.strings)
         w._dvr._factory = self.forbidden('pass request from Search')
         return repo
+
+    def test_blank_search_enters_keyboard_directly_and_empty_results_keep_search_focused(self):
+        w = self.w
+        self.click(204)
+        self.assertEqual((w.view, w.getFocusId()), ('Search', 306))
+        self.dialog.select.reset_mock()
+        self.dialog.input.return_value = ''
+        self.click(306)
+        self.assertEqual((w.search_query, w.getFocusId()), ('', 306))
+        self.dialog.select.assert_not_called()
+        self.dialog.input.return_value = 'Nobody will match this'
+        self.click(306)
+        self.dialog.select.assert_not_called()
+        self.assertEqual((w.search_query, w.getFocusId()), ('Nobody will match this', 306))
+
+    def test_explicit_search_result_submission_moves_remote_to_result(self):
+        self.search_fixture()
+        w = self.w
+        self.click(204)
+        self.dialog.select.return_value = 0
+        self.dialog.input.return_value = 'sample'
+        self.click(306)
+        self.assertTrue(w._search_ui.actionable())
+        self.assertEqual(w.getFocusId(), CONTENT)
+        self.click(CONTENT)
+        self.assertEqual(self.dialog.select.call_args.args[0], w.t('search_result'))
 
     def test_unified_search_disconnected_keeps_all_categories_and_honest_empty(self):
         w = self.w
