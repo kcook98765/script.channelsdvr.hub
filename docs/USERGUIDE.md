@@ -157,6 +157,15 @@ or schedule, cancel or change anything on the DVR.
 When an eligible programme result offers **Watch**, it is a separate live
 channel action, not playback of the selected airing. Confirmation defaults to No.
 
+## DVR health checks
+
+Open **Settings → Run DVR health checks** on a connected DVR to check the
+server and build, reported storage, activity, sources, passes, lineup, a
+current Guide sample and calendar. The checks run in order and report
+**PASS**, **FAIL** or **NOT TESTED**. An empty Guide sample or missing
+telemetry is not proof of a failure or healthy capture. This tool never
+tunes, schedules, uploads logs or tests remote access/provider sign-in.
+
 ## Scheduling and passes
 
 **DVR writes are off by default.** Open **Settings → Kodi add-on preferences →

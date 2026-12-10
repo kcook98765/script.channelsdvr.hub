@@ -8,7 +8,7 @@ CONNECTION = (
 )
 SETTINGS = (*CONNECTION[:3], ('appearance.theme', 'hub_theme'), *CONNECTION[3:6], ('sources.inspect', 'sources_channels'), *CONNECTION[6:],
             ('connection.diagnostics', 'connection_diagnostics'),
-            ('kodi.favourites', 'favourite_menu'))
+            ('kodi.favourites', 'favourite_menu'), ('connection.health', 'dvr_health'))
 PROGRAMME = (
     ('programme.preview', 'preview'), ('programme.saved', 'saved_series'),
     ('programme.prepare', 'prepare_pass'), ('programme.status', 'pass_status'),

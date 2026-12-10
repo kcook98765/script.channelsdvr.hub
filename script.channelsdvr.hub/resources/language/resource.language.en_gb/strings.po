@@ -2714,3 +2714,75 @@ msgstr ""
 msgctxt "#31205"
 msgid "S{season:02d}E{episode:02d}"
 msgstr ""
+
+msgctxt "#31180"
+msgid "Run DVR health checks"
+msgstr ""
+
+msgctxt "#31181"
+msgid "Checking the connected DVR without making changes…"
+msgstr ""
+
+msgctxt "#31182"
+msgid "Server connection and supported build"
+msgstr ""
+
+msgctxt "#31183"
+msgid "Storage telemetry available"
+msgstr ""
+
+msgctxt "#31184"
+msgid "DVR activity readable"
+msgstr ""
+
+msgctxt "#31185"
+msgid "Source inventory readable"
+msgstr ""
+
+msgctxt "#31186"
+msgid "Saved passes readable"
+msgstr ""
+
+msgctxt "#31187"
+msgid "Channel lineup readable"
+msgstr ""
+
+msgctxt "#31188"
+msgid "Current Guide sample"
+msgstr ""
+
+msgctxt "#31189"
+msgid "Recording calendar readable"
+msgstr ""
+
+msgctxt "#31190"
+msgid "Tuner reception or recording capture"
+msgstr ""
+
+msgctxt "#31191"
+msgid "Remote access, provider sign-in and log submission"
+msgstr ""
+
+msgctxt "#31192"
+msgid "PASS"
+msgstr ""
+
+msgctxt "#31193"
+msgid "FAIL"
+msgstr ""
+
+msgctxt "#31194"
+msgid "NOT TESTED"
+msgstr ""
+
+msgctxt "#31195"
+msgid "{result} · {label}"
+msgstr ""
+
+msgctxt "#31196"
+msgid "These are metadata checks, not the Channels web troubleshooting suite. Readable data does not prove a tuner is free or a recording will work."
+msgstr ""
+
+msgctxt "#31197"
+msgid "The DVR health check timed out. No DVR changes were made."
+msgstr ""

@@ -2978,7 +2978,7 @@ class NavigationTests(unittest.TestCase):
         self.assertEqual([row.id for row in w._rows()], [
             'connection.configure', 'connection.connect', 'connection.refresh', 'appearance.theme', 'connection.status',
             'connection.disconnect', 'connection.settings', 'sources.inspect', 'connection.storage', 'connection.diagnostics',
-            'kodi.favourites',
+            'kodi.favourites', 'connection.health',
         ])
         self.assertEqual(w.controls[113].properties['setLabel'], (w.t('connection_prompt'),))
         for ident in (*DVR_TABS, *RECORDINGS_TABS):

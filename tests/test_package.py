@@ -463,9 +463,9 @@ class PackageTests(unittest.TestCase):
         self.assertLess((LIB / "kodi_ui.py").stat().st_size, 49 * 1024)
         for file in ADDON.rglob('*'):
             if file.is_file():
-                # Localized Dashboard, Favourites and Guide library copy expand this one catalog;
+                # Localized Dashboard, Favourites, Guide facts and diagnostics expand the catalog;
                 # retain the existing 48-KiB source/asset bound everywhere else.
-                limit = {ADDON / 'resources/language/resource.language.en_gb/strings.po': 60 * 1024,
+                limit = {ADDON / 'resources/language/resource.language.en_gb/strings.po': 64 * 1024,
                          LIB / 'kodi_ui.py': 49 * 1024}.get(file, 49152)
                 self.assertLess(file.stat().st_size, limit, str(file.relative_to(ADDON)))
 

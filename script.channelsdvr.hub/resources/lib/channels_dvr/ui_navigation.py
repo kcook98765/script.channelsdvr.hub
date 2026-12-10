@@ -40,7 +40,7 @@ MORE_COMMANDS = {
     'Recordings': ('playback.resume', 'search.context'),
     'DVR': ('search.context', *DVR_MORE),
     'Search': (),
-    'Settings': ('sources.inspect', 'connection.storage', 'connection.diagnostics', 'developer.menu'),
+    'Settings': ('sources.inspect', 'connection.storage', 'connection.health', 'connection.diagnostics', 'developer.menu'),
 }
 
 SELECTION_COMMANDS = frozenset(('selection.activate', 'selection.open', 'selection.info', 'window.actions',
@@ -94,7 +94,7 @@ def command_label(w, code):
         return label if view in ('Dashboard', 'Guide', 'Settings') and w.developer_enabled() else None
     if code == 'connection.menu' and view != 'Settings':
         return None
-    if code in ('connection.diagnostics', 'kodi.favourites') and view != 'Settings':
+    if code in ('connection.diagnostics', 'connection.health', 'kodi.favourites') and view != 'Settings':
         return None
     if code == 'series.manager':
         return label if w._guide_runtime._mode is None and w._recording_ui._current_config() is not None else None
@@ -291,6 +291,9 @@ def _execute_workflow(w, gui, selected, origin, *, guide_ok=False):
         channel_preferences_ui.show(w, gui)
     elif selected == 'sources.inspect':
         sources_ui.show(w, gui)
+    elif selected == 'connection.health':
+        from .dvr_health import show
+        show(w, gui)
     elif selected == 'connection.diagnostics':
         from .build_status_ui import status_text
         body = '\n\n'.join((status_text(w), w._artwork_ui.diagnostic_text(), w._playback_ui.diagnostic_text()))
