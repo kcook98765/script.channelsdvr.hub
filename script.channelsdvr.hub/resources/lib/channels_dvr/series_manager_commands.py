@@ -206,7 +206,7 @@ class SeriesManagerCommands:
                 elif operation == 'padding':
                     # Reject invalid or unchanged input before burning intent.
                     need(type(padding) is dict and bool(padding) and set(padding) <= contracts.PADDING
-                         and all(type(v) is int and 0 <= v <= 18000 for v in padding.values()), 'unsupported')
+                         and all(type(v) is int and -18000 <= v <= 18000 for v in padding.values()), 'unsupported')
                     need(any(before.payload()[k] != v for k, v in padding.items()), 'unchanged')
                     body = contracts.padding_payload(before, padding)
                 elif operation in {'pause', 'resume'}:

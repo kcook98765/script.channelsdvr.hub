@@ -1828,7 +1828,7 @@ msgid "Confirm this exact pass and displayed scope? Managing an existing pass sa
 msgstr ""
 
 msgctxt "#30650"
-msgid "Read only: unsupported rule, pending operation, or management consent required. Only Name, nonnegative Padding, Pause, Resume and Remove are supported. Conditions and retention are not changed here."
+msgid "Read only: unsupported rule, pending operation, or management consent required. Only Name, signed Padding, Pause, Resume and Remove are supported. Conditions and retention are not changed here."
 msgstr ""
 
 msgctxt "#30651"
@@ -1880,7 +1880,7 @@ msgid "Save this padding for this pass? {field}: {before} → {after} seconds. O
 msgstr ""
 
 msgctxt "#30663"
-msgid "Enter a different whole number from 0 to 18000 seconds. No change was sent."
+msgid "Enter a different whole number from −18000 to 18000 seconds. No change was sent."
 msgstr ""
 
 msgctxt "#30700"
@@ -2969,4 +2969,12 @@ msgstr ""
 
 msgctxt "#31254"
 msgid "This Channels DVR build has not been verified for timed recordings. Nothing was sent."
+msgstr ""
+
+msgctxt "#30664"
+msgid "Negative start padding starts the recording later than the listed start."
+msgstr ""
+
+msgctxt "#30665"
+msgid "Negative end padding stops the recording earlier than the listed end."
 msgstr ""

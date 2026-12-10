@@ -100,11 +100,11 @@ PADDING = frozenset(('PaddingStart', 'PaddingEnd'))
 
 
 def padding_payload(before, values):
-    # Qualified nonnegative Series padding only. A fresh full snapshot, not
+    # Qualified signed Series padding only. A fresh full snapshot, not
     # JSON from the GUI, supplies every field outside this allowlist.
     require(type(before) is RuleSnapshot and type(values) is dict and 0 < len(values) <= 2
             and set(values) <= PADDING, 'shape')
-    require(all(type(value) is int and 0 <= value <= 18000 for value in values.values()), 'shape')
+    require(all(type(value) is int and -18000 <= value <= 18000 for value in values.values()), 'shape')
     payload = before.payload()
     require(any(payload[key] != value for key, value in values.items()))
     payload.update(values)

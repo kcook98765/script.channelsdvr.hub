@@ -12,7 +12,7 @@ as permission to call the DVR.
 | --- | --- | --- |
 | Series and Team | Seed from selected series or team; New or All, optional channel, padding and retention | Guide-based programme and basic Series creation; no Team editor |
 | Advanced | Start with empty conditions; add name, condition maps, limit and re-record options | Raw inspection only |
-| Edit existing | Preserve full rule, modify conditions and settings | Series Name editing, nonnegative padding, pause/resume and owned removal; permissions are off by default |
+| Edit existing | Preserve full rule, modify conditions and settings | Series Name editing, signed padding, pause/resume and owned removal; permissions are off by default |
 | Priority | Separate reorder action affecting multiple passes | Keep separate; do not write priority as a shortcut |
 | Save/test | Preview and exact readback; neither proves a capture | Use calendar and pass status only for qualification |
 
@@ -36,12 +36,12 @@ On a connected DVR, enable **Allow changing passes**. In **DVR → Passes**,
 select a supported Series pass and open **Series actions**. An existing unmanaged
 pass needs explicit management consent first. Reopen the managed pass and choose
 **Padding (seconds)**; choose Start or End and enter a whole number from
-0 to 18000. The summary shows the old and proposed value; confirmation defaults
+−18000 to 18000 seconds. Negative start padding starts later; negative end padding stops earlier. The summary shows the old and proposed value; confirmation defaults
 to No. The full existing backend rule is preserved except this field and the
 server revision. Fresh status, current ownership, no active or unknown linked
 jobs, and a durable receipt are required. Unknown outcomes are not retried.
 
-Negative padding, episode/channel conditions, retention, Advanced and Team
+Episode/channel conditions, retention, Advanced and Team
 rule edits remain draft-only. Retention settings are never written by this
 operation. This does not qualify capture or completed recording playback.
 
@@ -50,7 +50,7 @@ operation. This does not qualify capture or completed recording playback.
 1. Qualify the exact serialized values using disposable fixtures and Channels'
    readback on the selected build. Compare the complete before/after rule; only
    intended fields plus server revision/job-count changes may differ.
-2. Add New/All, channel, signed padding and retention to Series only after separate qualification. Keep creation
+2. Add New/All, channel and retention to Series only after separate qualification. Keep creation
    and changes separately gated; every write requires its own confirmation,
    provider/rule binding, durable receipt and exact status readback.
 3. Add the Advanced condition editor and Team family after test coverage

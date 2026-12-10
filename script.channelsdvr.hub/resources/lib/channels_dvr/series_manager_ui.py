@@ -1,6 +1,7 @@
 """Owner-only injected dialogs; frozen DTOs cross from the Series worker."""
 import json
 import hashlib
+import re
 from dataclasses import dataclass
 from collections.abc import Callable
 
@@ -430,10 +431,10 @@ class SeriesManagerUI:
                 self._queue(generation, 'abort')
                 return
             previous = snapshot[field]
-            value = self._modal(generation, 'input', self.t(dict(keys)[field]) + ' (0–18000 s)',
+            value = self._modal(generation, 'input', self.t(dict(keys)[field]) + ' (−18000 to 18000 s)',
                                 defaultt=str(previous))
-            if not (type(value) is str and value.isascii() and value.isdecimal()
-                    and len(value) <= 5 and int(value) <= 18000 and int(value) != previous):
+            if not (type(value) is str and re.fullmatch(r'-?[0-9]{1,5}', value)
+                    and -18000 <= int(value) <= 18000 and int(value) != previous):
                 if value:
                     self._modal(generation, 'ok', self.t('pass_draft_padding'), self.t('series_padding_invalid'))
                 self._queue(generation, 'abort')
@@ -441,6 +442,9 @@ class SeriesManagerUI:
             values['padding'] = {field: int(value)}
             heading = self.t(dict(keys)[field])
             message = self.t('series_padding_confirm', field=heading, before=previous, after=int(value))
+            hint = 'series_padding_later' if field == 'PaddingStart' else 'series_padding_earlier'
+            if int(value) < 0:
+                message += '\n\n' + self.t(hint)
             answer = self._modal(generation, 'yesno', heading, message, defaultbutton=self._default_no)
             self._queue(generation, action if answer is True else 'abort', **values if answer is True else {})
             return

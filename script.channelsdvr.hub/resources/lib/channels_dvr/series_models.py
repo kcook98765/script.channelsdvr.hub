@@ -82,7 +82,9 @@ def body_fields(value):
     require(type(eq) is dict and 'SeriesID' in eq, 'shape')
     text(eq['SeriesID'], 512)
     if 'Title' in eq: text(eq['Title'], 4096)
-    for key in ('PaddingStart', 'PaddingEnd'): integer(value.get(key), 86400)
+    for key in ('PaddingStart', 'PaddingEnd'):
+        padding = value.get(key)
+        require(type(padding) is int and -18000 <= padding <= 86400, 'shape')
     for key in ('KeepNum', 'Limit'): integer(value.get(key))
     require(type(value.get('KeepOnly')) is str and len(value['KeepOnly']) <= 256, 'shape')
     require(type(value.get('Rerecord')) is bool, 'shape')
