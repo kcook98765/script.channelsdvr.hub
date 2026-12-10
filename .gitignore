@@ -27,6 +27,7 @@
 !/tests/test_packager_provenance.py
 !/tests/test_navigation.py
 !/tests/test_time_display.py
+!/tests/test_guide_library_match.py
 !/tools/
 /tools/*
 !/tools/test_offline.py

@@ -19,6 +19,7 @@ MODULES = (
     "test_series_manager", "test_bookmark_storage", "test_connection_config",
     "test_dashboard", "test_kodi_favourites", "test_navigation",
     "test_playback_adapter", "test_player_ownership", "test_time_display",
+    "test_guide_library_match",
 )
 
 
