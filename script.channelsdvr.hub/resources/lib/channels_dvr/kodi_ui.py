@@ -266,7 +266,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
                 source_scope=lambda: self._recording_ui.preview._control_context()[0],
                 strings=self.strings, default_no=gui.DLG_YESNO_NO_BTN,
                 presentation_scope=lambda: presentation_scope(self), status_finished=self._dvr.status_finished,
-                timestamp=lambda stamp: self.time_display.stamp(stamp))
+                timestamp=lambda stamp: self.time_display.stamp(stamp, seconds=True))
         return self._series_ui
 
     def _series_manager_request(self, gui):

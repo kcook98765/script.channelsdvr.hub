@@ -26,6 +26,7 @@
 !/tests/test_connection_config.py
 !/tests/test_packager_provenance.py
 !/tests/test_navigation.py
+!/tests/test_time_display.py
 !/tools/
 /tools/*
 !/tools/test_offline.py

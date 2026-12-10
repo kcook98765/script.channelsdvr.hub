@@ -18,7 +18,7 @@ MODULES = (
     "test_package", "test_artwork_native", "test_native_playback",
     "test_series_manager", "test_bookmark_storage", "test_connection_config",
     "test_dashboard", "test_kodi_favourites", "test_navigation",
-    "test_playback_adapter", "test_player_ownership",
+    "test_playback_adapter", "test_player_ownership", "test_time_display",
 )
 
 
