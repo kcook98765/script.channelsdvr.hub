@@ -19,6 +19,7 @@ LABELS = MappingProxyType({
     **ui_search.LABELS,
     **ui_recordings.LABELS, 'guide.collection': 'collection',
     'guide.controls': 'guide_controls',
+    'guide.manual_timer': 'manual_timer_draft',
     'guide.top_navigation': 'guide_top_navigation',
     'guide.channel_preferences': 'hub_channel_prefs',
     'guide.now': 'now', 'guide.time': 'date_time', 'guide.previous': 'previous_hour', 'guide.next': 'next_hour',
@@ -34,7 +35,7 @@ CONNECTION_ACTIONS = frozenset(code for code, _ in CONNECTION)
 MORE_COMMANDS = {
     'Dashboard': ('connection.status', 'developer.menu'),
     'Guide': ('search.programmes', 'view.search', 'playback.play', 'recording.schedule',
-              'guide.top_navigation', 'guide.controls', 'recording.status', 'programme.tools',
+              'guide.top_navigation', 'guide.controls', 'recording.status', 'guide.manual_timer', 'programme.tools',
               'guide.channel_preferences', 'sources.inspect', 'series.manager',
               'guide.previous', 'guide.next', 'view.settings', 'developer.menu'),
     'Recordings': ('playback.resume', 'search.context'),
@@ -126,7 +127,7 @@ def command_label(w, code):
     if code.startswith('guide.'):
         if view != 'Guide' or w._development_blocked is not None or (w._live_session is None and not w.demo_allowed()):
             return None
-        if code in ('guide.time', 'guide.collection', 'guide.controls') and not w._guide_runtime.ready:
+        if code in ('guide.time', 'guide.collection', 'guide.controls', 'guide.manual_timer') and not w._guide_runtime.ready:
             return None
         if code == 'guide.now' and w._route.parent == 'Search':
             if not w._guide_runtime.ready:
@@ -291,6 +292,9 @@ def _execute_workflow(w, gui, selected, origin, *, guide_ok=False):
         channel_preferences_ui.show(w, gui)
     elif selected == 'sources.inspect':
         sources_ui.show(w, gui)
+    elif selected == 'guide.manual_timer':
+        from .manual_timer_ui import show
+        show(w, gui)
     elif selected == 'pass.draft':
         from .pass_editor_ui import open_draft
         open_draft(w, gui)

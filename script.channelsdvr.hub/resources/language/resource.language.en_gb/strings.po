@@ -2914,3 +2914,31 @@ msgstr ""
 msgctxt "#31241"
 msgid "Condition value"
 msgstr ""
+
+msgctxt "#31243"
+msgid "Draft a timed recording"
+msgstr ""
+
+msgctxt "#31244"
+msgid "Timed recording draft only"
+msgstr ""
+
+msgctxt "#31245"
+msgid "Start in how many minutes? (30–2880)"
+msgstr ""
+
+msgctxt "#31246"
+msgid "Record for how many minutes? (1–240)"
+msgstr ""
+
+msgctxt "#31247"
+msgid "Manual recording"
+msgstr ""
+
+msgctxt "#31248"
+msgid "This channel or timer value could not be verified."
+msgstr ""
+
+msgctxt "#31249"
+msgid "Channel: {channel}\nStart: {start}\nEnd: {end}\nLength: {minutes} minutes\n\nDraft only. Nothing has been scheduled."
+msgstr ""
