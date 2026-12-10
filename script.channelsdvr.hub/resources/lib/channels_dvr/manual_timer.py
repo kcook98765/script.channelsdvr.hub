@@ -19,7 +19,7 @@ from .recording_commands import (
 def resolve_local_start(wall: datetime, zone: ZoneInfo, *, fold: int | None = None) -> int:
     """Resolve a local minute; the repeated hour requires the user's explicit choice."""
     if (type(wall) is not datetime or wall.tzinfo is not None or wall.fold
-            or wall.second or wall.microsecond or not isinstance(zone, ZoneInfo)
+            or wall.second or wall.microsecond or not (isinstance(zone, ZoneInfo) or zone is timezone.utc)
             or (fold is not None and (type(fold) is not int or fold not in (0, 1)))):
         raise ValueError("invalid_local_start")
     if not 2000 <= wall.year < 2100:

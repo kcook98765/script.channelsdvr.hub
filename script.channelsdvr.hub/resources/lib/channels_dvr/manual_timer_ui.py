@@ -1,6 +1,5 @@
 """Local timer draft based on an exact selected channel. No DVR mutation."""
 from datetime import datetime, timezone
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from .manual_timer import ManualTimer
 from .pass_browser import display_text
@@ -48,13 +47,13 @@ def show(w, gui):
         wall = datetime(utc.year, utc.month, utc.day, utc.hour, utc.minute)
         catalogue = [{'id': c.key.channel_id, 'number': c.number} for c in guide.repository.channels
                      if c.key.namespace == cfg.namespace]
-        plan = ManualTimer.build(channel.number, w.t('manual_timer_default'), wall, ZoneInfo('UTC'), length,
+        plan = ManualTimer.build(channel.number, w.t('manual_timer_default'), wall, timezone.utc, length,
                                  public_channels=catalogue, now=now)
         name = display_text(channel.name, 72, w.strings) or ''
         if current():
             dialog.textviewer(w.t('manual_timer_heading'), w.t('manual_timer_review',
                 channel=f'{plan.channel} {name}'.strip(), start=w.time_display.stamp(plan.start),
                 end=w.time_display.stamp(plan.end), minutes=length))
-    except (ValueError, TypeError, OverflowError, OSError, RecordingError, ZoneInfoNotFoundError):
+    except (ValueError, TypeError, OverflowError, OSError, RecordingError):
         if current():
             dialog.ok(w.t('manual_timer_heading'), w.t('manual_timer_bad'))
