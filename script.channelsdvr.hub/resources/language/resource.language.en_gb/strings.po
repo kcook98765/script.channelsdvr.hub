@@ -2634,3 +2634,31 @@ msgstr ""
 msgctxt "#31164"
 msgid "Rose"
 msgstr ""
+
+msgctxt "#31165"
+msgid "Guide preview"
+msgstr ""
+
+msgctxt "#31166"
+msgid "Saved theme: {theme}"
+msgstr ""
+
+msgctxt "#31167"
+msgid "Up/Down: preview   •   OK: save for next time Hub opens   •   Back: cancel"
+msgstr ""
+
+msgctxt "#31168"
+msgid "Evening Movie"
+msgstr ""
+
+msgctxt "#31169"
+msgid "Coming up: Local News"
+msgstr ""
+
+msgctxt "#31170"
+msgid "Sample programme • TV-PG"
+msgstr ""
+
+msgctxt "#31171"
+msgid "Could not save the theme. Your preview was not applied."
+msgstr ""

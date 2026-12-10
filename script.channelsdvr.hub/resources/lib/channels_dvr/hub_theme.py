@@ -24,6 +24,11 @@ DEFAULT = PURPLE
 THEME_CHOICES = {'purple': PURPLE, 'default': CLASSIC, 'high-contrast': HIGH_CONTRAST, 'teal': TEAL,
                  'amber': AMBER, 'forest': FOREST, 'rose': ROSE}
 
+THEME_LABELS = {'purple': 'hub_theme_purple', 'default': 'hub_theme_default',
+                'high-contrast': 'hub_theme_contrast', 'teal': 'hub_theme_teal',
+                'amber': 'hub_theme_amber', 'forest': 'hub_theme_forest', 'rose': 'hub_theme_rose'}
+THEME_CONTROL_IDS = dict(zip(range(200, 207), THEME_CHOICES))
+
 
 def select_theme(value):
     return THEME_CHOICES.get(value, DEFAULT) if type(value) is str else DEFAULT

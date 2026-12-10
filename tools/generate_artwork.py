@@ -135,6 +135,65 @@ def theme_layout(primary, theme):
     return text.encode('utf-8')
 
 
+def preview_layout():
+    """Guide miniatures share the shipped textures and text palettes."""
+    from xml.sax.saxutils import escape
+    themes = ('purple', '', 'contrast', 'teal', 'amber', 'forest', 'rose')
+
+    def geometry(left, top, width, height):
+        return f'<left>{left}</left><top>{top}</top><width>{width}</width><height>{height}</height>'
+
+    def label(content, x, y, w, h, *, ident=None, colour='FFFFFFFF', font='font13'):
+        key = f' id="{ident}"' if ident is not None else ''
+        return (f'<control type="label"{key}>' + geometry(x,y,w,h)
+                + f'<font>{font}</font><textcolor>{colour}</textcolor><label>{escape(content)}</label></control>')
+
+    def art(texture, x,y,w,h):
+        return '<control type="image">' + geometry(x,y,w,h) + f'<texture>{texture}.png</texture></control>'
+
+    def setting_label(i):
+        return f'$ADDON[script.channelsdvr.hub {i}]'
+
+    rows = ['<?xml version="1.0" encoding="UTF-8"?>',
+            '<window><defaultcontrol always="true">200</defaultcontrol><controls>',
+            art('background',0,0,1920,1080),
+            label('',80,55,1700,75,ident=100),
+            label('',80,130,1700,55,ident=101,colour='FFD7E4F2'),
+            label('',80,960,1760,55,ident=102,colour='FFD7E4F2')]
+    for i in range(8):
+        ident = 200+i
+        y = 232+81*i if i < 7 else 835
+        rows.append(f'<control type="button" id="{ident}">' + geometry(80,y,510,67)
+                    + '<textoffsetx>22</textoffsetx><font>font13</font><textcolor>FFFFFFFF</textcolor>'
+                    + '<focusedcolor>FFFFFFFF</focusedcolor><label></label>'
+                    + '<texturefocus border="8">contrast-nav-focus.png</texturefocus><texturenofocus>cell.png</texturenofocus>'
+                    + f'<onup>{200+max(0,i-1)}</onup><ondown>{200+min(7,i+1)}</ondown>'
+                    + f'<onleft>{ident}</onleft><onright>{ident}</onright></control>')
+    for i, theme in enumerate(themes):
+        prefix = f'{theme}-' if theme else ''
+        muted, _, rating = THEMES[theme][3] if theme else ('FFB6C8DB', 'FFD7E4F2', 'FFFFE5A3')
+        rows.extend([
+            f'<control type="group"><visible>Control.HasFocus({200+i})</visible>',
+            art(prefix+'background',650,226,1190,680),
+            art(prefix+'nav-surface',666,244,1158,85),
+            label(setting_label(31165),696,254,860,60),
+            art(prefix+'nav-active',696,317,202,5),
+            art(prefix+'gap',666,355,246,220),
+            label('5.1',692,375,160,60,colour=muted),
+            label('6.1',692,485,160,60,colour=muted),
+            art(prefix+'selected',930,355,865,100),
+            label(setting_label(31168),960,370,810,75),
+            art(prefix+'cell',930,472,865,100),
+            label(setting_label(31169),960,487,810,75),
+            art(prefix+'cell',666,607,1158,270),
+            label(setting_label(31168),696,633,1098,85),
+            label(setting_label(31170),696,730,1098,67,colour=rating),
+            '</control>',
+        ])
+    rows.append('</controls></window>')
+    return ('\n'.join(rows)+'\n').encode('utf-8')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     action = parser.add_mutually_exclusive_group(required=True)
@@ -144,6 +203,7 @@ def main():
     outputs = artwork()
     skin = 'resources/skins/Default/1080i/'
     primary = (ROOT / (skin + 'ChannelsDvr.xml')).read_bytes()
+    outputs[skin + 'ThemePicker.xml'] = preview_layout()
     for theme, (filename, _, _, _) in THEMES.items():
         outputs[skin + filename] = theme_layout(primary, theme)
     for name, data in outputs.items():

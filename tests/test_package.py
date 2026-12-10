@@ -118,6 +118,21 @@ class PackageTests(unittest.TestCase):
                 self.assertIn(theme.texture('nav-focus.png'), {n.text for n in variant.iter('texturefocus')})
                 self.assert_exact_file(f'resources/skins/Default/media/{theme.now_texture}')
 
+    def test_theme_preview_maps_all_seven_focus_targets_to_shipped_palettes(self):
+        import runpy
+        from channels_dvr.hub_theme import THEME_CHOICES, THEME_CONTROL_IDS, THEME_LABELS
+        generator = runpy.run_path(str(ADDON.parent / 'tools/generate_artwork.py'))
+        xml = SKIN / '1080i/ThemePicker.xml'
+        self.assertEqual(xml.read_bytes(), generator['preview_layout']())
+        root = ET.parse(xml)
+        self.assertEqual(tuple(THEME_LABELS), tuple(THEME_CHOICES))
+        self.assertEqual(tuple(THEME_CONTROL_IDS.values()), tuple(THEME_CHOICES))
+        for (ident, value), pane in zip(THEME_CONTROL_IDS.items(), root.findall(".//control[@type='group']"), strict=True):
+            self.assertEqual(pane.findtext('visible'), f'Control.HasFocus({ident})')
+            self.assertIn(THEME_CHOICES[value].texture('selected.png'), [n.text for n in pane.iter('texture')])
+            for texture in pane.iter('texture'):
+                self.assert_exact_file(f'resources/skins/Default/media/{texture.text}')
+
     def test_hub_owned_theme_text_contrast(self):
         import runpy
         palettes = runpy.run_path(str(ADDON.parent / 'tools/generate_artwork.py'))
@@ -358,7 +373,7 @@ class PackageTests(unittest.TestCase):
                                 self.assertIsInstance(node, ast.Import)
                                 self.assertIn(name, {'xbmc','xbmcgui'})
                                 continue
-                            if path in {LIB / "recording_ui.py", LIB / "storage_ui.py", LIB / "pass_ui.py", LIB / "programme_scope_ui.py"}:
+                            if path in {LIB / "recording_ui.py", LIB / "storage_ui.py", LIB / "pass_ui.py", LIB / "programme_scope_ui.py", LIB / "theme_picker.py"}:
                                 self.assertIsInstance(node, ast.Import)
                                 self.assertIn(name, {"xbmcgui", "xbmcvfs"} if path.name in {"recording_ui.py","storage_ui.py"} else {"xbmcgui"})
                                 continue
@@ -451,7 +466,7 @@ class PackageTests(unittest.TestCase):
                     if owned_write:
                         self.assertTrue(node.args)
                         self.assertIsInstance(node.args[0], ast.Constant)
-                        allowed = ({"server_origin", "server_expected_version", "hub_channel_preferences"}
+                        allowed = ({"server_origin", "server_expected_version", "hub_channel_preferences", "hub_theme"}
                                    if leaf == "setSettingString" else {"development_metadata_enabled"})
                         self.assertIn(node.args[0].value, allowed)
                     elif path == LIB / 'playback_native.py' and qualified == 'player.play':

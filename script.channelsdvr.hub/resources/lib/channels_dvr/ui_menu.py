@@ -6,7 +6,7 @@ CONNECTION = (
     ('connection.disconnect', 'disconnect'), ('connection.settings', 'connection_settings'),
     ('connection.storage', 'storage_title'),
 )
-SETTINGS = (*CONNECTION[:6], ('sources.inspect', 'sources_channels'), *CONNECTION[6:],
+SETTINGS = (*CONNECTION[:3], ('appearance.theme', 'hub_theme'), *CONNECTION[3:6], ('sources.inspect', 'sources_channels'), *CONNECTION[6:],
             ('connection.diagnostics', 'connection_diagnostics'),
             ('kodi.favourites', 'favourite_menu'))
 PROGRAMME = (

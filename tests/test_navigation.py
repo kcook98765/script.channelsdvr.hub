@@ -106,7 +106,7 @@ class NavigationTests(unittest.TestCase):
         self.native_dialog = 9999  # Omega WINDOW_INVALID: no active modal.
         self.dialog = SimpleNamespace(select=Mock(return_value=-1), textviewer=Mock(), ok=Mock(),
                                       input=Mock(return_value=''), yesno=Mock(return_value=False))
-        self.gui = SimpleNamespace(WindowXML=WindowXML, ControlLabel=Control, ControlImage=Control, ControlButton=Control,
+        self.gui = SimpleNamespace(WindowXML=WindowXML, WindowXMLDialog=WindowXML, ControlLabel=Control, ControlImage=Control, ControlButton=Control,
                                    getCurrentWindowId=lambda: self.front, Dialog=lambda: self.dialog, INPUT_ALPHANUM=0,
                                    getCurrentWindowDialogId=lambda: self.native_dialog,
                                    ACTION_MOUSE_LEFT_CLICK=100, ACTION_SELECT_ITEM=7, ACTION_STOP=13,
@@ -2926,6 +2926,24 @@ class NavigationTests(unittest.TestCase):
         self.assertEqual(hits.sync(gui, 'scope', (Hit((0, 0, 1, 1), ('row', 'r')),)), ())
         self.assertNotIn(button.ident, native.controls)
 
+    def test_theme_preview_saves_only_an_explicit_current_choice(self):
+        from channels_dvr import theme_picker
+        w = self.w
+        w._addon.getSettingString = lambda key: 'default' if key == 'hub_theme' else ''
+        w._addon.setSettingString.return_value = True
+        self.enter('Settings')
+        row = self.hits('row')[('appearance.theme',)]
+        with patch.object(theme_picker, 'choose', return_value=None) as chooser:
+            self.click(row)
+            chooser.assert_called_once_with(w, 'default')
+            w._addon.setSettingString.assert_not_called()
+        with patch.object(theme_picker, 'choose', return_value='../../theme'):
+            self.click(row)
+            w._addon.setSettingString.assert_not_called()
+        with patch.object(theme_picker, 'choose', return_value='rose'):
+            self.click(row)
+            w._addon.setSettingString.assert_called_once_with('hub_theme', 'rose')
+
     def test_disconnected_tabs_and_settings_do_not_open_operation_workflows(self):
         w = self.w
         w._series_manager = self.forbidden('Series control')
@@ -2949,7 +2967,7 @@ class NavigationTests(unittest.TestCase):
         self.assertFalse(w._current_data().can_browse)
         self.enter('Settings')
         self.assertEqual([row.id for row in w._rows()], [
-            'connection.configure', 'connection.connect', 'connection.refresh', 'connection.status',
+            'connection.configure', 'connection.connect', 'connection.refresh', 'appearance.theme', 'connection.status',
             'connection.disconnect', 'connection.settings', 'sources.inspect', 'connection.storage', 'connection.diagnostics',
             'kodi.favourites',
         ])
@@ -2968,6 +2986,8 @@ class NavigationTests(unittest.TestCase):
             self.post_action(NAV_BACK)  # Native modal input cannot replay in the parent.
 
         w._addon.openSettings.side_effect = native_preferences
+        if ('connection.settings',) not in self.hits('row'):
+            self.action(PAGE_DOWN)
         self.click(self.hits('row')[('connection.settings',)])
         w._addon.openSettings.assert_called_once()
         self.assertEqual((w.view, w.getFocusId()), ('Settings', CONTENT))
@@ -3029,6 +3049,9 @@ class NavigationTests(unittest.TestCase):
         self.assertEqual(w._dvr_selected, 'job-2')
         self.click(231)
         self.enter('Settings')
+        self.action(PAGE_DOWN)
+        if ('connection.settings',) not in self.hits('row'):
+            self.action(PAGE_DOWN)
         self.click(self.hits('row')[('connection.settings',)])
         self.action(NAV_BACK)
         self.assertEqual(w.view, 'Dashboard')

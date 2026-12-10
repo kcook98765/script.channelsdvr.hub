@@ -297,6 +297,9 @@ def _execute_workflow(w, gui, selected, origin, *, guide_ok=False):
         execute_connection(w, gui, selected)
     elif selected == 'connection.menu':
         connection_menu(w, gui)
+    elif selected == 'appearance.theme':
+        from .theme_picker import show_picker
+        show_picker(w, gui)
     elif selected == 'addon.settings':
         settings(w)
     elif selected == 'developer.menu':
