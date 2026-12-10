@@ -446,7 +446,10 @@ class GuideRuntime:
             repository = display_repository(w.repository)
         controller = GuideController(display_repository(repository), deferred=True,
             projection=w._live_session.channel_projection if w._live_session else None, strings=w.strings)
-        controller.group = w.guide.group if w.guide.group in repository.groups else "All"
+        if w._live_session is not None:
+            from .channel_preferences_ui import read
+            controller.apply_channel_preferences(read(w, w._development_config, repository.channels), refresh=False)
+        controller.group = w.guide.group if w.guide.group in controller.groups else "All"
         controller.selection, controller.viewport, controller.top = (
             w.guide.selection, w.guide.viewport, w.guide.top)
         if w._intended_anchor is not None:

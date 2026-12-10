@@ -17,6 +17,7 @@ from types import MappingProxyType
 from typing import Mapping
 
 from .models import Channel, ChannelKey, Event
+from .channel_preferences import GROUP_FAVOURITES, GROUP_HIDDEN
 from .guide_index import IndexInput, IndexProduct, Schedule, matches_input
 from .guide_index import _schedule as _prepare_schedule
 from .guide_projection import ChannelProjection
@@ -154,6 +155,7 @@ class GuideController:
         self._rows_snapshot: tuple[Channel, ...] | None = None
         self._rows_group: str | None = None
         self._rows: dict[ChannelKey, int] = {}
+        self.channel_preferences = None
         self._bind_channels()
         self.top = 0
         self.viewport = repository.now - repository.now % 1800
@@ -235,11 +237,35 @@ class GuideController:
         self._snapshot = None
         return product
 
+    @property
+    def groups(self):
+        local = (GROUP_FAVOURITES, GROUP_HIDDEN) if self.channel_preferences is not None else ()
+        return (*self.repository.groups, *local)
+
+    def apply_channel_preferences(self, projected, *, refresh=True):
+        if self.channel_preferences != projected:
+            self.channel_preferences = projected
+            self._rows_snapshot = None
+            if refresh:
+                self.refresh(fallback_row=self._rows.get(self.selection.channel, 0))
+
     def _bind_channels(self) -> None:
         projection = self.projection.update(self.repository.channels)
         if projection.channels is not self._rows_snapshot or self.group != self._rows_group:
             # Freeze mutable collections at this explicit snapshot/filter boundary.
-            self.channels = tuple(self.repository.channels_for(self.group))
+            choices = self.channel_preferences
+            if choices is None:
+                self.channels = tuple(self.repository.channels_for(self.group))
+            else:
+                favourites, hidden = choices
+                if self.group == GROUP_HIDDEN:
+                    self.channels = tuple(c for c in projection.channels if c.key in hidden)
+                elif self.group == GROUP_FAVOURITES:
+                    self.channels = tuple(c for c in projection.channels
+                                          if c.key in favourites and c.key not in hidden)
+                else:
+                    self.channels = tuple(c for c in self.repository.channels_for(self.group)
+                                          if c.key not in hidden)
             self._rows = {}
             for index, channel in enumerate(self.channels):
                 self._rows.setdefault(channel.key, index)
@@ -407,7 +433,7 @@ class GuideController:
         self.group, self.selection, self.top, self.viewport = bookmark
         self.refresh()
 
-    def refresh(self, anchor: int | None = None) -> None:
+    def refresh(self, anchor: int | None = None, *, fallback_row=0) -> None:
         """Rebind an accepted repository snapshot without merging channel IDs.
 
         Keep the exact selected airing when its identity and viewing anchor are
@@ -418,13 +444,13 @@ class GuideController:
             raise ValueError("anchor must be integer UTC seconds")
         previous = self.selection
         target = self._clamp_time(previous.anchor if anchor is None else anchor)
-        if self.group not in self.repository.groups:
+        if self.group not in self.groups:
             self.group = "All"
         self._bind_channels()
         row = self._rows.get(previous.channel) if previous.channel is not None else None
         if row is None:
-            row = 0
-            key = self.channels[0].key if self.channels else None
+            row = max(0, min(fallback_row, len(self.channels) - 1))
+            key = self.channels[row].key if self.channels else None
         else:
             key = self.channels[row].key
         current = self.selected_event() if key == previous.channel else None
@@ -441,7 +467,7 @@ class GuideController:
         self._reveal()
 
     def set_group(self, group: str) -> None:
-        if group not in self.repository.groups:
+        if group not in self.groups:
             raise ValueError("Unknown local group")
         self.group = group
         self._bind_channels()

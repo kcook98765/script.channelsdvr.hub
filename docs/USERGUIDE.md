@@ -166,3 +166,20 @@ Former EPG settings and journals are not copied automatically. Before Hub writes
 reconcile unresolved old operations and establish an exclusive writer as described
 in [Identity](IDENTITY.md). See [Limitations](LIMITATIONS.md) for native acceptance
 gaps, especially Series CRUD/adoption, audio, seeking and broader platforms.
+
+
+### Hub-only channel favourites and hiding
+
+In the **Guide**, focus a channel's programme or time slot and open **More →
+Hub channel preferences**. Add or remove that channel from **Hub Favourites**,
+or hide it from normal Hub Guide collections. **Hub Favourites** is separate
+from any favourites reported by Channels. These preferences are stored in the
+current Kodi profile for the configured DVR address and exact source/channel
+pair. They do not change Channels or what any other client sees.
+
+To undo a hide, open the same menu, choose **Show channels hidden in Hub**,
+focus the channel again and choose **Unhide this channel in Hub**. Choose
+**Show all non-hidden channels** to return to the regular Guide. You can also
+select **Hub Favourites** or **Hidden in Hub** from **Channel collection**.
+This only applies to channels already listed by Channels; it cannot unhide
+a channel the DVR itself omits.

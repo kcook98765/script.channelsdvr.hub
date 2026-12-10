@@ -2422,3 +2422,51 @@ msgstr ""
 msgctxt "#31090"
 msgid "Channels {first}–{last} of {total}"
 msgstr ""
+
+msgctxt "#31060"
+msgid "Hub channel preferences"
+msgstr ""
+
+msgctxt "#31061"
+msgid "Hub channel preferences: {channel}"
+msgstr ""
+
+msgctxt "#31062"
+msgid "Add to Hub Favourites"
+msgstr ""
+
+msgctxt "#31063"
+msgid "Remove from Hub Favourites"
+msgstr ""
+
+msgctxt "#31064"
+msgid "Hide this channel in Hub"
+msgstr ""
+
+msgctxt "#31065"
+msgid "Unhide this channel in Hub"
+msgstr ""
+
+msgctxt "#31066"
+msgid "Show channels hidden in Hub"
+msgstr ""
+
+msgctxt "#31067"
+msgid "Show Hub Favourites"
+msgstr ""
+
+msgctxt "#31068"
+msgid "Show all non-hidden channels"
+msgstr ""
+
+msgctxt "#31069"
+msgid "Hub Favourites"
+msgstr ""
+
+msgctxt "#31081"
+msgid "Hidden in Hub"
+msgstr ""
+
+msgctxt "#31082"
+msgid "Could not save or read Hub-only channel preferences. No DVR settings were changed."
+msgstr ""

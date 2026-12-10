@@ -6,7 +6,7 @@ from .dvr_ui import DVR_LABELS, DVR_MORE
 from .guide_screen import choose_group, choose_time
 from .ui_menu import CONNECTION, DEVELOPER, SETTINGS, command, select
 from .ui_modal import ModalGui, dialog_for, modal_call
-from . import sources_ui, ui_recordings, ui_search
+from . import channel_preferences_ui, sources_ui, ui_recordings, ui_search
 from .ui_routes import VIEW_KEYS, back, enter, route_fence
 
 DESTINATIONS = MappingProxyType({'view.' + view.lower(): view for view in VIEW_KEYS})
@@ -19,6 +19,7 @@ LABELS = MappingProxyType({
     **ui_recordings.LABELS, 'guide.collection': 'collection',
     'guide.controls': 'guide_controls',
     'guide.top_navigation': 'guide_top_navigation',
+    'guide.channel_preferences': 'hub_channel_prefs',
     'guide.now': 'now', 'guide.time': 'date_time', 'guide.previous': 'previous_hour', 'guide.next': 'next_hour',
     'playback.resume': 'resume_channels',
     'playback.play': 'play_short', 'recording.schedule': 'schedule', 'recording.status': 'recording_status',
@@ -31,9 +32,10 @@ LABELS = MappingProxyType({
 CONNECTION_ACTIONS = frozenset(code for code, _ in CONNECTION)
 MORE_COMMANDS = {
     'Dashboard': ('connection.status', 'developer.menu'),
-    'Guide': ('guide.controls', 'guide.top_navigation', 'search.programmes', 'view.search', 'view.settings',
-              'guide.previous', 'guide.next', 'playback.play', 'recording.schedule',
-              'recording.status', 'programme.tools', 'series.manager', 'sources.inspect', 'developer.menu'),
+    'Guide': ('guide.controls', 'guide.top_navigation', 'guide.channel_preferences', 'sources.inspect',
+              'search.programmes', 'view.search', 'view.settings', 'guide.previous', 'guide.next',
+              'playback.play', 'recording.schedule', 'recording.status', 'programme.tools',
+              'series.manager', 'developer.menu'),
     'Recordings': ('playback.resume', 'search.context'),
     'DVR': ('search.context', *DVR_MORE),
     'Search': (),
@@ -78,6 +80,8 @@ def command_label(w, code):
         return label if w._dvr.config() is not None else None
     if code == 'connection.refresh' and view == 'DVR' and (w._dvr.passes or w._dvr.child):
         return None
+    if code == 'guide.channel_preferences':
+        return label if channel_preferences_ui.available(w) else None
     if code == 'sources.inspect':
         return label if view == 'Settings' or (view == 'Guide' and w._live_session is not None
                                                and w._development_blocked is None) else None
@@ -252,6 +256,8 @@ def _execute_workflow(w, gui, selected, origin, *, guide_ok=False):
             title = w.t('header', view=w.t(VIEW_KEYS[view]))
             result = w.add_kodi_favourite(view, title)
             dialog.ok(w.t('favourite_menu'), w.t(result))
+    elif selected == 'guide.channel_preferences':
+        channel_preferences_ui.show(w, gui)
     elif selected == 'sources.inspect':
         sources_ui.show(w, gui)
     elif selected == 'connection.diagnostics':

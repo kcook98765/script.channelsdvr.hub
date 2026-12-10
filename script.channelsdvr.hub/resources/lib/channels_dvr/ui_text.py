@@ -21,6 +21,18 @@ from .dvr_catalog import ROWS as DVR_ROWS
 from .recordings_catalog import ROWS as RECORDINGS_ROWS
 
 _ROWS = (
+    ('hub_channel_prefs', 31060, 'Hub channel preferences'),
+    ('hub_channel_prefs_for', 31061, 'Hub channel preferences: {channel}'),
+    ('hub_channel_favourite', 31062, 'Add to Hub Favourites'),
+    ('hub_channel_unfavourite', 31063, 'Remove from Hub Favourites'),
+    ('hub_channel_hide', 31064, 'Hide this channel in Hub'),
+    ('hub_channel_unhide', 31065, 'Unhide this channel in Hub'),
+    ('hub_channel_show_hidden', 31066, 'Show channels hidden in Hub'),
+    ('hub_channel_show_favourites', 31067, 'Show Hub Favourites'),
+    ('hub_channel_show_all', 31068, 'Show all non-hidden channels'),
+    ('hub_channel_favourites', 31069, 'Hub Favourites'),
+    ('hub_channel_hidden', 31081, 'Hidden in Hub'),
+    ('hub_channel_prefs_failed', 31082, 'Could not save or read Hub-only channel preferences. No DVR settings were changed.'),
     ('sources_channels', 31040, 'Sources & channels'),
     ('sources_unavailable', 31041, 'No DVR channel list is available. Connect or refresh listings first.'),
     ('sources_counts', 31042, 'Sources represented: {sources} | Listed channels: {channels} | Hidden reported: {hidden}'),

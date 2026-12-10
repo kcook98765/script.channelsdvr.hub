@@ -347,7 +347,7 @@ class PackageTests(unittest.TestCase):
             if file.is_file():
                 # Localized Dashboard and Favourites copy expand this one catalog;
                 # retain the existing 48-KiB source/asset bound everywhere else.
-                limit = 55 * 1024 if file == ADDON / 'resources/language/resource.language.en_gb/strings.po' else 49152
+                limit = 56 * 1024 if file == ADDON / 'resources/language/resource.language.en_gb/strings.po' else 49152
                 self.assertLess(file.stat().st_size, limit, str(file.relative_to(ADDON)))
 
     def test_ast_no_playback_resolver_external_execution_or_persistent_writes(self):
@@ -383,7 +383,7 @@ class PackageTests(unittest.TestCase):
                     if owned_write:
                         self.assertTrue(node.args)
                         self.assertIsInstance(node.args[0], ast.Constant)
-                        allowed = ({"server_origin", "server_expected_version"}
+                        allowed = ({"server_origin", "server_expected_version", "hub_channel_preferences"}
                                    if leaf == "setSettingString" else {"development_metadata_enabled"})
                         self.assertIn(node.args[0].value, allowed)
                     elif path == LIB / 'playback_native.py' and qualified == 'player.play':

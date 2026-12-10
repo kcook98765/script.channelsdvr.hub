@@ -22,7 +22,8 @@ DEVELOPER = (
 )
 GROUP_KEYS = {'All': 'all_channels', 'Visible': 'visible_channels', 'Favorites': 'favourites',
               'Guide station unqualified': 'station_unavailable', 'Guide station missing': 'station_blank',
-              'General': 'general', 'Empty': 'empty_collection'}
+              'General': 'general', 'Empty': 'empty_collection',
+              'Hub favourites': 'hub_channel_favourites', 'Hub hidden': 'hub_channel_hidden'}
 
 
 def command(entries, answer):

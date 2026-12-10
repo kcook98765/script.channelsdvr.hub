@@ -232,7 +232,7 @@ def _scope(w):
 
 def choose_group(w, gui):
     proof = _scope(w)
-    groups = tuple(w.guide.repository.groups)
+    groups = w.guide.groups
     if not groups:
         return
     current = groups.index(w.guide.group) if w.guide.group in groups else 0
@@ -241,7 +241,7 @@ def choose_group(w, gui):
     chosen = command(tuple((group, '') for group in groups), answer)
     if (chosen is not None and not w._closed and w.view == 'Guide' and w._guide_runtime.ready
             and proof.matches(_scope(w)) and chosen != w.guide.group
-            and chosen in w.guide.repository.groups):
+            and chosen in w.guide.groups):
         w.guide.set_group(chosen)
         route_fence(w)
 
