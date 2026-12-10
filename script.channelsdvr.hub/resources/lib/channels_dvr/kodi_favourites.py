@@ -24,6 +24,8 @@ def add_shortcut(execute, view, title):
             return None
         limits = result.get('limits')
         entries = result.get('favourites', [])
+        if entries is None and isinstance(limits, dict) and limits.get('total') == 0:
+            entries = []
         if not isinstance(limits, dict) or not isinstance(entries, list) or limits.get('total') != len(entries):
             return None
         if not all(isinstance(row, dict) and isinstance(row.get('path'), str) for row in entries):
