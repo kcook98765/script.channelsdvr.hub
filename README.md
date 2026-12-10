@@ -87,3 +87,12 @@ episode, summary, poster and ratings when Channels supplies them. The
 content rating is not an audience score. Missing art or ratings are left
 blank rather than reused from another programme. No separate ratings
 account is required.
+
+### Inspect sources and channels
+
+Choose **Sources & channels** in **Settings** or from the connected Guide's
+**More** menu. The Hub lists channels from its current or retained Guide
+snapshot by Hub-assigned source number, with Guide station mapping status.
+Hidden channels count toward the reported total but are not listed. This
+view does not scan tuners or alter the DVR. To maintain the server lineup,
+use **Settings → Sources** in your Channels DVR web admin.
