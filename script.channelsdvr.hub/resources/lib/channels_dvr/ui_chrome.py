@@ -262,10 +262,7 @@ class WindowChrome:
             committed = True
             for method, args in required:
                 committed = self.memo.best_effort(control, method, *args) and committed
-            if shown and committed:
-                active = NAV.get(ident) == 'view.' + w.view.lower() or ident == active_tab
-                self.memo.best_effort(control, 'setTextColor', self.theme.active_text if active else 'FFFFFFFF')
-            else:
+            if not shown or not committed:
                 available.pop(ident, None)
                 if shown:
                     self.memo.best_effort(control, 'setEnabled', False)

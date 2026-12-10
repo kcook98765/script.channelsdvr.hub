@@ -1,7 +1,7 @@
 """Original Hub alpha artwork from solid colours and rectangles; no image inputs.
 
 SPDX-License-Identifier: MIT
-Run with --check to compare, or --write to update this checkout's PNGs and contrast layout.
+Run with --check to compare, or --write to update this checkout's PNGs and theme layouts.
 This tool never reads historical packages or downloads third-party assets.
 """
 import argparse
@@ -28,6 +28,22 @@ CONTRAST = {
     'nav-focus': (50, 38, 9),
     'nav-active': (145, 218, 255),
     'now': (120, 226, 255),
+}
+
+# Each generated theme shares layout, control IDs and actions with Default.
+THEMES = {
+    'contrast': ('ChannelsDvrContrast.xml', CONTRAST, (255, 224, 98),
+                 ('FFE9F7FF', 'FFF2FAFF', 'FFFFFF98')),
+    'purple': ('ChannelsDvrPurple.xml', {
+        'background': (20, 12, 30), 'cell': (39, 27, 56), 'gap': (27, 18, 43),
+        'selected': (128, 89, 182), 'nav-surface': (33, 22, 50),
+        'nav-focus': (54, 33, 79), 'nav-active': (214, 185, 255), 'now': (225, 187, 255),
+    }, (202, 150, 255), ('FFE8DFF5', 'FFF1E8FC', 'FFF0CDFF')),
+    'teal': ('ChannelsDvrTeal.xml', {
+        'background': (6, 23, 26), 'cell': (15, 36, 40), 'gap': (9, 30, 34),
+        'selected': (9, 124, 110), 'nav-surface': (10, 34, 39),
+        'nav-focus': (18, 57, 61), 'nav-active': (137, 241, 217), 'now': (117, 241, 211),
+    }, (106, 223, 204), ('FFD7F1EC', 'FFEAFAF8', 'FFB7FBE9')),
 }
 
 
@@ -68,25 +84,27 @@ def artwork():
                          ('nav-active', NAV_ACTIVE)]:
         output[f'resources/skins/Default/media/{name}.png'] = png(
             8, 8, bytes(colour) * 64)
-    for name, colour in CONTRAST.items():
-        if name == 'nav-focus':
-            # Kodi nine-slice keeps the bright outline finite on widescreen.
-            edge = bytes((255, 224, 98))
-            interior = bytes(colour)
-            pixels = b''.join(edge if min(x,y,23-x,23-y) < 3 else interior
-                              for y in range(24) for x in range(24))
-            blob = png(24, 24, pixels)
-        else:
-            blob = png(8, 8, bytes(colour) * 64)
-        output[f'resources/skins/Default/media/contrast-{name}.png'] = blob
+    for theme, (_, colours, focus_edge, _) in THEMES.items():
+        for name, colour in colours.items():
+            if name == 'nav-focus':
+                # Kodi nine-slice keeps the bright outline finite on widescreen.
+                edge = bytes(focus_edge)
+                interior = bytes(colour)
+                pixels = b''.join(edge if min(x,y,23-x,23-y) < 3 else interior
+                                  for y in range(24) for x in range(24))
+                blob = png(24, 24, pixels)
+            else:
+                blob = png(8, 8, bytes(colour) * 64)
+            output[f'resources/skins/Default/media/{theme}-{name}.png'] = blob
     return output
 
 
-def contrast_layout(primary):
+def theme_layout(primary, theme):
+    _, colours, _, text_colours = THEMES[theme]
     # Same geometry, actions, text labels and focus IDs as the primary XML.
     # Match only literal owned textures; do not change any arbitrary XML node.
     text = primary.decode('utf-8')
-    names = '|'.join(sorted(CONTRAST.keys() - {'now'}))
+    names = '|'.join(sorted(colours.keys() - {'now'}))
     pattern = rf'<(texture|texturefocus|texturenofocus)>(?P<name>{names})\.png</\1>'
     def transform(match):
         tag, name = match.group(1, 'name')
@@ -94,12 +112,11 @@ def contrast_layout(primary):
             # The transparent synthetic focus target must remain unaltered
             # except for its dark texture; only actual buttons gain an outline.
             if name in ('nav-focus', 'selected'):
-                return f'<texturefocus border="8">contrast-nav-focus.png</texturefocus>'
-        return f'<{tag}>contrast-{name}.png</{tag}>'
+                return f'<texturefocus border="8">{theme}-nav-focus.png</texturefocus>'
+        return f'<{tag}>{theme}-{name}.png</{tag}>'
     text = re.sub(pattern, transform, text)
-    text = text.replace('<textcolor>FFB6C8DB</textcolor>', '<textcolor>FFE9F7FF</textcolor>')
-    text = text.replace('<textcolor>FFD7E4F2</textcolor>', '<textcolor>FFF2FAFF</textcolor>')
-    text = text.replace('<textcolor>FFDEB560</textcolor>', '<textcolor>FFFFFF98</textcolor>')
+    for base, alternative in zip(('FFB6C8DB', 'FFD7E4F2', 'FFFFE5A3'), text_colours):
+        text = text.replace(f'<textcolor>{base}</textcolor>', f'<textcolor>{alternative}</textcolor>')
     return text.encode('utf-8')
 
 
@@ -111,7 +128,9 @@ def main():
     args = parser.parse_args()
     outputs = artwork()
     skin = 'resources/skins/Default/1080i/'
-    outputs[skin + 'ChannelsDvrContrast.xml'] = contrast_layout((ROOT / (skin + 'ChannelsDvr.xml')).read_bytes())
+    primary = (ROOT / (skin + 'ChannelsDvr.xml')).read_bytes()
+    for theme, (filename, _, _, _) in THEMES.items():
+        outputs[skin + filename] = theme_layout(primary, theme)
     for name, data in outputs.items():
         path = ROOT / name
         if any(p.is_symlink() for p in (path, *path.parents)):
@@ -120,7 +139,7 @@ def main():
             path.write_bytes(data)
         elif path.read_bytes() != data:
             raise ValueError('Generated artwork differs: ' + name)
-    print('Original artwork and synchronized contrast layout ' + ('written' if args.write else 'verified'))
+    print('Original artwork and synchronized theme layouts ' + ('written' if args.write else 'verified'))
 
 
 if __name__ == '__main__':

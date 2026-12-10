@@ -74,6 +74,8 @@
             <options>
               <option label="31122">default</option>
               <option label="31123">high-contrast</option>
+              <option label="31125">purple</option>
+              <option label="31126">teal</option>
             </options>
           </constraints>
           <control type="spinner" format="string"/>

@@ -83,27 +83,68 @@ class PackageTests(unittest.TestCase):
             with self.subTest(texture=texture):
                 self.assert_exact_file(f"resources/skins/Default/media/{texture}")
 
-    def test_high_contrast_is_a_closed_exact_layout_variant(self):
+    def test_themes_are_closed_exact_layout_variants(self):
         import runpy
-        from channels_dvr.hub_theme import DEFAULT, HIGH_CONTRAST, select_theme
-        self.assertIs(select_theme('high-contrast'), HIGH_CONTRAST)
-        for unknown in ('default', 'High Contrast', None, 'file:///tmp/else.xml', '../bad'):
+        from channels_dvr.hub_theme import DEFAULT, THEME_CHOICES, select_theme
+        for unknown in ('default', 'High Contrast', None, [], 'file:///tmp/else.xml', '../bad'):
             self.assertIs(select_theme(unknown), DEFAULT)
         generator = runpy.run_path(str(ADDON.parent / 'tools/generate_artwork.py'))
+        settings = ET.parse(ADDON / 'resources/settings.xml')
+        options = settings.findall(".//setting[@id='hub_theme']//option")
+        self.assertEqual([n.text for n in options], ['default', *THEME_CHOICES])
         layout = SKIN / '1080i'
-        alternate = layout / HIGH_CONTRAST.layout
-        self.assertEqual(generator['contrast_layout']((layout / DEFAULT.layout).read_bytes()),
-                         alternate.read_bytes())
+        primary_file = layout / DEFAULT.layout
+        primary = ET.parse(primary_file)
         for name, content in generator['artwork']().items():
             self.assertEqual((ADDON / name).read_bytes(), content)
-        primary = ET.parse(layout / DEFAULT.layout)
-        high = ET.parse(alternate)
-        for tag in ('onleft', 'onright', 'onup', 'ondown', 'onclick', 'left', 'top', 'width', 'height'):
-            self.assertEqual([n.text for n in primary.iter(tag)], [n.text for n in high.iter(tag)])
-        for tag in ('texture', 'texturefocus', 'texturenofocus'):
-            for n in high.iter(tag):
-                self.assert_exact_file(f'resources/skins/Default/media/{n.text}')
-        self.assertIn('contrast-nav-focus.png', {n.text for n in high.iter('texturefocus')})
+        for value, theme in THEME_CHOICES.items():
+            with self.subTest(theme=value):
+                self.assertIs(select_theme(value), theme)
+                palette = theme.prefix.rstrip('-')
+                alternate = layout / theme.layout
+                self.assertEqual(generator['theme_layout'](primary_file.read_bytes(), palette),
+                                 alternate.read_bytes())
+                variant = ET.parse(alternate)
+                for tag in ('onleft', 'onright', 'onup', 'ondown', 'onclick', 'left', 'top', 'width', 'height'):
+                    self.assertEqual([n.text for n in primary.iter(tag)], [n.text for n in variant.iter(tag)])
+                for tag in ('texture', 'texturefocus', 'texturenofocus'):
+                    for n in variant.iter(tag):
+                        self.assert_exact_file(f'resources/skins/Default/media/{n.text}')
+                self.assertIn(theme.texture('nav-focus.png'), {n.text for n in variant.iter('texturefocus')})
+                self.assert_exact_file(f'resources/skins/Default/media/{theme.now_texture}')
+
+    def test_hub_owned_theme_text_contrast(self):
+        import runpy
+        palettes = runpy.run_path(str(ADDON.parent / 'tools/generate_artwork.py'))
+        def luminance(rgb):
+            return sum(weight * (v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4)
+                       for weight, v in zip((0.2126, 0.7152, 0.0722), (c / 255 for c in rgb)))
+        def ratio(a, b):
+            low, high = sorted(map(luminance, (a, b)))
+            return (high + 0.05) / (low + 0.05)
+        base_colours = ('FFB6C8DB', 'FFD7E4F2', 'FFFFE5A3')
+        base_palette = {key.lower().replace('_', '-'): palettes[key]
+                        for key in ('BACKGROUND', 'CELL', 'GAP', 'SELECTED', 'NAV_SURFACE', 'NAV_FOCUS')}
+        themes = {'default': ('ChannelsDvr.xml', base_palette, None, base_colours),
+                  **palettes['THEMES']}
+        for theme, (filename, backgrounds, outline, foregrounds) in themes.items():
+            with self.subTest(theme=theme):
+                white = (255, 255, 255)
+                layout = ET.parse(SKIN / '1080i' / filename)
+                for btn in layout.findall(".//control[@type='button']"):
+                    if int(btn.get('id', '0')) >= 200:
+                        self.assertEqual(btn.findtext('textcolor'), 'FFFFFFFF')
+                        self.assertEqual(btn.findtext('focusedcolor'), 'FFFFFFFF')
+                for bg, colour in backgrounds.items():
+                    if bg not in ('nav-active', 'now'):
+                        self.assertGreaterEqual(ratio(white, colour), 4.5, bg)
+                for fg in foregrounds:
+                    for bg in ('background', 'cell', 'gap'):
+                        self.assertGreaterEqual(ratio(bytes.fromhex(fg[2:]), backgrounds[bg]), 4.5,
+                                                (fg, bg))
+                if outline:
+                    self.assertGreaterEqual(ratio(outline, backgrounds['nav-focus']), 3)
+                    self.assertGreaterEqual(ratio(backgrounds['selected'], backgrounds['cell']), 3)
 
     def test_xml_control_ids_unique_and_adapter_labels_exist(self):
         root = ET.parse(SKIN / "1080i/ChannelsDvr.xml").getroot()

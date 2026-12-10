@@ -189,6 +189,8 @@ a channel the DVR itself omits.
 
 Open **Settings → Kodi add-on preferences → Appearance → Hub theme**. Choose
 **High contrast** for black surfaces, brighter text and a strong focus outline.
-**Default** keeps the regular dark-blue appearance. Close and reopen Hub to
+**Purple** and **Teal** change the accent and surface colours while keeping bright
+text and a distinct focus outline. **Default** keeps the regular dark-blue
+appearance. Close and reopen Hub to
 apply the setting. It is per Kodi profile, needs no additional skin, and does
 not change Kodi's own menus or dialogs.

@@ -2490,3 +2490,11 @@ msgstr ""
 msgctxt "#31124"
 msgid "Changes text and surfaces in Hub. Close and reopen Hub to apply. Does not change the Kodi skin."
 msgstr ""
+
+msgctxt "#31125"
+msgid "Purple"
+msgstr ""
+
+msgctxt "#31126"
+msgid "Teal"
+msgstr ""
