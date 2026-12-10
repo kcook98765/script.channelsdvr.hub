@@ -1569,10 +1569,23 @@ class NavigationTests(unittest.TestCase):
                 self.assertEqual(w.getFocusId(), focus)
                 self.assertIs(w._route, route)
 
-    def test_guide_ok_default_info_and_pointer_still_open_details(self):
+    def test_guide_ok_menu_details_info_and_pointer(self):
         worker, _, _ = self.guide_ok_fixture(enabled=False)
         w = self.w
         event = w.selected_indexed_event()
+        bookmark = w.guide.bookmark()
+        self.dialog.select.return_value = -1
+        self.click(CONTENT)
+        heading, labels = self.dialog.select.call_args.args
+        self.assertEqual(heading, w.t('guide_programme_actions'))
+        self.assertEqual(labels[0], w.t('details'))
+        self.assertIn(w.t('search_programmes'), labels)
+        self.assertIn(w.t('now'), labels)
+        self.assertEqual(w.guide.bookmark(), bookmark)
+        self.assertEqual(w.getFocusId(), CONTENT)
+        w._show_event_details.assert_not_called()
+        worker.submit.assert_not_called()
+        self.dialog.select.return_value = 0
         self.click(CONTENT)
         w._show_event_details.assert_called_once_with(event)
         w._addon.getSettingBool = lambda key: key in ('development_metadata_enabled', 'guide_ok_watch_live')
@@ -1580,6 +1593,32 @@ class NavigationTests(unittest.TestCase):
         self.action(INFO)
         self.click(self.hits('cell')[(event.channel, event.id, event.start)])
         self.assertEqual(w._show_event_details.call_count, 2)
+        worker.submit.assert_not_called()
+
+    def test_guide_ok_refuses_a_menu_opened_on_the_previous_guide_publication(self):
+        worker, _, _ = self.guide_ok_fixture(enabled=False)
+        w = self.w
+        def replace_publication(heading, labels):
+            w._live_session._catalog_epoch = object()
+            return labels.index(w.t('search_programmes'))
+        self.dialog.select.side_effect = replace_publication
+        self.click(CONTENT)
+        self.assertEqual((w._route, w.getFocusId()), (Route('Guide'), CONTENT))
+        worker.submit.assert_not_called()
+        w._show_event_details.assert_not_called()
+
+    def test_guide_ok_contextual_search_focuses_search_and_back_restores_airing(self):
+        worker, _, _ = self.guide_ok_fixture(enabled=False)
+        w = self.w
+        w._live_session.jobs = w.data_session.jobs
+        w._live_session.accepts_index_origin = lambda product: True
+        bookmark = w.guide.bookmark()
+        self.dialog.select.side_effect = lambda _, labels: labels.index(w.t('search_programmes'))
+        self.click(CONTENT)
+        self.assertEqual((w._route, w.getFocusId()), (Route('Search', 'Guide'), 306))
+        self.action(NAV_BACK)
+        self.assertEqual((w._route, w.getFocusId()), (Route('Guide'), CONTENT))
+        self.assertEqual(w.guide.bookmark(), bookmark)
         worker.submit.assert_not_called()
 
     def test_guide_ok_ineligible_airings_and_snapshots_never_submit(self):
@@ -1619,7 +1658,8 @@ class NavigationTests(unittest.TestCase):
                 worker.submit.assert_not_called()
                 self.dialog.yesno.assert_not_called()
                 if reason == 'ended':
-                    w._show_event_details.assert_called_once_with(event)
+                    self.assertEqual(self.dialog.select.call_args.args[0], w.t('guide_programme_actions'))
+                    w._show_event_details.assert_not_called()
 
     def test_guide_ok_preserves_confirmation_in_both_select_callback_orders(self):
         for raw_first in (True, False):

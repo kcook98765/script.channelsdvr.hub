@@ -100,6 +100,8 @@ def enter(w, target, *, guide_return=None, dvr_return=None, search_return=None,
             category, focus = search_context
             w._search_origin = old.view, focus
             w._search_ui.set_category(category)
+            if old.view == 'Guide' and not w.search_query:
+                preferred = 306  # Search, not Coverage, on an empty contextual page.
         elif search_return is None and not from_result:
             if from_context and origin is not None:
                 preferred = origin[1]

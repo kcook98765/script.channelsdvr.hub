@@ -2224,7 +2224,7 @@ msgid "Guide controls"
 msgstr ""
 
 msgctxt "#30983"
-msgid "Info: details | PgUp/PgDn: channels | Time marker: Now | {footer}"
+msgid "OK: programme actions | Info: details | PgUp/PgDn: channels | {footer}"
 msgstr ""
 
 msgctxt "#30984"
@@ -2569,4 +2569,12 @@ msgstr ""
 
 msgctxt "#31148"
 msgid "Kodi library: check unavailable"
+msgstr ""
+
+msgctxt "#31149"
+msgid "Programme actions"
+msgstr ""
+
+msgctxt "#31150"
+msgid "OK: Watch live when available, otherwise actions | Info: details | {footer}"
 msgstr ""

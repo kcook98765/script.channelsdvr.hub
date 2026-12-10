@@ -89,11 +89,15 @@ return to Dashboard and stale statistics with automatic refresh disabled still w
 
 ## Browsing and playback
 
-- Browse the Guide and open programme details with OK. Gaps and missing data do
-  not imply that a programme is available to record or play.
+- Press **OK** on a Guide programme to open **Programme actions** without
+  leaving your place in the grid. **Details** is first; use **Watch** or
+  **Schedule** when eligible, **Search programmes**, or jump to Now, Date/time
+  or a channel collection. **Back** dismisses the menu without moving the
+  Guide. The **Info** button still opens details directly. Gaps and missing
+  data do not imply that a programme is available to record or play.
 - Browse recordings by show, season and episode, Recent or Movies, or search
   loaded data locally. DVR, Imported and Unknown provenance stay distinct.
-- **OK opens details by default.** An explicit Play action can
+- **OK opens details by default in the Library.** An explicit Play action can
   hand an eligible completed DVR recording or advertised live channel to Kodi's
   native player after fresh checks. Imported or unknown-provenance entries are
   not automatically eligible for DVR playback.
@@ -106,7 +110,8 @@ return to Dashboard and stale statistics with automatic refresh disabled still w
 - **Guide OK: Watch live (on now)** is also off by default. If enabled, OK on a
   visible, currently airing programme from fresh eligible primary Guide listings
   opens the same default-No Watch Live flow after a metadata check. Other OK
-  presses keep Details or Gap. Info, pointer hits, and Search are unchanged.
+  presses open Programme actions or show the Guide gap. Info and pointer hits
+  still open details directly.
 - There is no autoplay. Closing the Guide or changing the connected source does
   not automatically stop playback. Use Kodi's playback controls to stop it.
 

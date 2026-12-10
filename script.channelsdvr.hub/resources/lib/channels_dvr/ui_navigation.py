@@ -169,14 +169,28 @@ def command_label(w, code):
     return label
 
 
-def main_menu(w, gui, origin):
-    captured = tuple((code, label, w._chrome.command_activation(code, label)) for code, label in more_entries(w))
+def _guide_ok_entries(w):
+    # The six-button remote needs the same actions without leaving the grid.
+    # Unlike the footer's More menu, mirror the useful direct controls here.
+    first = ('selection.open', 'playback.play', 'recording.schedule', 'search.programmes',
+             'guide.now', 'guide.time', 'guide.collection')
+    yield from ((code, label) for code in first if (label := command_label(w, code)) is not None)
+    yield from ((code, label) for code, label in more_entries(w) if code not in first)
+
+
+def main_menu(w, gui, origin, *, guide_ok=False):
+    entries = _guide_ok_entries if guide_ok else more_entries
+    anchor = w._chrome.command_activation('selection.open', 'details') if guide_ok else None
+    captured = tuple((code, label, w._chrome.command_activation(code, label)) for code, label in entries(w))
     if not captured:
         return
-    selected = select(dialog_for(w, gui), w.strings, 'more', ((code, label) for code, label, _ in captured))
+    heading = 'guide_programme_actions' if guide_ok else 'more'
+    selected = select(dialog_for(w, gui), w.strings, heading, ((code, label) for code, label, _ in captured))
     if selected is not None:
+        if anchor is not None and (not w._owns_input() or not w._chrome.command_current(anchor)):
+            return
         intent = next(intent for code, _, intent in captured if code == selected)
-        if selected in dict(more_entries(w)) and w._chrome.command_current(intent):
+        if selected in dict(entries(w)) and w._chrome.command_current(intent):
             execute_command(w, gui, selected, origin=origin)
 
 
@@ -254,8 +268,14 @@ def execute_command(w, gui, selected, *, origin=100, guide_ok=False):
 
 def _execute_workflow(w, gui, selected, origin, *, guide_ok=False):
     if selected in ('selection.activate', 'selection.open', 'selection.info'):
-        if guide_ok and selected == 'selection.activate' and w._playback_ui.request_guide_ok():
-            return
+        if guide_ok and selected == 'selection.activate':
+            if w._playback_ui.request_guide_ok():
+                return
+            event = w.selected_indexed_event()
+            if (event is not None and w._current_data().can_browse
+                    and w._chrome.guide_airing_visible(event)):
+                main_menu(w, gui, origin, guide_ok=True)
+                return
         w._details(allow_search_action=selected != 'selection.info', origin=origin)
     elif selected == 'kodi.favourites':
         dialog = dialog_for(w, gui)

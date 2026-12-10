@@ -170,7 +170,7 @@ def paint_guide(w, retained):
     if limited:
         w._label(113, w.t('guide_dense_notice'))
     footer = w.t('demo_footer' if w.demo_allowed() else 'listings_footer')
-    w._label(115, w.t('guide_keys', footer=footer))
+    w._label(115, w.t('guide_watch_keys' if w._playback_ui.guide_ok_watch_enabled() else 'guide_keys', footer=footer))
 
 
 def _station(w, channel):

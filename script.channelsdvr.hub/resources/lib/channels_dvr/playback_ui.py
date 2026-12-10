@@ -133,7 +133,7 @@ class PlaybackUI:
         except (AttributeError, RuntimeError, TypeError, ValueError):
             return False
 
-    def _guide_ok_enabled(self):
+    def guide_ok_watch_enabled(self):
         w = self.window
         return (w.view == 'Guide' and w._route.parent is None and w._live_session is not None
                 and not w.transient_demo_mode and self._preference('guide_ok_watch_live'))
@@ -157,7 +157,7 @@ class PlaybackUI:
         """Only the already-dispatched, focused Guide CONTENT activation calls this."""
         w = self.window
         w._dispatcher.assert_owner()
-        if not self._guide_ok_enabled() or not w._owns_playback_foreground():
+        if not self.guide_ok_watch_enabled() or not w._owns_playback_foreground():
             return False
         selection = self.selection()
         if selection is None or selection.kind != 'live':
@@ -225,7 +225,7 @@ class PlaybackUI:
         proof = context[3]
         if proof is None:
             return w._owns_playback_foreground()
-        if self._clock() >= proof.expires_at or not self._guide_ok_enabled():
+        if self._clock() >= proof.expires_at or not self.guide_ok_watch_enabled():
             return False
         fresh = self._guide_ok_proof(data, proof.expires_at)
         return (fresh is not None and fresh.event is proof.event and fresh.bookmark == proof.bookmark

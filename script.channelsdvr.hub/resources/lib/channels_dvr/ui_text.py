@@ -180,7 +180,7 @@ _ROWS = (
     ('guide_no_channels', 30981, 'No channels here'),
     ('guide_controls', 30982, 'Guide controls'),
     ('guide_top_navigation', 31070, 'Go to top tabs'),
-    ('guide_keys', 30983, 'Info: details | PgUp/PgDn: channels | Time marker: Now | {footer}'),
+    ('guide_keys', 30983, 'OK: programme actions | Info: details | PgUp/PgDn: channels | {footer}'),
     ('guide_dense_notice', 30984, 'Some listings hidden. Use arrows or change time.'),
     ('search_category_guide', 30995, 'Guide programmes'),
     ('search_category_scheduled', 30988, 'Scheduled recordings'),
@@ -192,6 +192,8 @@ _ROWS = (
     ('search_open_recording', 30994, 'Open recording'),
     ('startup_view', 30996, 'Startup view'),
     ('startup_last', 30997, 'Last primary view'),
+    ('guide_programme_actions', 31149, 'Programme actions'),
+    ('guide_watch_keys', 31150, 'OK: Watch live when available, otherwise actions | Info: details | {footer}'),
     ('guide_ok_action', 30998, 'Guide OK action'),
 ) + OPERATION_ROWS + FINAL_ROWS + BUILD_ROWS + ARTWORK_ROWS + STORAGE_ROWS + SERIES_ROWS + PLAYBACK_ROWS + DASHBOARD_ROWS + DVR_ROWS + RECORDINGS_ROWS
 IDS = MappingProxyType({key: number for key, number, _ in _ROWS})
