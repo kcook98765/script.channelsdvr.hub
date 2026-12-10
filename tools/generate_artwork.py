@@ -1,7 +1,7 @@
 """Original Hub alpha artwork from solid colours and rectangles; no image inputs.
 
 SPDX-License-Identifier: MIT
-Run with --check to compare, or --write to update this checkout's five PNGs.
+Run with --check to compare, or --write to update this checkout's eight PNGs.
 This tool never reads historical packages or downloads third-party assets.
 """
 import argparse
@@ -11,10 +11,13 @@ import zlib
 
 
 ROOT = Path(__file__).resolve().parents[1] / 'script.channelsdvr.hub'
-BACKGROUND = (15, 24, 36)
-CELL = (40, 64, 88)
-GAP = (29, 40, 52)
-SELECTED = (20, 117, 171)
+BACKGROUND = (15, 20, 31)
+CELL = (38, 49, 68)
+GAP = (24, 33, 49)
+SELECTED = (30, 78, 150)
+NAV_SURFACE = (23, 31, 47)
+NAV_FOCUS = (37, 78, 146)
+NAV_ACTIVE = (112, 193, 255)
 
 
 def chunk(kind, data):
@@ -33,7 +36,7 @@ def png(width, height, pixels):
 
 
 def artwork():
-    pixels = bytearray(bytes(BACKGROUND) * 512 * 512)
+    pixels = bytearray(bytes((15, 24, 36)) * 512 * 512)
 
     def rectangle(left, top, right, bottom, colour):
         row = bytes(colour) * (right - left)
@@ -42,14 +45,16 @@ def artwork():
             pixels[start:start + len(row)] = row
 
     # Independently specified geometry: a header and nine separate tiles.
-    rectangle(80, 88, 432, 104, SELECTED)
+    rectangle(80, 88, 432, 104, (20, 117, 171))
     for row, top in enumerate((144, 240, 336)):
         for col, left in enumerate((80, 208, 336)):
-            colour = (32, 151, 190) if (row, col) == (0, 0) else SELECTED
+            colour = (32, 151, 190) if (row, col) == (0, 0) else (20, 117, 171)
             rectangle(left, top, left + 96, top + 64, colour)
     output = {'resources/icon.png': png(512, 512, pixels)}
     for name, colour in [('background', BACKGROUND), ('cell', CELL),
-                         ('gap', GAP), ('selected', SELECTED)]:
+                         ('gap', GAP), ('selected', SELECTED),
+                         ('nav-surface', NAV_SURFACE), ('nav-focus', NAV_FOCUS),
+                         ('nav-active', NAV_ACTIVE)]:
         output[f'resources/skins/Default/media/{name}.png'] = png(
             8, 8, bytes(colour) * 64)
     return output
@@ -69,7 +74,7 @@ def main():
             path.write_bytes(data)
         elif path.read_bytes() != data:
             raise ValueError('Generated artwork differs: ' + name)
-    print('Five original generated artwork files ' + ('written' if args.write else 'verified'))
+    print('Eight original generated artwork files ' + ('written' if args.write else 'verified'))
 
 
 if __name__ == '__main__':

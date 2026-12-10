@@ -12,19 +12,21 @@
       <onleft>100</onleft><onright>100</onright><onup>100</onup><ondown>100</ondown>
     </control>
     <control type="label" id="110"><left>80</left><top>60</top><width>1760</width><height>60</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label></label></control>
-    <control type="button" id="200"><left>80</left><top>110</top><width>280</width><height>56</height><label></label><texturefocus>selected.png</texturefocus><texturenofocus>cell.png</texturenofocus><onleft>200</onleft><onright>200</onright><onup>200</onup><ondown>200</ondown></control>
-    <control type="button" id="201"><left>376</left><top>110</top><width>280</width><height>56</height><label></label><texturefocus>selected.png</texturefocus><texturenofocus>cell.png</texturenofocus><onleft>201</onleft><onright>201</onright><onup>201</onup><ondown>201</ondown></control>
-    <control type="button" id="202"><left>672</left><top>110</top><width>280</width><height>56</height><label></label><texturefocus>selected.png</texturefocus><texturenofocus>cell.png</texturenofocus><onleft>202</onleft><onright>202</onright><onup>202</onup><ondown>202</ondown></control>
-    <control type="button" id="203"><left>968</left><top>110</top><width>280</width><height>56</height><label></label><texturefocus>selected.png</texturefocus><texturenofocus>cell.png</texturenofocus><onleft>203</onleft><onright>203</onright><onup>203</onup><ondown>203</ondown></control>
-    <control type="button" id="204"><left>1264</left><top>110</top><width>280</width><height>56</height><label></label><texturefocus>selected.png</texturefocus><texturenofocus>cell.png</texturenofocus><onleft>204</onleft><onright>204</onright><onup>204</onup><ondown>204</ondown></control>
-    <control type="button" id="205"><left>1560</left><top>110</top><width>280</width><height>56</height><label></label><texturefocus>selected.png</texturefocus><texturenofocus>cell.png</texturenofocus><onleft>205</onleft><onright>205</onright><onup>205</onup><ondown>205</ondown></control>
+    <!-- Stable, non-interactive navigation band; separate from focus and active route. -->
+    <control type="image"><left>64</left><top>104</top><width>1792</width><height>72</height><texture>nav-surface.png</texture></control>
+    <control type="button" id="200"><left>80</left><top>110</top><width>280</width><height>56</height><label></label><texturefocus>nav-focus.png</texturefocus><texturenofocus>nav-surface.png</texturenofocus><onleft>200</onleft><onright>200</onright><onup>200</onup><ondown>200</ondown></control>
+    <control type="button" id="201"><left>376</left><top>110</top><width>280</width><height>56</height><label></label><texturefocus>nav-focus.png</texturefocus><texturenofocus>nav-surface.png</texturenofocus><onleft>201</onleft><onright>201</onright><onup>201</onup><ondown>201</ondown></control>
+    <control type="button" id="202"><left>672</left><top>110</top><width>280</width><height>56</height><label></label><texturefocus>nav-focus.png</texturefocus><texturenofocus>nav-surface.png</texturenofocus><onleft>202</onleft><onright>202</onright><onup>202</onup><ondown>202</ondown></control>
+    <control type="button" id="203"><left>968</left><top>110</top><width>280</width><height>56</height><label></label><texturefocus>nav-focus.png</texturefocus><texturenofocus>nav-surface.png</texturenofocus><onleft>203</onleft><onright>203</onright><onup>203</onup><ondown>203</ondown></control>
+    <control type="button" id="204"><left>1264</left><top>110</top><width>280</width><height>56</height><label></label><texturefocus>nav-focus.png</texturefocus><texturenofocus>nav-surface.png</texturenofocus><onleft>204</onleft><onright>204</onright><onup>204</onup><ondown>204</ondown></control>
+    <control type="button" id="205"><left>1560</left><top>110</top><width>280</width><height>56</height><label></label><texturefocus>nav-focus.png</texturefocus><texturenofocus>nav-surface.png</texturenofocus><onleft>205</onleft><onright>205</onright><onup>205</onup><ondown>205</ondown></control>
     <!-- Non-interactive route marker remains visible when focus moves to actions. -->
-    <control type="image" id="206"><left>80</left><top>166</top><width>280</width><height>4</height><texture>selected.png</texture></control>
-    <control type="image" id="207"><left>376</left><top>166</top><width>280</width><height>4</height><texture>selected.png</texture></control>
-    <control type="image" id="208"><left>672</left><top>166</top><width>280</width><height>4</height><texture>selected.png</texture></control>
-    <control type="image" id="209"><left>968</left><top>166</top><width>280</width><height>4</height><texture>selected.png</texture></control>
-    <control type="image" id="210"><left>1264</left><top>166</top><width>280</width><height>4</height><texture>selected.png</texture></control>
-    <control type="image" id="211"><left>1560</left><top>166</top><width>280</width><height>4</height><texture>selected.png</texture></control>
+    <control type="image" id="206"><left>80</left><top>166</top><width>280</width><height>4</height><texture>nav-active.png</texture></control>
+    <control type="image" id="207"><left>376</left><top>166</top><width>280</width><height>4</height><texture>nav-active.png</texture></control>
+    <control type="image" id="208"><left>672</left><top>166</top><width>280</width><height>4</height><texture>nav-active.png</texture></control>
+    <control type="image" id="209"><left>968</left><top>166</top><width>280</width><height>4</height><texture>nav-active.png</texture></control>
+    <control type="image" id="210"><left>1264</left><top>166</top><width>280</width><height>4</height><texture>nav-active.png</texture></control>
+    <control type="image" id="211"><left>1560</left><top>166</top><width>280</width><height>4</height><texture>nav-active.png</texture></control>
     <!-- Recordings-only category rail; IDs stay bound to one category. -->
     <control type="button" id="220"><left>80</left><top>242</top><width>336</width><height>56</height><label></label><texturefocus>selected.png</texturefocus><texturenofocus>cell.png</texturenofocus><onleft>220</onleft><onright>220</onright><onup>220</onup><ondown>220</ondown></control>
     <control type="button" id="221"><left>436</left><top>242</top><width>336</width><height>56</height><label></label><texturefocus>selected.png</texturefocus><texturenofocus>cell.png</texturenofocus><onleft>221</onleft><onright>221</onright><onup>221</onup><ondown>221</ondown></control>
