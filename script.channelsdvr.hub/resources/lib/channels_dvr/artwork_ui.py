@@ -9,6 +9,13 @@ from .guide_render import GUIDE_POSTER, ROW_PITCH, ROW_TOP, RenderMemo
 from .ui_text import text
 
 
+# Preserve room for the channel number and station name at TV resolutions.
+# Kodi cannot tell us when an assigned valid URL later fails to decode.
+_LOGO_X, _LOGO_SIZE = 80, 48
+_STATION_TEXT_X, _STATION_WITH_LOGO_X = 88, 137
+_STATION_RIGHT = 384
+
+
 class ArtworkUI:
     def __init__(self, window):
         self.window = window
@@ -86,8 +93,9 @@ class ArtworkUI:
         for first, offset in ((120, 9), (126, 43)):
             control = self._control(first + index)
             if control is not None:
-                self._try_apply(control, 'setPosition', 155 if fitted else 88, ROW_TOP + index*ROW_PITCH + offset)
-                self._try_apply(control, 'setWidth', 232 if fitted else 296)
+                x = _STATION_WITH_LOGO_X if fitted else _STATION_TEXT_X
+                self._try_apply(control, 'setPosition', x, ROW_TOP + index*ROW_PITCH + offset)
+                self._try_apply(control, 'setWidth', _STATION_RIGHT - x)
 
     def _restore_geometry(self):
         for index in range(6):
@@ -169,7 +177,8 @@ class ArtworkUI:
             if ref and not self._images:
                 try:
                     for n in range(6):
-                        image = sdk.ControlImage(80, ROW_TOP + 7 + n*ROW_PITCH, 64, 64, '', aspectRatio=2)
+                        y = ROW_TOP + n*ROW_PITCH + (ROW_PITCH - _LOGO_SIZE)//2
+                        image = sdk.ControlImage(_LOGO_X, y, _LOGO_SIZE, _LOGO_SIZE, '', aspectRatio=2)
                         self.window.addControls([image])
                         self._images.append(image)
                 except Exception:

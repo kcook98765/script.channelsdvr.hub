@@ -217,6 +217,7 @@ class GuideArtworkOwnerTests(unittest.TestCase):
     def test_guide_uses_one_preview_and_six_logos_and_revokes_late_art(self):
         class Control:
             def __init__(self, *args, **kwargs):
+                self.init = args
                 self.values = {}
 
             def __getattr__(self, name):
@@ -249,7 +250,10 @@ class GuideArtworkOwnerTests(unittest.TestCase):
         self.assertEqual(len(images), 7)
         logo, preview = images[0], images[-1]
         self.assertEqual(logo.values['setImage'], ('http://192.0.2.10:8089/logo',))
-        self.assertEqual(controls[120].values['setPosition'], (155, ROW_TOP + 9))
+        self.assertEqual(logo.init[:4], (80, ROW_TOP + (ROW_PITCH - 48)//2, 48, 48))
+        self.assertEqual(controls[120].values['setPosition'], (137, ROW_TOP + 9))
+        self.assertEqual(controls[120].values['setWidth'], (247,))
+        self.assertEqual(controls[121].values['setWidth'], (296,))
         self.assertEqual(controls[121].values['setPosition'], (88, ROW_TOP + ROW_PITCH + 9))
         self.assertEqual(preview.values['setPosition'], GUIDE_POSTER[:2])
         self.assertEqual(preview.values['setImage'], ('http://192.0.2.10:8089/programme-one',))
