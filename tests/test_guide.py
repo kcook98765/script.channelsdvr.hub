@@ -603,7 +603,7 @@ class BrowserTests(unittest.TestCase):
                          f"Possible listing sources/channels: {channels}\n"
                          'Matching listing: Matching listing\n'
                          'Listing matches are not verified DVR associations.\n'
-                         "This list is read only. Use Recording status and cancel for a recording verified as this add-on's.")
+                         "This list is read only. Use Recording status for a recording verified as this add-on's.")
 
     def test_unknown_padding_never_readds_or_claims_zero_padding(self):
         for before, after in ((0, 0), (120, 300)):

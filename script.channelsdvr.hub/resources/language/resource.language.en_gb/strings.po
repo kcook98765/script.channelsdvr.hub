@@ -91,7 +91,7 @@ msgid "Schedule selected programme"
 msgstr ""
 
 msgctxt "#30117"
-msgid "Recording status and cancel"
+msgid "Recording status"
 msgstr ""
 
 msgctxt "#30118"
@@ -323,7 +323,7 @@ msgid "Prepare programme pass"
 msgstr ""
 
 msgctxt "#30177"
-msgid "Programme pass status and remove"
+msgid "Programme pass status"
 msgstr ""
 
 msgctxt "#30178"
@@ -1555,7 +1555,7 @@ msgid "Extra time is unknown. The scheduled time shown is unchanged; no extra ti
 msgstr ""
 
 msgctxt "#30517"
-msgid "{start} — {end}\n{padding}\n{channels}\nMatching listing: {match}\n{policy}\nThis list is read only. Use Recording status and cancel for a recording verified as this add-on's."
+msgid "{start} — {end}\n{padding}\n{channels}\nMatching listing: {match}\n{policy}\nThis list is read only. Use Recording status for a recording verified as this add-on's."
 msgstr ""
 
 msgctxt "#30518"
