@@ -1,20 +1,23 @@
 # Limitations and acceptance status
 
-## 0.2.0 ALPHA acceptance
+## 0.2.1 ALPHA acceptance
 
 Kodi 21 Omega is the only supported distribution lane. Managed native tests
-covered representative changed workflows and preserved settings on upgrade.
+covered representative navigation at 720p. Upgrade preservation was observed
+for 0.2.0.
 Qualification remains **PARTIAL**.
 
 - Recording playback can intermittently stall on Kodi's loading spinner.
   Decoded full-screen playback, background browsing and Stop were observed on
-  retained-recording checkpoints. Audible playback and native seek remain open.
+  retained-recording checkpoints. Synthetic HLS seek and Stop passed in 0.2.1 testing. Audible output and
+  seeking on real Channels streams remain unqualified.
 - Live confirmation was tested and declined. Actual live playback and tuner
   release await supervised qualification. Compact Now Playing controls are
   incomplete. [Playback #17](https://github.com/kcook98765/script.channelsdvr.hub/issues/17)
 - Some recording totals and storage statistics can be Unknown. A reported
   tuner count or idle activity cannot establish free tuner capacity. Dashboard
-  text may clip at some viewport sizes. [Statistics #6](https://github.com/kcook98765/script.channelsdvr.hub/issues/6) · [Clipping #9](https://github.com/kcook98765/script.channelsdvr.hub/issues/9)
+  cards no longer clipped in the 720p fixture; other skins and viewports
+  were not qualified. [Statistics #6](https://github.com/kcook98765/script.channelsdvr.hub/issues/6) · [Clipping #9](https://github.com/kcook98765/script.channelsdvr.hub/issues/9)
 - Native switching between two admitted DVRs, Guide-origin pass creation and
   some recovery scenarios remain outside the observed coverage. Search uses
   bounded loaded listings and discloses partial coverage.

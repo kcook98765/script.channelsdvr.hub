@@ -1,6 +1,6 @@
 # Channels DVR Hub for Kodi
 
-**0.2.0 ALPHA · Kodi 21 Omega only · Unofficial Program add-on**
+**0.2.1 ALPHA · Kodi 21 Omega only · Unofficial Program add-on**
 
 Channels DVR Hub connects Kodi to your existing Channels DVR. It provides a
 Dashboard, a full-screen Guide, recording browsing, scheduling and pass
@@ -17,8 +17,8 @@ in the server before relying on them.
 
 On Kodi 21 Omega, open **Settings → Add-ons → Install from repository →
 kcook-lab-repo → Program add-ons → Channels DVR Hub**. Choose **Install** for a
-new installation or check the add-on's **Update** menu for 0.2.0. If Kodi still
-shows 0.1.4, open the repository's information screen and choose **Check for
+new installation or check the add-on's **Update** menu for the catalog version. If Kodi still
+shows an earlier version, open the repository's information screen and choose **Check for
 updates**, then reopen the Hub entry.
 
 If you need the repository installer, add
@@ -30,6 +30,10 @@ add-ons** after installation. The distribution repository tracks which build
 is available through the public catalog.
 
 [Repository installer and instructions](https://github.com/kcook98765/kcook-lab-repo)
+
+For the standalone 0.2.1 package, download the add-on ZIP from
+[GitHub Releases](https://github.com/kcook98765/script.channelsdvr.hub/releases)
+and use **Install from zip file**. Do not install GitHub’s automatic source archive.
 
 ## Configure your DVR
 
