@@ -41,8 +41,14 @@ to No. The full existing backend rule is preserved except this field and the
 server revision. Fresh status, current ownership, no active or unknown linked
 jobs, and a durable receipt are required. Unknown outcomes are not retried.
 
-Episode/channel conditions, retention, Advanced and Team
-rule edits remain draft-only. Retention settings are never written by this
+**Episodes and channel** supports New/All and either Any channel or a single
+lineup channel on build 2026.10.24.0621. Hub previews the exact conditions and
+shows the count before a No-default confirmation. The preview token binds the
+rule revision and chosen conditions. A missing or ambiguous channel or stale rule
+stops the save. Existing settings outside the condition fields are preserved;
+Channels can recalculate future jobs and their count.
+
+Retention, Advanced and Team rule edits remain draft-only. Retention settings are never written by this
 operation. This does not qualify capture or completed recording playback.
 
 ### Candidate rollout
@@ -50,7 +56,7 @@ operation. This does not qualify capture or completed recording playback.
 1. Qualify the exact serialized values using disposable fixtures and Channels'
    readback on the selected build. Compare the complete before/after rule; only
    intended fields plus server revision/job-count changes may differ.
-2. Add New/All, channel and retention to Series only after separate qualification. Keep creation
+2. Qualify retention separately before adding it to Series. Keep creation
    and changes separately gated; every write requires its own confirmation,
    provider/rule binding, durable receipt and exact status readback.
 3. Add the Advanced condition editor and Team family after test coverage

@@ -203,7 +203,14 @@ create, adoption, Name editing, signed padding, pause/resume and removal.
 For padding, open **DVR → Passes → Series actions → Padding (seconds)** on a
 managed Series pass. Select Start or End, enter a whole number from −18000 to 18000,
 and confirm the old and new value. This can change future recording times.
-Negative start values start later; negative end values stop earlier. Conditions and retention are not changed.
+Negative start values start later; negative end values stop earlier.
+
+On qualified Channels DVR builds, choose **Episodes and channel** in the same
+menu to select **New episodes only** or **All episodes** and **Any channel** or a
+single unambiguous channel number from the connected DVR. The review displays
+the old and proposed values and the current count of upcoming matches. **No**
+leaves the rule unchanged. Saving can add or remove future scheduled jobs;
+retention and existing recordings are not edited by this action.
 
 Keep confirmations and ownership checks intact. If a write has an uncertain
 outcome, do not repeat it blindly or use a new profile to bypass the barrier.

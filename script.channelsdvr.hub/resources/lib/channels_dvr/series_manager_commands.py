@@ -1,5 +1,6 @@
 """Worker-confined general Series lifecycle. No SDK, implicit mutations or cleanup."""
 from dataclasses import dataclass, field
+import json
 import secrets
 import time
 
@@ -252,7 +253,6 @@ class SeriesManagerCommands:
                     need(any(before.payload()[k] != v for k, v in padding.items()), 'unchanged')
                     body = contracts.padding_payload(before, padding)
                 elif operation == 'scope':
-                    import json
                     need(actual == SCOPE_BUILD and review.proposed is not None, 'source')
                     body = contracts.validate_scope_payload(before, json.loads(review.proposed))
                     self._scope_channel(client, body['EQ'].get('Channel', ''))
@@ -274,6 +274,8 @@ class SeriesManagerCommands:
             fresh = self._fresh(client, before.payload()['ID'])
             need(fresh.raw == before._json, 'stale')
             associated_inactive(client.jobs(), client.public_jobs(), fresh.key, self._clock())
+            if operation == 'scope':
+                self._scope_channel(client, body['EQ'].get('Channel', ''))
         else:
             assert review.plan is not None and review.event is not None
             series = selected_series(client.public_channels(), client.guide_window(review.event.start), self.config.namespace, review.event)
