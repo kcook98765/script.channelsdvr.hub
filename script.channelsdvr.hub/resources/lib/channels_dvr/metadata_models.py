@@ -9,7 +9,7 @@ from dataclasses import dataclass, replace
 import math
 from typing import Generic, TypeVar, cast
 
-from .models import Channel, ChannelKey, Event, Job, Recording, recording_duration
+from .models import AiringFacts, Channel, ChannelKey, Event, Job, Recording, recording_duration
 from .normalization import DataState
 from .source_labels import clean_source_name
 from .artwork import ArtBuilder, channel_key, event_key, recording_key, job_key
@@ -155,6 +155,35 @@ def _guide_quality(value: object) -> float | None:
     return None
 
 
+def _display_number(value, low, high):
+    return value if type(value) is int and low <= value <= high else None
+
+
+def _display_list(value, limit):
+    if type(value) is not list:
+        return ()
+    output = {}
+    for item in value[:24]:
+        name = _guide_display_text(item, 80)
+        if name and name.isprintable():
+            output.setdefault(name.casefold(), name)
+            if len(output) >= limit:
+                break
+    return tuple(output.values())
+
+
+def _airing_facts(airing, *, description=False):
+    return AiringFacts(
+        release_year=_display_number(airing.get('ReleaseYear'), 1870, 2200),
+        genres=_display_list(airing.get('Genres'), 3),
+        season=_display_number(airing.get('SeasonNumber'), 0, 999),
+        episode=_display_number(airing.get('EpisodeNumber'), 1, 9999),
+        cast=_display_list(airing.get('Cast'), 6),
+        directors=_display_list(airing.get('Directors'), 3),
+        description=(_guide_display_text(airing.get('FullSummary'), 4096)
+                     or _guide_display_text(airing.get('Summary'), 4096)) if description else '')
+
+
 def guide_window(payload: object, channels: tuple[Channel, ...], namespace: str,
                   time_s: int, duration: int = 1800, *,
                   require_station: bool = False, art: ArtBuilder | None = None) -> MetadataBatch[Event]:
@@ -254,7 +283,8 @@ def guide_window(payload: object, channels: tuple[Channel, ...], namespace: str,
                               full_summary or summary,
                               _guide_display_text(airing.get('EpisodeTitle'), 160),
                               _guide_display_text(airing.get('ContentRating'), 24),
-                              _guide_quality(airing.get('QualityRating')))
+                              _guide_quality(airing.get('QualityRating')),
+                              _airing_facts(airing))
             except ValueError:
                 counts["invalid_airings"] += 1
                 _warn(warnings, "invalid_guide_airing")
@@ -335,7 +365,7 @@ def files_page(payload: object, namespace: str, *, art: ArtBuilder | None = None
                 recording_id, episode_title or show, show, season, episode, movie,
                 created, length, watched=False, resume=resume, namespace=namespace,
                 provenance="unknown", show_id=show_id, watched_known=False,
-                resume_known=resume_known)
+                resume_known=resume_known, facts=_airing_facts(airing, description=True))
         except ValueError:
             counts["invalid_rows"] += 1
             _warn(warnings, "invalid_file")

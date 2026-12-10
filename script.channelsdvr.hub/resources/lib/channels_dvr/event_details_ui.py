@@ -8,6 +8,7 @@ from .pass_browser import display_text, utc
 from .programme_pass_ui import SourceScope
 from .ui_text import FALLBACK, text
 from .artwork import event_key
+from .airing_facts import detail_lines
 
 MAX_EVENT_TIME = 253402300799
 
@@ -31,12 +32,14 @@ def event_text(event: Event, channel: Channel | None, source: str, strings=FALLB
     joined = channel is not None and channel.key == event.channel
     name = (' '.join(filter(None, (display_text(channel.number, 128, strings), display_text(channel.name, 512, strings))))
             if channel is not None and joined else text(strings, 'unknown'))
-    return text(strings, 'event_fields', title=display_text(event.title, 160, strings) or text(strings, 'untitled'),
+    body = text(strings, 'event_fields', title=display_text(event.title, 160, strings) or text(strings, 'untitled'),
         start=start, end=end, duration=duration, channel=name or text(strings, 'unknown'),
         source=(display_text(source, 128, strings) or text(strings, 'unknown')) if joined else text(strings, 'unknown'),
         full_title=display_text(event.title, 512, strings) or text(strings, 'untitled'),
         description=display_text(event.description, 4096, strings) or text(strings, 'no_description'),
         notice=text(strings, 'details_notice'))
+    facts = detail_lines(event.facts, strings)
+    return body + ('\n\n' + facts if facts else '')
 
 
 def show_scope(addon_path, heading, text, strings=FALLBACK, *, art_path=None, modal_owner=None, library_label=None):

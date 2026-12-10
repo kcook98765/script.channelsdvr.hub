@@ -205,6 +205,29 @@ class MetadataModelsTests(unittest.TestCase):
             event, = result.items
             self.assertEqual((event.episode_title, event.content_rating, event.quality_rating), ("", "", None))
 
+    def test_optional_genres_cast_and_numbers_do_not_redefine_airing_identity(self) -> None:
+        from channels_dvr.airing_facts import detail_lines, subtitle_line
+        from channels_dvr.browser import recording_row
+        from channels_dvr.ui_text import FALLBACK
+        rich = dict(ReleaseYear=2024, Genres=['Drama', 'drama', {}, 'Mystery'],
+                    Cast=['First Person', 'Second Person'], Directors=['A Director'],
+                    SeasonNumber=2, EpisodeNumber=7)
+        raw = airing(**rich)
+        event, = guide_window([guide_row([raw])], self.channels, NS, NOW).items
+        baseline, = guide_window([guide_row()], self.channels, NS, NOW).items
+        self.assertEqual(event, baseline)
+        self.assertEqual(subtitle_line(event.facts, FALLBACK), 'S02E07 · Drama')
+        self.assertIn('Cast: First Person, Second Person', detail_lines(event.facts, FALLBACK))
+        raw.update(ReleaseYear=True, EpisodeNumber=-1, Genres={'Genre': 'wrong'}, Cast=[None, '\x00'])
+        event, = guide_window([guide_row([raw])], self.channels, NS, NOW).items
+        self.assertEqual((event.facts.release_year, event.facts.episode, event.facts.genres, event.facts.cast),
+                         (None, None, (), ()))
+        f = file_row()
+        f['Airing'].update(rich, FullSummary='A fixture recording synopsis.')
+        record, = files_page({'items':[f], 'total':1}, NS).items
+        self.assertIn('A fixture recording synopsis.', recording_row(record).detail)
+        self.assertIn('Genres: Drama, Mystery', recording_row(record).detail)
+
     def test_guide_blank_station_omits_program_ids_without_global_failure(self) -> None:
         batch = guide_window([guide_row([airing(), airing(Time=NOW + 900)], Station="")],
                              self.channels, NS, NOW)

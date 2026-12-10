@@ -23,6 +23,18 @@ class Channel:
 
 
 @dataclass(frozen=True)
+class AiringFacts:
+    """Optional display facts never used to admit airing, write or playback."""
+    release_year: int | None = None
+    genres: tuple[str, ...] = ()
+    season: int | None = None
+    episode: int | None = None
+    cast: tuple[str, ...] = ()
+    directors: tuple[str, ...] = ()
+    description: str = ''
+
+
+@dataclass(frozen=True)
 class Event:
     id: str
     channel: ChannelKey
@@ -33,6 +45,7 @@ class Event:
     episode_title: str = ""
     content_rating: str = ""
     quality_rating: float | None = None
+    facts: AiringFacts = field(default_factory=AiringFacts, compare=False, repr=False)
 
 
 @dataclass(frozen=True)
@@ -52,6 +65,7 @@ class Recording:
     show_id: str | None = None
     watched_known: bool = True
     resume_known: bool = True
+    facts: AiringFacts = field(default_factory=AiringFacts, compare=False, repr=False)
 
 
 def recording_duration(value: object) -> int | float:

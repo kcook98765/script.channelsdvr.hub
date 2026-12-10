@@ -23,9 +23,9 @@ class ModelTests(unittest.TestCase):
         expected = {
             ChannelKey: "namespace source_id channel_id",
             Channel: "key number name groups source_name",
-            Event: "id channel start end title description episode_title content_rating quality_rating",
+            Event: "id channel start end title description episode_title content_rating quality_rating facts",
             Recording: ("id title show season episode is_movie created duration watched resume "
-                        "namespace provenance show_id watched_known resume_known"),
+                        "namespace provenance show_id watched_known resume_known facts"),
             RecordingGroup: "show season is_movie recordings namespace provenance show_id",
             Job: "id title start end candidates event_ids padding_before padding_after padding_known",
         }

@@ -21,6 +21,11 @@ from .dvr_catalog import ROWS as DVR_ROWS
 from .recordings_catalog import ROWS as RECORDINGS_ROWS
 
 _ROWS = (
+    ('airing_fact_year', 31201, 'Release year: {value}'),
+    ('airing_fact_genres', 31202, 'Genres: {value}'),
+    ('airing_fact_cast', 31203, 'Cast: {value}'),
+    ('airing_fact_directors', 31204, 'Directed by: {value}'),
+    ('airing_fact_episode', 31205, 'S{season:02d}E{episode:02d}'),
     ('dvr_write_settings', 31172, 'DVR permissions'),
     ('dvr_allow_record_create', 31173, 'Allow scheduling recordings'),
     ('dvr_allow_record_cancel', 31174, 'Allow cancelling scheduled recordings'),

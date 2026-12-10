@@ -122,6 +122,11 @@ return to Dashboard and stale statistics with automatic refresh disabled still w
 - There is no autoplay. Closing the Guide or changing the connected source does
   not automatically stop playback. Use Kodi's playback controls to stop it.
 
+Guide details can show the release year, genre and episode number supplied by
+Channels. Open Programme details for cast and directors when present. Recording
+details also include the supplied synopsis and credits. Missing fields are
+omitted; they never change which airing is scheduled or played.
+
 Kodi loads, decodes, scales and caches artwork. Missing artwork can leave text-only
 presentation; the client does not provide a separate image-processing pipeline.
 

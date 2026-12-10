@@ -12,6 +12,7 @@ from .ui_hits import Hit
 from .ui_menu import command, group_label
 from .ui_modal import dialog_for
 from .ui_routes import route_fence
+from .airing_facts import subtitle_line
 
 TITLE, METADATA, DESCRIPTION, RANGE, NOW, PANEL, POSTER_WELL, RATINGS = range(150, 158)
 LOCAL_MATCH = 158
@@ -211,6 +212,9 @@ def _context(w, retained):
             end = _listing_time(w, event.end) if event.end is not None else w.t('unknown_end')
             metadata = f'{station}  |  {_listing_time(w, event.start)} — {end}'
             episode = display_text(event.episode_title, 80, w.strings)
+            cue = subtitle_line(event.facts, w.strings)
+            if cue:
+                title += f'  ·  {cue}'
             if episode and episode != title:
                 metadata += f'  ·  {episode}'
             rating = display_text(event.content_rating, 24, w.strings)

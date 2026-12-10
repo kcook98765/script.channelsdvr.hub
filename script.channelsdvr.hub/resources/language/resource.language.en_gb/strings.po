@@ -2694,3 +2694,23 @@ msgstr ""
 msgctxt "#31179"
 msgid "This action is off. Enable it under Add-on settings → DVR permissions."
 msgstr ""
+
+msgctxt "#31201"
+msgid "Release year: {value}"
+msgstr ""
+
+msgctxt "#31202"
+msgid "Genres: {value}"
+msgstr ""
+
+msgctxt "#31203"
+msgid "Cast: {value}"
+msgstr ""
+
+msgctxt "#31204"
+msgid "Directed by: {value}"
+msgstr ""
+
+msgctxt "#31205"
+msgid "S{season:02d}E{episode:02d}"
+msgstr ""

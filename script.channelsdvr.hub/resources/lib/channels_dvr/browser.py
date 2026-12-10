@@ -7,6 +7,7 @@ from .models import Event, Job, Recording, recording_duration
 from .repository import MockRepository, job_match, recording_groups
 from .guide_projection import ChannelProjection
 from .ui_text import FALLBACK, text
+from .airing_facts import detail_lines
 
 
 @dataclass(frozen=True)
@@ -36,10 +37,12 @@ def recording_row(record: Recording, strings=FALLBACK, *, stamp=time_label) -> R
                     episode=record.episode if record.episode is not None else '?')
                 if not record.is_movie else text(strings, 'lib_movie'))
     origin = origin_label(record.namespace, record.provenance, strings)
+    body = text(strings, 'recording_details', title=record.show if (record.show or '').strip() else title, episode=episode,
+                state=state, origin=origin, duration=duration, time=(stamp or time_label)(record.created))
+    facts = detail_lines(record.facts, strings, description=True)
     return Row(repr(recording_key(record)),
                text(strings, 'lib_row', title=title, episode=episode, state=state, origin=origin),
-               text(strings, 'recording_details', title=record.show if (record.show or '').strip() else title, episode=episode,
-                    state=state, origin=origin, duration=duration, time=(stamp or time_label)(record.created)))
+               body + ('\n\n' + facts if facts else ''))
 
 
 def recording_key(record: Recording) -> tuple[str, str, str]:
