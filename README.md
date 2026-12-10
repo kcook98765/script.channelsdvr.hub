@@ -94,8 +94,11 @@ account is required.
 
 Choose **Sources & channels** in **Settings** or from the connected Guide's
 **More** menu. The Hub lists channels from its current or retained Guide
-snapshot by Hub-assigned source number, with Guide station mapping status.
+snapshot by the source name reported by Channels, with Guide station mapping
+status. If no clear name is available, Hub uses a label like **Source 1**.
 Long lineups let you choose a numbered range of channels. Back returns one
 level at a time and keeps your place. DVR-hidden channels count toward the reported total but are not listed. This
-view does not scan tuners or alter the DVR. To maintain the server lineup,
+view does not scan tuners or alter the DVR. The Guide also shows channel logos
+when Channels supplies artwork Kodi can load. The channel number and name
+remain visible without a logo. To maintain the server lineup,
 use **Settings → Sources** in your Channels DVR web admin.
