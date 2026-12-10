@@ -191,7 +191,7 @@ class NavigationTests(unittest.TestCase):
             for focus in (CONTENT, 200, 304):
                 with self.subTest(view=view, focus=focus):
                     self.enter(view)
-                    self.assertEqual(w.getFocusId(), {'Guide': 304, 'Recordings': 202,
+                    self.assertEqual(w.getFocusId(), {'Guide': 201, 'Recordings': 202,
                                                        'DVR': 230, 'Search': 204, 'Settings': CONTENT}[view])
                     w.focus_id = focus
                     self.action(NAV_BACK)
@@ -765,15 +765,51 @@ class NavigationTests(unittest.TestCase):
         self.assertEqual(w._show_event_details.call_count, 4)
         w._playback_ui.request.assert_not_called()
 
-    def test_guide_hides_bar_and_back_is_not_a_focus_hop(self):
+    def test_guide_keeps_primary_bar_and_back_is_not_a_focus_hop(self):
         self.seed()
         self.click(201)
         w = self.w
         self.assertEqual(w.view, 'Guide')
-        self.assertFalse(set(NAV) & w._chrome.presented.keys())
-        self.assertTrue(all(w.controls[i].properties['setEnabled'] == (False,) for i in NAV))
+        self.assertTrue(set(NAV) <= w._chrome.presented.keys())
+        self.assertTrue(all(w.controls[i].properties['setEnabled'] == (True,) for i in NAV))
+        self.assertEqual([w.controls[i].properties['setLabel'][0] for i in NAV],
+                         ['Home', 'Guide', 'Library', 'DVR', 'Search', 'Settings'])
         self.assertTrue(self.hits('cell'))
         self.assertEqual(w.getFocusId(), CONTENT)
+        self.action(NAV_BACK)
+        self.assertEqual(w.view, 'Dashboard')
+        self.assertEqual(w.getFocusId(), 201)
+
+    def test_guide_dpad_between_nav_grid_and_actions_preserves_programme(self):
+        self.seed()
+        self.enter('Guide')
+        w = self.w
+        self.assertEqual(w.getFocusId(), CONTENT)
+        while w.guide.selection.channel != w.guide.channels[0].key:
+            self.action(UP)
+        self.action(RIGHT)
+        saved = w.guide.bookmark()
+        self.action(UP)
+        self.assertEqual(w.getFocusId(), 201)
+        self.action(RIGHT)
+        self.assertEqual(w.getFocusId(), 202)
+        self.assertEqual(w.view, 'Guide')  # Focus does not activate another screen.
+        self.action(DOWN)
+        self.assertEqual(w.getFocusId(), CONTENT)
+        self.assertEqual(w.guide.bookmark(), saved)
+        self.action(UP)
+        self.click(202)
+        self.assertEqual(w.view, 'Recordings')
+        self.click(201)
+        self.assertEqual(w.guide.bookmark(), saved)
+        while w.guide.selection.channel != w.guide.channels[-1].key:
+            self.action(DOWN)
+        bottom = w.guide.bookmark()
+        self.action(DOWN)
+        self.assertEqual(w.getFocusId(), 306)
+        self.action(UP)
+        self.assertEqual(w.getFocusId(), CONTENT)
+        self.assertEqual(w.guide.bookmark(), bottom)
         self.action(NAV_BACK)
         self.assertEqual(w.view, 'Dashboard')
         self.assertEqual(w.getFocusId(), 201)

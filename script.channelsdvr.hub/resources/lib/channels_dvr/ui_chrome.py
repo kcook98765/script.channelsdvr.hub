@@ -184,8 +184,6 @@ class WindowChrome:
             return CONTENT
         if self.w.view == 'DVR' and (tab := self._active_tab()) in self.presented:
             return tab
-        if self.w.view == 'Guide' and 304 in self.presented:
-            return 304  # Search/Settings remain reachable without a channel.
         active = next((i for i in NAV if i in self.presented and DESTINATIONS[NAV[i]] == self.w.view), None)
         return active if active is not None else next(iter(self.presented), None)
 
@@ -209,7 +207,7 @@ class WindowChrome:
 
     def available(self):
         w = self.w
-        visible = {ident: (code, label) for ident, code in NAV.items() if w.view != 'Guide'
+        visible = {ident: (code, label) for ident, code in NAV.items()
                    if (label := command_label(w, code)) is not None}
         tabs = SEARCH_TABS if w.view == 'Search' else TABS
         visible.update({ident: (code, label) for ident, code in tabs.items()
@@ -323,6 +321,12 @@ class WindowChrome:
                                guide_ok=(self.w.view == 'Guide' and code == 'selection.activate'
                                          and ident == focus == CONTENT))
 
+    def _at_top_content(self):
+        if self.w.view == 'Guide':
+            guide = self.w.guide
+            return bool(guide.channels) and guide.selection.channel == guide.channels[0].key
+        return self.w._content_edge(UP)
+
     def action(self, activation, gui=None):
         action = activation.action if type(activation) is ShortcutActivation else activation
         if action in (BACK, NAV_BACK):
@@ -386,7 +390,7 @@ class WindowChrome:
             # Reach tabs and local selectors from any page without traversing
             # a large catalogue or changing the content cursor behind focus.
             target = SOURCE if action == RIGHT and SOURCE in rail else category
-        elif action == UP and nav and self.w._content_edge(UP):
+        elif action == UP and nav and self._at_top_content():
             target = category
         elif action == DOWN and rail and self.w._content_edge(DOWN):
             target = rail[0]

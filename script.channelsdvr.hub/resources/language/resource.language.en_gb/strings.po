@@ -2334,3 +2334,11 @@ msgstr ""
 msgctxt "#30717"
 msgid "Channels has no usable resume position for this recording. Nothing started. Choose Play to start from the beginning."
 msgstr ""
+
+msgctxt "#31024"
+msgid "Home"
+msgstr ""
+
+msgctxt "#31025"
+msgid "Library"
+msgstr ""

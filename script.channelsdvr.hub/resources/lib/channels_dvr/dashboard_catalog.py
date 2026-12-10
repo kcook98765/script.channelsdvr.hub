@@ -1,5 +1,7 @@
 """Dashboard copy; IDs are permanent even after retirement."""
 ROWS = (
+    ('nav_home', 31024, 'Home'),
+    ('nav_library', 31025, 'Library'),
     ('dashboard', 30900, 'Dashboard'),
     ('passes', 30901, 'Pass list'),
     ('actions', 30902, 'Actions'),
