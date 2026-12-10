@@ -5,12 +5,13 @@ contracts, not live qualification. Epoch values are seconds, without unit guessi
 Warnings and count keys are static codes; input values only enter model fields.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import math
 from typing import Generic, TypeVar, cast
 
-from .models import Channel, ChannelKey, Event, Job, Recording, recording_duration
+from .models import AiringFacts, Channel, ChannelKey, Event, Job, Recording, recording_duration
 from .normalization import DataState
+from .source_labels import clean_source_name
 from .artwork import ArtBuilder, channel_key, event_key, recording_key, job_key
 
 T = TypeVar("T")
@@ -75,6 +76,7 @@ def public_channels(payload: object, namespace: str, *,
                   duplicates=0, conflicts=0, invalid_rows=0, missing_names=0)
     warnings: list[str] = []
     channels: dict[ChannelKey, Channel] = {}
+    source_names: dict[tuple[str, str], set[str]] = {}
     if (not isinstance(payload, list) or not isinstance(namespace, str)
             or not namespace.strip() or type(include_hidden) is not bool):
         return _batch([], counts, ["invalid_channels_shape"], malformed=True)
@@ -104,6 +106,14 @@ def public_channels(payload: object, namespace: str, *,
         except ValueError:
             counts["invalid_rows"] += 1
             continue
+        # Gather presentation evidence separately, even for identity duplicates.
+        # Hidden or conflicting channel records must not supply a label.
+        if (include_hidden or not hidden) and channels.get(key, channel) == channel:
+            label = clean_source_name(row.get("source_name"), key.source_id)
+            if label:
+                names = source_names.setdefault((key.namespace, key.source_id), set())
+                if len(names) < 2:
+                    names.add(label)
         if key in channels:
             counts["duplicates"] += 1
             if channels[key] != channel:
@@ -119,9 +129,59 @@ def public_channels(payload: object, namespace: str, *,
     counts["accepted"] = len(channels)
     counts["hidden"] = sum("Hidden" in c.groups for c in channels.values())
     items = [c for c in channels.values() if include_hidden or "Hidden" not in c.groups]
+    for index, channel in enumerate(items):
+        names = source_names.get((channel.key.namespace, channel.key.source_id), ())
+        if len(names) == 1:
+            items[index] = replace(channel, source_name=next(iter(names)))
     counts["channels"] = len(items)
     counts["filtered"] = counts["accepted"] - len(items)
     return _batch(items, counts, warnings, partial=bool(counts["conflicts"]))
+
+
+def _guide_display_text(value: object, limit: int) -> str:
+    # Optional display-only fields never change guide coverage/admission.
+    if type(value) is not str or len(value) > limit:
+        return ''
+    try:
+        return _text(value).strip()
+    except ValueError:
+        return ''
+
+
+def _guide_quality(value: object) -> float | None:
+    # Preserve the provider's score without inventing a denominator.
+    if type(value) in (int, float) and 0 < value <= 100 and math.isfinite(value):
+        return float(value)
+    return None
+
+
+def _display_number(value, low, high):
+    return value if type(value) is int and low <= value <= high else None
+
+
+def _display_list(value, limit):
+    if type(value) is not list:
+        return ()
+    output = {}
+    for item in value[:24]:
+        name = _guide_display_text(item, 80)
+        if name and name.isprintable():
+            output.setdefault(name.casefold(), name)
+            if len(output) >= limit:
+                break
+    return tuple(output.values())
+
+
+def _airing_facts(airing, *, description=False):
+    return AiringFacts(
+        release_year=_display_number(airing.get('ReleaseYear'), 1870, 2200),
+        genres=_display_list(airing.get('Genres'), 3),
+        season=_display_number(airing.get('SeasonNumber'), 0, 999),
+        episode=_display_number(airing.get('EpisodeNumber'), 1, 9999),
+        cast=_display_list(airing.get('Cast'), 6),
+        directors=_display_list(airing.get('Directors'), 3),
+        description=(_guide_display_text(airing.get('FullSummary'), 4096)
+                     or _guide_display_text(airing.get('Summary'), 4096)) if description else '')
 
 
 def guide_window(payload: object, channels: tuple[Channel, ...], namespace: str,
@@ -220,7 +280,11 @@ def guide_window(payload: object, channels: tuple[Channel, ...], namespace: str,
                 summary = _text(airing.get("Summary", ""))
                 full_summary = _text(airing.get("FullSummary", ""))
                 event = Event(event_id, key, event_start, event_end, title,
-                              full_summary or summary)
+                              full_summary or summary,
+                              _guide_display_text(airing.get('EpisodeTitle'), 160),
+                              _guide_display_text(airing.get('ContentRating'), 24),
+                              _guide_quality(airing.get('QualityRating')),
+                              _airing_facts(airing))
             except ValueError:
                 counts["invalid_airings"] += 1
                 _warn(warnings, "invalid_guide_airing")
@@ -301,7 +365,7 @@ def files_page(payload: object, namespace: str, *, art: ArtBuilder | None = None
                 recording_id, episode_title or show, show, season, episode, movie,
                 created, length, watched=False, resume=resume, namespace=namespace,
                 provenance="unknown", show_id=show_id, watched_known=False,
-                resume_known=resume_known)
+                resume_known=resume_known, facts=_airing_facts(airing, description=True))
         except ValueError:
             counts["invalid_rows"] += 1
             _warn(warnings, "invalid_file")

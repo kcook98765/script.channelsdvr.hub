@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<addon id="script.channelsdvr.hub" name="Channels DVR Hub" version="0.2.1" provider-name="Local development">
+<addon id="script.channelsdvr.hub" name="Channels DVR Hub" version="0.3.0" provider-name="kcook98765">
   <requires>
     <import addon="xbmc.python" version="3.0.1"/>
   </requires>
@@ -13,7 +13,11 @@
     <forum>https://forum.kodi.tv/showthread.php?tid=389839</forum>
     <assets>
       <icon>resources/icon.png</icon>
+      <screenshot>resources/screenshots/guide.png</screenshot>
+      <screenshot>resources/screenshots/dashboard.png</screenshot>
+      <screenshot>resources/screenshots/theme-preview.png</screenshot>
+      <screenshot>resources/screenshots/passes.png</screenshot>
     </assets>
-    <news>0.2.1 ALPHA: Readable dashboard cards at 720p, separate active-screen and remote-focus indicators, predictable vertical boundaries and Back restoring the selected dashboard shortcut. Real live TV and compact Now Playing controls remain unqualified.</news>
+    <news>0.3.0 ALPHA: Refined Guide navigation with local Kodi library links, seven themes with live previews, readable DVR health checks, and individually gated DVR actions. On the tested Channels DVR build, create timed recordings and preview supported Series, Team and exact-title Advanced Pass changes. No retention or media deletion controls.</news>
   </extension>
 </addon>

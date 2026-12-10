@@ -1,0 +1,127 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<window><defaultcontrol always="true">200</defaultcontrol><controls>
+<control type="image"><left>0</left><top>0</top><width>1920</width><height>1080</height><texture>background.png</texture></control>
+<control type="label" id="100"><left>80</left><top>55</top><width>1700</width><height>75</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label></label></control>
+<control type="label" id="101"><left>80</left><top>130</top><width>1700</width><height>55</height><font>font13</font><textcolor>FFD7E4F2</textcolor><label></label></control>
+<control type="label" id="102"><left>80</left><top>960</top><width>1760</width><height>55</height><font>font13</font><textcolor>FFD7E4F2</textcolor><label></label></control>
+<control type="button" id="200"><left>80</left><top>232</top><width>510</width><height>67</height><textoffsetx>22</textoffsetx><font>font13</font><textcolor>FFFFFFFF</textcolor><focusedcolor>FFFFFFFF</focusedcolor><label></label><texturefocus border="8">contrast-nav-focus.png</texturefocus><texturenofocus>cell.png</texturenofocus><onup>200</onup><ondown>201</ondown><onleft>200</onleft><onright>200</onright></control>
+<control type="button" id="201"><left>80</left><top>313</top><width>510</width><height>67</height><textoffsetx>22</textoffsetx><font>font13</font><textcolor>FFFFFFFF</textcolor><focusedcolor>FFFFFFFF</focusedcolor><label></label><texturefocus border="8">contrast-nav-focus.png</texturefocus><texturenofocus>cell.png</texturenofocus><onup>200</onup><ondown>202</ondown><onleft>201</onleft><onright>201</onright></control>
+<control type="button" id="202"><left>80</left><top>394</top><width>510</width><height>67</height><textoffsetx>22</textoffsetx><font>font13</font><textcolor>FFFFFFFF</textcolor><focusedcolor>FFFFFFFF</focusedcolor><label></label><texturefocus border="8">contrast-nav-focus.png</texturefocus><texturenofocus>cell.png</texturenofocus><onup>201</onup><ondown>203</ondown><onleft>202</onleft><onright>202</onright></control>
+<control type="button" id="203"><left>80</left><top>475</top><width>510</width><height>67</height><textoffsetx>22</textoffsetx><font>font13</font><textcolor>FFFFFFFF</textcolor><focusedcolor>FFFFFFFF</focusedcolor><label></label><texturefocus border="8">contrast-nav-focus.png</texturefocus><texturenofocus>cell.png</texturenofocus><onup>202</onup><ondown>204</ondown><onleft>203</onleft><onright>203</onright></control>
+<control type="button" id="204"><left>80</left><top>556</top><width>510</width><height>67</height><textoffsetx>22</textoffsetx><font>font13</font><textcolor>FFFFFFFF</textcolor><focusedcolor>FFFFFFFF</focusedcolor><label></label><texturefocus border="8">contrast-nav-focus.png</texturefocus><texturenofocus>cell.png</texturenofocus><onup>203</onup><ondown>205</ondown><onleft>204</onleft><onright>204</onright></control>
+<control type="button" id="205"><left>80</left><top>637</top><width>510</width><height>67</height><textoffsetx>22</textoffsetx><font>font13</font><textcolor>FFFFFFFF</textcolor><focusedcolor>FFFFFFFF</focusedcolor><label></label><texturefocus border="8">contrast-nav-focus.png</texturefocus><texturenofocus>cell.png</texturenofocus><onup>204</onup><ondown>206</ondown><onleft>205</onleft><onright>205</onright></control>
+<control type="button" id="206"><left>80</left><top>718</top><width>510</width><height>67</height><textoffsetx>22</textoffsetx><font>font13</font><textcolor>FFFFFFFF</textcolor><focusedcolor>FFFFFFFF</focusedcolor><label></label><texturefocus border="8">contrast-nav-focus.png</texturefocus><texturenofocus>cell.png</texturenofocus><onup>205</onup><ondown>207</ondown><onleft>206</onleft><onright>206</onright></control>
+<control type="button" id="207"><left>80</left><top>835</top><width>510</width><height>67</height><textoffsetx>22</textoffsetx><font>font13</font><textcolor>FFFFFFFF</textcolor><focusedcolor>FFFFFFFF</focusedcolor><label></label><texturefocus border="8">contrast-nav-focus.png</texturefocus><texturenofocus>cell.png</texturenofocus><onup>206</onup><ondown>207</ondown><onleft>207</onleft><onright>207</onright></control>
+<control type="group"><visible>Control.HasFocus(200)</visible>
+<control type="image"><left>650</left><top>226</top><width>1190</width><height>680</height><texture>purple-background.png</texture></control>
+<control type="image"><left>666</left><top>244</top><width>1158</width><height>85</height><texture>purple-nav-surface.png</texture></control>
+<control type="label"><left>696</left><top>254</top><width>860</width><height>60</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label>$ADDON[script.channelsdvr.hub 31165]</label></control>
+<control type="image"><left>696</left><top>317</top><width>202</width><height>5</height><texture>purple-nav-active.png</texture></control>
+<control type="image"><left>666</left><top>355</top><width>246</width><height>220</height><texture>purple-gap.png</texture></control>
+<control type="label"><left>692</left><top>375</top><width>160</width><height>60</height><font>font13</font><textcolor>FFE8DFF5</textcolor><label>5.1</label></control>
+<control type="label"><left>692</left><top>485</top><width>160</width><height>60</height><font>font13</font><textcolor>FFE8DFF5</textcolor><label>6.1</label></control>
+<control type="image"><left>930</left><top>355</top><width>865</width><height>100</height><texture>purple-selected.png</texture></control>
+<control type="label"><left>960</left><top>370</top><width>810</width><height>75</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label>$ADDON[script.channelsdvr.hub 31168]</label></control>
+<control type="image"><left>930</left><top>472</top><width>865</width><height>100</height><texture>purple-cell.png</texture></control>
+<control type="label"><left>960</left><top>487</top><width>810</width><height>75</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label>$ADDON[script.channelsdvr.hub 31169]</label></control>
+<control type="image"><left>666</left><top>607</top><width>1158</width><height>270</height><texture>purple-cell.png</texture></control>
+<control type="label"><left>696</left><top>633</top><width>1098</width><height>85</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label>$ADDON[script.channelsdvr.hub 31168]</label></control>
+<control type="label"><left>696</left><top>730</top><width>1098</width><height>67</height><font>font13</font><textcolor>FFF0CDFF</textcolor><label>$ADDON[script.channelsdvr.hub 31170]</label></control>
+</control>
+<control type="group"><visible>Control.HasFocus(201)</visible>
+<control type="image"><left>650</left><top>226</top><width>1190</width><height>680</height><texture>background.png</texture></control>
+<control type="image"><left>666</left><top>244</top><width>1158</width><height>85</height><texture>nav-surface.png</texture></control>
+<control type="label"><left>696</left><top>254</top><width>860</width><height>60</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label>$ADDON[script.channelsdvr.hub 31165]</label></control>
+<control type="image"><left>696</left><top>317</top><width>202</width><height>5</height><texture>nav-active.png</texture></control>
+<control type="image"><left>666</left><top>355</top><width>246</width><height>220</height><texture>gap.png</texture></control>
+<control type="label"><left>692</left><top>375</top><width>160</width><height>60</height><font>font13</font><textcolor>FFB6C8DB</textcolor><label>5.1</label></control>
+<control type="label"><left>692</left><top>485</top><width>160</width><height>60</height><font>font13</font><textcolor>FFB6C8DB</textcolor><label>6.1</label></control>
+<control type="image"><left>930</left><top>355</top><width>865</width><height>100</height><texture>selected.png</texture></control>
+<control type="label"><left>960</left><top>370</top><width>810</width><height>75</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label>$ADDON[script.channelsdvr.hub 31168]</label></control>
+<control type="image"><left>930</left><top>472</top><width>865</width><height>100</height><texture>cell.png</texture></control>
+<control type="label"><left>960</left><top>487</top><width>810</width><height>75</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label>$ADDON[script.channelsdvr.hub 31169]</label></control>
+<control type="image"><left>666</left><top>607</top><width>1158</width><height>270</height><texture>cell.png</texture></control>
+<control type="label"><left>696</left><top>633</top><width>1098</width><height>85</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label>$ADDON[script.channelsdvr.hub 31168]</label></control>
+<control type="label"><left>696</left><top>730</top><width>1098</width><height>67</height><font>font13</font><textcolor>FFFFE5A3</textcolor><label>$ADDON[script.channelsdvr.hub 31170]</label></control>
+</control>
+<control type="group"><visible>Control.HasFocus(202)</visible>
+<control type="image"><left>650</left><top>226</top><width>1190</width><height>680</height><texture>contrast-background.png</texture></control>
+<control type="image"><left>666</left><top>244</top><width>1158</width><height>85</height><texture>contrast-nav-surface.png</texture></control>
+<control type="label"><left>696</left><top>254</top><width>860</width><height>60</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label>$ADDON[script.channelsdvr.hub 31165]</label></control>
+<control type="image"><left>696</left><top>317</top><width>202</width><height>5</height><texture>contrast-nav-active.png</texture></control>
+<control type="image"><left>666</left><top>355</top><width>246</width><height>220</height><texture>contrast-gap.png</texture></control>
+<control type="label"><left>692</left><top>375</top><width>160</width><height>60</height><font>font13</font><textcolor>FFE9F7FF</textcolor><label>5.1</label></control>
+<control type="label"><left>692</left><top>485</top><width>160</width><height>60</height><font>font13</font><textcolor>FFE9F7FF</textcolor><label>6.1</label></control>
+<control type="image"><left>930</left><top>355</top><width>865</width><height>100</height><texture>contrast-selected.png</texture></control>
+<control type="label"><left>960</left><top>370</top><width>810</width><height>75</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label>$ADDON[script.channelsdvr.hub 31168]</label></control>
+<control type="image"><left>930</left><top>472</top><width>865</width><height>100</height><texture>contrast-cell.png</texture></control>
+<control type="label"><left>960</left><top>487</top><width>810</width><height>75</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label>$ADDON[script.channelsdvr.hub 31169]</label></control>
+<control type="image"><left>666</left><top>607</top><width>1158</width><height>270</height><texture>contrast-cell.png</texture></control>
+<control type="label"><left>696</left><top>633</top><width>1098</width><height>85</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label>$ADDON[script.channelsdvr.hub 31168]</label></control>
+<control type="label"><left>696</left><top>730</top><width>1098</width><height>67</height><font>font13</font><textcolor>FFFFFF98</textcolor><label>$ADDON[script.channelsdvr.hub 31170]</label></control>
+</control>
+<control type="group"><visible>Control.HasFocus(203)</visible>
+<control type="image"><left>650</left><top>226</top><width>1190</width><height>680</height><texture>teal-background.png</texture></control>
+<control type="image"><left>666</left><top>244</top><width>1158</width><height>85</height><texture>teal-nav-surface.png</texture></control>
+<control type="label"><left>696</left><top>254</top><width>860</width><height>60</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label>$ADDON[script.channelsdvr.hub 31165]</label></control>
+<control type="image"><left>696</left><top>317</top><width>202</width><height>5</height><texture>teal-nav-active.png</texture></control>
+<control type="image"><left>666</left><top>355</top><width>246</width><height>220</height><texture>teal-gap.png</texture></control>
+<control type="label"><left>692</left><top>375</top><width>160</width><height>60</height><font>font13</font><textcolor>FFD7F1EC</textcolor><label>5.1</label></control>
+<control type="label"><left>692</left><top>485</top><width>160</width><height>60</height><font>font13</font><textcolor>FFD7F1EC</textcolor><label>6.1</label></control>
+<control type="image"><left>930</left><top>355</top><width>865</width><height>100</height><texture>teal-selected.png</texture></control>
+<control type="label"><left>960</left><top>370</top><width>810</width><height>75</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label>$ADDON[script.channelsdvr.hub 31168]</label></control>
+<control type="image"><left>930</left><top>472</top><width>865</width><height>100</height><texture>teal-cell.png</texture></control>
+<control type="label"><left>960</left><top>487</top><width>810</width><height>75</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label>$ADDON[script.channelsdvr.hub 31169]</label></control>
+<control type="image"><left>666</left><top>607</top><width>1158</width><height>270</height><texture>teal-cell.png</texture></control>
+<control type="label"><left>696</left><top>633</top><width>1098</width><height>85</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label>$ADDON[script.channelsdvr.hub 31168]</label></control>
+<control type="label"><left>696</left><top>730</top><width>1098</width><height>67</height><font>font13</font><textcolor>FFB7FBE9</textcolor><label>$ADDON[script.channelsdvr.hub 31170]</label></control>
+</control>
+<control type="group"><visible>Control.HasFocus(204)</visible>
+<control type="image"><left>650</left><top>226</top><width>1190</width><height>680</height><texture>amber-background.png</texture></control>
+<control type="image"><left>666</left><top>244</top><width>1158</width><height>85</height><texture>amber-nav-surface.png</texture></control>
+<control type="label"><left>696</left><top>254</top><width>860</width><height>60</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label>$ADDON[script.channelsdvr.hub 31165]</label></control>
+<control type="image"><left>696</left><top>317</top><width>202</width><height>5</height><texture>amber-nav-active.png</texture></control>
+<control type="image"><left>666</left><top>355</top><width>246</width><height>220</height><texture>amber-gap.png</texture></control>
+<control type="label"><left>692</left><top>375</top><width>160</width><height>60</height><font>font13</font><textcolor>FFF4E1C7</textcolor><label>5.1</label></control>
+<control type="label"><left>692</left><top>485</top><width>160</width><height>60</height><font>font13</font><textcolor>FFF4E1C7</textcolor><label>6.1</label></control>
+<control type="image"><left>930</left><top>355</top><width>865</width><height>100</height><texture>amber-selected.png</texture></control>
+<control type="label"><left>960</left><top>370</top><width>810</width><height>75</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label>$ADDON[script.channelsdvr.hub 31168]</label></control>
+<control type="image"><left>930</left><top>472</top><width>865</width><height>100</height><texture>amber-cell.png</texture></control>
+<control type="label"><left>960</left><top>487</top><width>810</width><height>75</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label>$ADDON[script.channelsdvr.hub 31169]</label></control>
+<control type="image"><left>666</left><top>607</top><width>1158</width><height>270</height><texture>amber-cell.png</texture></control>
+<control type="label"><left>696</left><top>633</top><width>1098</width><height>85</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label>$ADDON[script.channelsdvr.hub 31168]</label></control>
+<control type="label"><left>696</left><top>730</top><width>1098</width><height>67</height><font>font13</font><textcolor>FFFBDC9F</textcolor><label>$ADDON[script.channelsdvr.hub 31170]</label></control>
+</control>
+<control type="group"><visible>Control.HasFocus(205)</visible>
+<control type="image"><left>650</left><top>226</top><width>1190</width><height>680</height><texture>forest-background.png</texture></control>
+<control type="image"><left>666</left><top>244</top><width>1158</width><height>85</height><texture>forest-nav-surface.png</texture></control>
+<control type="label"><left>696</left><top>254</top><width>860</width><height>60</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label>$ADDON[script.channelsdvr.hub 31165]</label></control>
+<control type="image"><left>696</left><top>317</top><width>202</width><height>5</height><texture>forest-nav-active.png</texture></control>
+<control type="image"><left>666</left><top>355</top><width>246</width><height>220</height><texture>forest-gap.png</texture></control>
+<control type="label"><left>692</left><top>375</top><width>160</width><height>60</height><font>font13</font><textcolor>FFDDEEDC</textcolor><label>5.1</label></control>
+<control type="label"><left>692</left><top>485</top><width>160</width><height>60</height><font>font13</font><textcolor>FFDDEEDC</textcolor><label>6.1</label></control>
+<control type="image"><left>930</left><top>355</top><width>865</width><height>100</height><texture>forest-selected.png</texture></control>
+<control type="label"><left>960</left><top>370</top><width>810</width><height>75</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label>$ADDON[script.channelsdvr.hub 31168]</label></control>
+<control type="image"><left>930</left><top>472</top><width>865</width><height>100</height><texture>forest-cell.png</texture></control>
+<control type="label"><left>960</left><top>487</top><width>810</width><height>75</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label>$ADDON[script.channelsdvr.hub 31169]</label></control>
+<control type="image"><left>666</left><top>607</top><width>1158</width><height>270</height><texture>forest-cell.png</texture></control>
+<control type="label"><left>696</left><top>633</top><width>1098</width><height>85</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label>$ADDON[script.channelsdvr.hub 31168]</label></control>
+<control type="label"><left>696</left><top>730</top><width>1098</width><height>67</height><font>font13</font><textcolor>FFDBF6BC</textcolor><label>$ADDON[script.channelsdvr.hub 31170]</label></control>
+</control>
+<control type="group"><visible>Control.HasFocus(206)</visible>
+<control type="image"><left>650</left><top>226</top><width>1190</width><height>680</height><texture>rose-background.png</texture></control>
+<control type="image"><left>666</left><top>244</top><width>1158</width><height>85</height><texture>rose-nav-surface.png</texture></control>
+<control type="label"><left>696</left><top>254</top><width>860</width><height>60</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label>$ADDON[script.channelsdvr.hub 31165]</label></control>
+<control type="image"><left>696</left><top>317</top><width>202</width><height>5</height><texture>rose-nav-active.png</texture></control>
+<control type="image"><left>666</left><top>355</top><width>246</width><height>220</height><texture>rose-gap.png</texture></control>
+<control type="label"><left>692</left><top>375</top><width>160</width><height>60</height><font>font13</font><textcolor>FFF3DCE4</textcolor><label>5.1</label></control>
+<control type="label"><left>692</left><top>485</top><width>160</width><height>60</height><font>font13</font><textcolor>FFF3DCE4</textcolor><label>6.1</label></control>
+<control type="image"><left>930</left><top>355</top><width>865</width><height>100</height><texture>rose-selected.png</texture></control>
+<control type="label"><left>960</left><top>370</top><width>810</width><height>75</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label>$ADDON[script.channelsdvr.hub 31168]</label></control>
+<control type="image"><left>930</left><top>472</top><width>865</width><height>100</height><texture>rose-cell.png</texture></control>
+<control type="label"><left>960</left><top>487</top><width>810</width><height>75</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label>$ADDON[script.channelsdvr.hub 31169]</label></control>
+<control type="image"><left>666</left><top>607</top><width>1158</width><height>270</height><texture>rose-cell.png</texture></control>
+<control type="label"><left>696</left><top>633</top><width>1098</width><height>85</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label>$ADDON[script.channelsdvr.hub 31168]</label></control>
+<control type="label"><left>696</left><top>730</top><width>1098</width><height>67</height><font>font13</font><textcolor>FFFFD9B9</textcolor><label>$ADDON[script.channelsdvr.hub 31170]</label></control>
+</control>
+</controls></window>

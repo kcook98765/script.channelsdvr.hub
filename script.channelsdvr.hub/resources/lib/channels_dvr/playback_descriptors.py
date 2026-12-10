@@ -18,7 +18,7 @@ class PlaybackError(Exception):
     """Closed diagnostic code only; never propagate URLs/response/exception text."""
     def __init__(self, code='metadata_rejected'):
         self.code = code if code in {'metadata_rejected', 'file_missing', 'busy',
-            'cancelled', 'timeout', 'network_error', 'unsupported_build'} else 'metadata_rejected'
+            'cancelled', 'timeout', 'network_error', 'unsupported_build', 'resume_unavailable'} else 'metadata_rejected'
         super().__init__(self.code)
 
 
@@ -56,6 +56,7 @@ class PlaybackSelection:
     identity: ChannelKey | LibraryRecording
     source_generation: int
     title: str = field(compare=False)
+    resume: bool = False
 
 
 @dataclass(frozen=True)
@@ -85,6 +86,7 @@ class PlaybackDescriptor:
     availability: str = 'UNKNOWN'
     start_from_beginning: bool = True
     resume_sync: bool = False
+    start_offset: int = 0
     art: tuple[tuple[str, str], ...] = field(default=(), repr=False)
     recording: LibraryRecording | None = None
     resolved_label: str | None = field(default=None, repr=False)
@@ -164,7 +166,7 @@ def m3u(body):
         raise PlaybackError() from None
 
 
-def recording_url(origin, selected, file, public_recordings):
+def recording_episode(selected, file, public_recordings):
     """public_recordings MUST be the fixed ?source=recordings request context.
 
     Existing internal-file rows deliberately have unknown display provenance.
@@ -186,7 +188,21 @@ def recording_url(origin, selected, file, public_recordings):
     if 'program_id' in public:
         require(type(file.get('Airing')) is dict and type(public['program_id']) is str
                 and bool(public['program_id']) and file['Airing'].get('ProgramID') == public['program_id'])
-    return media_url(origin, '/dvr/files/' + component(rid) + '/hls')
+    return public
+
+
+def recording_url(origin, selected, file, public_recordings):
+    recording_episode(selected, file, public_recordings)
+    return media_url(origin, '/dvr/files/' + component(selected.file_id) + '/hls')
+
+
+def resume_position(public, file):
+    offset, duration = public.get('playback_time'), public.get('duration')
+    if (public.get('watched') is not False or type(offset) is not int
+            or type(duration) not in (float, int) or not math.isfinite(duration)
+            or not 0 < offset < min(duration, file['Duration'])):
+        raise PlaybackError('resume_unavailable')
+    return offset
 
 
 def live_url(origin, key, channels, devices, playlist):

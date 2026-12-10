@@ -33,23 +33,26 @@ From the repository root, the documented runner invocation is:
 python3 -B tools/test_offline.py --quiet
 ```
 
-The public scope is an **explicit 15-module subset with 372 declared
-test methods**. This is a scope declaration, not a claim that 372 tests have run
-or passed. It omits broader Dashboard UI, recovery, lifecycle and archive-dependent
-cohorts; it must not be described as full test discovery or full acceptance.
+The guarded suite uses an explicit module list in `tools/test_offline.py`.
+It includes Dashboard focus, remote navigation, Kodi Favourites, bookmark
+storage, connection config, and playback adapters and ownership. It does not
+discover private workstation tests or start Kodi. Output and a JSON summary
+land in **`.local/test-results/`**, excluded from Git. Failures, import errors,
+and blocked network or process operations make the command exit nonzero.
 
-The exact module names are in `MODULES` in the runner. It does not discover other
-tests from the local development archive. Complete output and a JSON summary are
-written to **`.local/test-results/`**, excluded from Git. Any test failure, import
-error or blocked network/process operation makes the command exit nonzero.
+The temporary Git repository tests for package provenance intentionally need
+to run Git subprocesses and are kept outside that guard. Run them separately:
+
+```sh
+PYTHONPATH=script.channelsdvr.hub/resources/lib:tests python3 -B -m unittest test_packager_provenance -v
+```
 
 The initial repository intentionally omits workstation validation tools, live API
 experiments and historical fixtures. A clone does not require those private files.
 
 ## Focused Dashboard regressions (issues #4 and #7)
 
-`tests/test_dashboard.py` is a separate targeted cohort, **not** part of the
-15-module public runner above. Run the affected Dashboard/owner/config/package/live
+Run the affected Dashboard/owner/config/package/live
 paths, including the reconciled connection parser, with explicit fakes:
 
 ```sh
@@ -87,7 +90,7 @@ Do not run it under the public runner's subprocess-forbidding guard or confuse i
 fixture commits with changes to the source repository. Static checks require a
 matched Omega interpreter, Kodistubs and checker/cache; `--branch omega` alone does
 not select stubs. For private qualification use the exact reviewed, committed
-add-on root (currently numeric `0.2.1`), checking for retained-version
+add-on root (currently numeric `0.3.0`), checking for retained-version
 collisions first. Preserve the add-on ID, profile and operation history. Source/ZIP
 digests and native evidence stay private. Static/fake-GUI passes are not native
 qualification or a release; prior `0.1.2` / `0.1.3~issue4` evidence does not qualify

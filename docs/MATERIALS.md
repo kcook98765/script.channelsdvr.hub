@@ -35,3 +35,9 @@ endorsement, provider permission or content authorization is claimed. Runtime
 metadata/artwork/streams require the user's own authorization and entitlements.
 
 Project support: https://github.com/kcook98765/script.channelsdvr.hub/issues .
+
+The 0.3.0 screenshot gallery contains original captures of the Hub running in
+Kodi 21.3 at 1920×1080. The examples use a synthetic local DVR with fictional
+listings, names, inventory and passes. The illustrative Guide poster is
+geometric fixture art. The screenshots do not include third-party programme
+art, stream frames, real DVR data, addresses or credentials.

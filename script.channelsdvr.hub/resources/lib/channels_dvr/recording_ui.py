@@ -9,6 +9,7 @@ from .pass_ui import PassPreviewUI, _programme_scope
 from .recording_worker import RecordingResult, RecordingWorker
 from .operation_storage import normalize_profile
 from .ui_text import FALLBACK, text
+from .dvr_write_controls import RECORD_CREATE, RECORD_CANCEL
 from .ui_operation_errors import error_message, state_label, uncertainty
 from .ui_menu import command
 from .ui_modal import dialog_for
@@ -16,6 +17,11 @@ from .ui_routes import presentation_scope
 
 
 class RecordingUI:
+    def _confirm_start(self, event):
+        formatter = getattr(self.window, 'time_display', None)
+        legacy = event_start(event)  # preserve the existing validation contract
+        return formatter.stamp(event.start) if formatter else legacy
+
     def __init__(self, window) -> None:
         self.window = window
         self.worker: RecordingWorker | None = None
@@ -71,7 +77,7 @@ class RecordingUI:
                 # Kodi Omega getAddonInfo('profile') + xbmcvfs.translatePath.
                 # This only obtains the owned path; no filesystem I/O on owner.
                 profile = normalize_profile(xbmcvfs.translatePath(self.window._addon.getAddonInfo("profile")))
-                self.worker = RecordingWorker(config, profile)
+                self.worker = RecordingWorker(config, profile, write_allowed=self.window._dvr_write_policy.allows)
             except Exception:
                 dialog_for(self.window, xbmcgui).ok(self.t('recording'), self.t('profile_blocked'))
                 return None
@@ -88,6 +94,9 @@ class RecordingUI:
 
     def request(self, schedule: bool) -> None:
         self.window._dispatcher.assert_owner()
+        if schedule and not self.window.dvr_write_allowed(RECORD_CREATE):
+            dialog_for(self.window, xbmcgui).ok(self.t('recording'), self.t('dvr_operation_disabled'))
+            return
         event = self.window.selected_indexed_event() if self.window.view == "Guide" else None
         if schedule and event is None:
             dialog_for(self.window, xbmcgui).ok(self.t('recording'), self.t('future_selection'))
@@ -106,6 +115,19 @@ class RecordingUI:
             self._presentation = presentation_scope(self.window)
             if schedule:
                 self._prepare_context = context
+
+    def request_manual(self, timer, channel) -> None:
+        self.window._dispatcher.assert_owner()
+        if not self.window.dvr_write_allowed(RECORD_CREATE):
+            dialog_for(self.window, xbmcgui).ok(self.t('recording'), self.t('dvr_operation_disabled'))
+            return
+        worker = self._get_worker()
+        if worker is None:
+            return
+        if worker.submit("manual_schedule", timer=timer, channel=channel, confirmed=True):
+            self._presentation = presentation_scope(self.window)
+        else:
+            dialog_for(self.window, xbmcgui).ok(self.t('recording'), self.t('pending_operation'))
 
     def _prepared_current(self, worker: RecordingWorker | None, event) -> bool:
         if worker is None:
@@ -156,14 +178,14 @@ class RecordingUI:
             try:
                 confirmed = dialog_for(self.window, xbmcgui).yesno(
                     self.t('schedule_question'), self.t('schedule_confirm',
-                        title=display_text(result.event.title, 80, getattr(self.window, 'strings', FALLBACK)) or self.t('untitled'), start=event_start(result.event)))
+                        title=display_text(result.event.title, 80, getattr(self.window, 'strings', FALLBACK)) or self.t('untitled'), start=self._confirm_start(result.event)))
             except Exception:
                 self.close()
                 return
             # Scope dismissal is never confirmation. Recheck both modal boundaries.
             if not self._prepared_current(worker, result.event):
                 self.close()
-            elif confirmed is True:
+            elif confirmed is True and self.window.dvr_write_allowed(RECORD_CREATE):
                 if not worker.submit("schedule", token=result.token, confirmed=True):
                     self.close()
             else:
@@ -187,11 +209,18 @@ class RecordingUI:
             if choice == 'status' and self.worker is worker and self._current_config() == worker.config:
                 worker.submit("status")
         elif result.state == "owned" and result.can_cancel and result.error is None:
-            choice = self._choose(self.t('recording_owned_heading'),
-                                  (('cancel', self.t('cancel_this')), ('status', self.t('status_read'))))
+            if result.operation == "manual_schedule":
+                dialog_for(self.window, xbmcgui).ok(self.t('manual_timer_heading'), self.t('manual_timer_saved'))
+                if self.worker is not worker or self._presentation is not presentation_scope(self.window):
+                    return
+            entries = (('status', self.t('status_read')),)
+            if self.window.dvr_write_allowed(RECORD_CANCEL):
+                entries = (('cancel', self.t('cancel_this')),) + entries
+            choice = self._choose(self.t('recording_owned_heading'), entries)
             if choice == 'cancel':
                 confirmed = dialog_for(self.window, xbmcgui).yesno(self.t('cancel_question'), self.t('cancel_confirm'))
-                if confirmed is True and self.worker is worker and self._current_config() == worker.config:
+                if (confirmed is True and self.worker is worker and self._current_config() == worker.config
+                        and self.window.dvr_write_allowed(RECORD_CANCEL)):
                     worker.submit("cancel", token=result.token, confirmed=True)
                 elif self._current_config() != worker.config:
                     self.close()

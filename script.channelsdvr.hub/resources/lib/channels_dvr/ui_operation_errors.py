@@ -2,6 +2,7 @@
 from .ui_text import FALLBACK, text
 
 _COMMON = {
+    'write_disabled': 'dvr_operation_disabled',
     'checkpoint_failed': 'write_storage', 'binding_mismatch': 'error_binding',
     'confirmation_required': 'error_confirmation', 'expired': 'error_expired',
     'closed': 'error_closed', 'operation_in_progress': 'pending_operation',
@@ -24,6 +25,7 @@ _PROGRAMME = {
     'ineligible': 'error_ineligible',
 }
 _RECORDING = {
+    'manual_build_unsupported': 'manual_timer_unsupported',
     'invalid_airing': 'error_selection', 'near_start': 'error_recording_near',
     'baseline_conflict': 'error_recording_conflict', 'duplicate_blocked': 'error_recording_duplicate',
     'history_limit': 'error_recording_duplicate', 'ownership_unverified': 'error_recording_ownership',

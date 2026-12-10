@@ -128,10 +128,11 @@ def successor(raw, binding, actual, reads):
                         # A legacy no-op burn can predate HTTP entirely. Matching
                         # the original Name supplies no evidence of that PUT.
                         need(planned != before.payload()['Name'], 'stale')
-                    contracts.validate_readback(before, after, entry['operation'], planned_name=planned)
+                    body = entry['body'] if entry['operation'] in {'padding', 'scope'} else None
+                    contracts.validate_readback(before, after, entry['operation'], planned_name=planned, planned_body=body)
                     if complete_wire:
                         contracts.validate_mutation(before, SparseMutationReply.parse(wire_payload(entry['wire'])),
-                                                    after, entry['operation'], planned_name=planned)
+                                                    after, entry['operation'], planned_name=planned, planned_body=body)
                     _accept(result, entry, after, None)
                 result['history'][pending]['state'] = 'complete'
                 result['pending'] = None

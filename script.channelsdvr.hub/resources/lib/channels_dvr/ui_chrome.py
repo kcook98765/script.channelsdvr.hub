@@ -4,6 +4,7 @@ from types import MappingProxyType
 
 from .dvr_ui import TABS as DVR_TABS
 from .guide_render import RenderMemo
+from .hub_theme import DEFAULT as DEFAULT_THEME
 from .ui_activation import ButtonActivation, ShortcutActivation
 from .ui_hits import ContentHits
 from .ui_navigation import DESTINATIONS, SELECTION_COMMANDS, command_label, execute_command
@@ -34,8 +35,9 @@ SHORTCUTS = {INFO: 'selection.info', CONTEXT: 'window.actions',
 
 
 class WindowChrome:
-    def __init__(self, window):
+    def __init__(self, window, *, theme=DEFAULT_THEME):
         self.w = window
+        self.theme = theme
         self.memo = RenderMemo()
         self.presented: Mapping[int, ButtonActivation] = MappingProxyType({})
         self.layout = object()
@@ -184,8 +186,6 @@ class WindowChrome:
             return CONTENT
         if self.w.view == 'DVR' and (tab := self._active_tab()) in self.presented:
             return tab
-        if self.w.view == 'Guide' and 304 in self.presented:
-            return 304  # Search/Settings remain reachable without a channel.
         active = next((i for i in NAV if i in self.presented and DESTINATIONS[NAV[i]] == self.w.view), None)
         return active if active is not None else next(iter(self.presented), None)
 
@@ -203,13 +203,19 @@ class WindowChrome:
         if target is not None:
             self._set_focus(target)
 
+    def focus_active_primary(self):
+        ident = next((i for i in NAV if i in self.presented
+                      and DESTINATIONS[NAV[i]] == self.w.view), None)
+        if ident is not None:
+            self._set_focus(ident)
+
     def restore(self, origin):
         if not self.w._closed and self.focus() is not None:
             self.initialize_focus(origin)
 
     def available(self):
         w = self.w
-        visible = {ident: (code, label) for ident, code in NAV.items() if w.view != 'Guide'
+        visible = {ident: (code, label) for ident, code in NAV.items()
                    if (label := command_label(w, code)) is not None}
         tabs = SEARCH_TABS if w.view == 'Search' else TABS
         visible.update({ident: (code, label) for ident, code in tabs.items()
@@ -256,10 +262,7 @@ class WindowChrome:
             committed = True
             for method, args in required:
                 committed = self.memo.best_effort(control, method, *args) and committed
-            if shown and committed:
-                active = NAV.get(ident) == 'view.' + w.view.lower() or ident == active_tab
-                self.memo.best_effort(control, 'setTextColor', 'FFDEB560' if active else 'FFFFFFFF')
-            else:
+            if not shown or not committed:
                 available.pop(ident, None)
                 if shown:
                     self.memo.best_effort(control, 'setEnabled', False)
@@ -313,8 +316,8 @@ class WindowChrome:
             if self.w.view == 'Guide':
                 self.w.render()  # Rebind preview to the clicked airing before opening details.
             self._set_focus(CONTENT)
-            # This is intentionally a new selection. Only normal read/open is
-            # dispatched, never the former selection's toolbar intent.
+            # Open details of the exact clicked airing, without invoking
+            # the optional OK-to-Watch shortcut.
             return execute_command(self.w, gui, 'selection.open')
         label = command_label(self.w, code)
         if label is None or not activation.matches(self._activation(ident, code, label)):
@@ -322,6 +325,12 @@ class WindowChrome:
         return execute_command(self.w, gui, code, origin=ident,
                                guide_ok=(self.w.view == 'Guide' and code == 'selection.activate'
                                          and ident == focus == CONTENT))
+
+    def _at_top_content(self):
+        if self.w.view == 'Guide':
+            guide = self.w.guide
+            return bool(guide.channels) and guide.selection.channel == guide.channels[0].key
+        return self.w._content_edge(UP)
 
     def action(self, activation, gui=None):
         action = activation.action if type(activation) is ShortcutActivation else activation
@@ -386,7 +395,7 @@ class WindowChrome:
             # Reach tabs and local selectors from any page without traversing
             # a large catalogue or changing the content cursor behind focus.
             target = SOURCE if action == RIGHT and SOURCE in rail else category
-        elif action == UP and nav and self.w._content_edge(UP):
+        elif action == UP and nav and self._at_top_content():
             target = category
         elif action == DOWN and rail and self.w._content_edge(DOWN):
             target = rail[0]

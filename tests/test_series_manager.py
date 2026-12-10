@@ -28,6 +28,25 @@ from channels_dvr.series_contracts import rename_payload
 from channels_dvr.ui_text import FALLBACK, IDS, capture
 from channels_dvr.ui_navigation import LABELS
 
+class SeriesTimeDisplayTests(unittest.TestCase):
+    def test_episode_receipt_formats_wall_time_without_treating_duration_as_time(self):
+        from channels_dvr.series_manager_presentation import episode_details, episode_label
+        from datetime import datetime, timezone
+
+        record = {'Title': 'Fixture', 'Time': 1793000000, 'Duration': 3600}
+        row = SimpleNamespace(index=0, payload=lambda: record)
+        def user_time(stamp):
+            return datetime.fromtimestamp(stamp, timezone.utc).strftime('%I:%M %p')
+        observed = record['Time'] - 60
+        self.assertIn(user_time(record['Time']), episode_label(row, FALLBACK, user_time))
+        details = episode_details(row, observed, FALLBACK, user_time)
+        for moment in (record['Time'], record['Time']+record['Duration'], observed):
+            self.assertIn(user_time(moment), details)
+        self.assertIn('3600', details)
+        self.assertNotIn('UTC', details)
+        self.assertEqual(row.payload(), {'Title': 'Fixture', 'Time': 1793000000, 'Duration': 3600})
+
+
 CONFIG = DevelopmentConfig('http://192.0.2.20:8089')
 BINDING = profile_binding(CONFIG.origin, CONFIG.namespace, CONFIG.expected_version)
 NOW = 1793000000
@@ -54,6 +73,9 @@ class FakeBackend:
         self.internal = []
         self.public = []
         self.preview = []
+        self.lineup = ['qualified-catalog-double']
+        self.scopes = []
+        self.teams = []
         self.writes = []
         self.store = None
         self.on_write = None
@@ -74,9 +96,13 @@ class FakeBackend:
                 return deepcopy(backend.internal)
             def public_jobs(self): return deepcopy(backend.public)
             def rule_detail(self, key): return deepcopy(next((r for r in backend.rows if r['ID'] == key), None))
-            def public_channels(self): return ['qualified-catalog-double']
+            def public_channels(self): return deepcopy(backend.lineup)
             def guide_window(self, start): return ['qualified-guide-double', start]
             def preview(self, plan): return deepcopy(backend.preview)
+            def team_groups(self, query): return deepcopy(backend.teams)
+            def preview_scope(self, body):
+                backend.scopes.append(deepcopy(body['EQ']))
+                return deepcopy(backend.preview)
             def mutate(self, proof, *, capture):
                 root = OperationStore.inspect(backend.store.store._profile, Scope.SERIES)
                 pending = decode(root.payload)
@@ -86,7 +112,8 @@ class FakeBackend:
                 consume_dispatch(proof, self.binding)
                 backend.writes.append(proof.operation)
                 if proof.operation == 'create':
-                    row = dict(ID='created-ID', **json.loads(proof.body), Paused=False,
+                    key = 'created-ID' if not any(r['ID']=='created-ID' for r in backend.rows) else 'created-ID-2'
+                    row = dict(ID=key, **json.loads(proof.body), Paused=False,
                                NumJobs=len(backend.internal), Priority=0, UpdatedAt=2)
                     backend.rows.append(row)
                     reply = deepcopy(row)
@@ -103,6 +130,15 @@ class FakeBackend:
                             assert set(new) == set(row)
                             assert all(new[k] == row[k] for k in row if k != 'Name')
                             row['Name'] = new['Name']
+                        elif proof.operation == 'scope':
+                            new = json.loads(proof.body)
+                            assert set(new) == set(row) and all(new[k] == row[k] for k in row if k != 'EQ')
+                            row.update(new)
+                        elif proof.operation == 'padding':
+                            new = json.loads(proof.body)
+                            assert set(new) == set(row)
+                            assert all(new[k] == row[k] for k in row if k not in ('PaddingStart', 'PaddingEnd'))
+                            row.update(new)
                         else:
                             row['Paused'] = proof.operation == 'pause'
                         row['UpdatedAt'] += 1
@@ -191,6 +227,176 @@ class ManagerTests(unittest.TestCase):
         self.assertEqual(self.store.record('rule-A')['last']['FutureMetadata'], {'significant': [None, False, 0, 'value']})
         self.assertEqual(len(self.store.root['history']), 5)
 
+    def test_padding_save_preserves_conditions_retention_and_unknown_fields(self):
+        original = self.backend.rows[0]
+        original.update(KeepOnly='last', KeepNum=3, PaddingStart=-60, Unknown=[None, False, 0])
+        self.adopt()
+        baseline = deepcopy(original)
+        view = self.commands.details('rule-A')
+        self.assertIn('padding', view.actions)
+        self.commands.execute('padding', token=view.token, confirmed=True, padding={'PaddingEnd': -120})
+        self.assertEqual(self.backend.rows[0], dict(baseline, UpdatedAt=baseline['UpdatedAt']+1, PaddingEnd=-120))
+        self.assertEqual(self.backend.writes, ['padding'])
+        self.assertIsNone(self.store.root['pending'])
+
+    def test_scope_requires_preview_and_saves_only_previewed_fields(self):
+        self.adopt()
+        self.backend.lineup = [{'number':'28.1'}]
+        before = deepcopy(self.backend.rows[0])
+        initial = self.commands.details('rule-A')
+        with self.assertRaises(ManagerError):
+            self.commands.execute('scope', token=initial.token, confirmed=True)
+        initial = self.commands.details('rule-A')
+        preview = self.commands.scope_preview(token=initial.token, new_only=True, channel='28.1')
+        self.assertEqual(preview.scope, (True,'28.1',0))
+        self.assertEqual(self.backend.writes, [])
+        self.assertEqual(self.backend.rows[0], before)
+        self.commands.abort()
+        with self.assertRaises(ManagerError):
+            self.commands.execute('scope', token=preview.token, confirmed=True)
+        initial = self.commands.details('rule-A')
+        preview = self.commands.scope_preview(token=initial.token, new_only=True, channel='28.1')
+        self.commands.execute('scope', token=preview.token, confirmed=True)
+        expected = before['EQ'] | {'Tags':'New','Channel':'28.1'}
+        self.assertEqual(self.backend.rows[0], dict(before, EQ=expected, UpdatedAt=before['UpdatedAt']+1))
+        self.assertEqual(self.backend.writes, ['scope'])
+        self.assertEqual(self.backend.scopes, [expected,expected])
+        self.assertIsNone(self.store.root['pending'])
+        self.assertIn('scope', self.commands.details('rule-A').actions)
+
+    def test_team_picker_uses_only_exact_groups_and_rechecks_before_save(self):
+        self.backend.teams = [
+            {'ID':'programme','Name':'Seattle Seahawks'},
+            {'ID':'TEAM-58','Name':'Seattle Seahawks'},
+            {'ID':'TEAM-58','Name':'Seattle Seahawks'},
+            {'ID':'TEAM-11','Name':'Conflicting A'},
+            {'ID':'TEAM-11','Name':'Conflicting B'},
+            {'ID':'TEAM-extra/else','Name':'Invalid'},
+            {'ID':'TEAM-59','Name':'Seattle Seahawks'},
+        ]
+        first = self.commands.team_search(query='Seattle')
+        self.assertEqual(first.teams, (('58','Seattle Seahawks'),('59','Seattle Seahawks')))
+        before = deepcopy(self.backend.rows)
+        values = dict(family='team',name='Seattle Seahawks',match='58',new_only=True,channel='')
+        chosen = self.commands.prepare_scoped(**values,team_token=first.token)
+        self.assertEqual(chosen.plan.body()['EQ'], {'TeamIDs':'58','Tags':'New'})
+        self.assertEqual(self.backend.rows,before)
+        self.backend.teams = self.backend.teams[-1:]
+        with self.assertRaises(ManagerError):
+            self.commands.execute('create', token=chosen.token, confirmed=True)
+        self.assertEqual(self.backend.writes, [])
+
+    def test_team_search_query_is_plain_bounded_and_url_has_one_named_route(self):
+        from channels_dvr.series_http import search_suffix
+        self.assertEqual(search_suffix("St. John's"), '?q=St.+John%27s&limit=24')
+        for invalid in ("TeamID=x", "x&limit=99999", "x/../../a", "a"*81, ""):
+            with self.assertRaises(ValueError):
+                search_suffix(invalid)
+
+    def test_create_team_and_advanced_require_exact_preview_and_keep_all(self):
+        self.backend.lineup = [{'number':'28.1'}]
+        for family, match, cond in (('team','5081','TeamIDs'),('advanced','Title fixture','Title')):
+            options = dict(family=family, name=family, match=match, new_only=True, channel='28.1')
+            review = self.commands.prepare_scoped(**options)
+            self.assertEqual(review.preview, '0')
+            self.assertEqual(review.plan.body()['EQ'], {cond:match, 'Tags':'New', 'Channel':'28.1'})
+            self.assertEqual(review.plan.body()['KeepOnly'], '')
+            self.assertEqual(review.plan.body()['KeepNum'], 0)
+            previous = len(self.backend.writes)
+            self.commands.abort()
+            with self.assertRaises(ManagerError):
+                self.commands.execute('create', token=review.token, confirmed=True)
+            self.assertEqual(len(self.backend.writes), previous)
+            review = self.commands.prepare_scoped(**options)
+            self.commands.execute('create', token=review.token, confirmed=True)
+            self.assertEqual(self.backend.rows[-1]['EQ'], {cond:match, 'Tags':'New', 'Channel':'28.1'})
+            self.assertEqual(self.store.record(self.backend.rows[-1]['ID'])['provenance'], 'created')
+
+    def test_custom_create_rejects_wrong_build_and_missing_channel(self):
+        options = dict(family='advanced', name='Name', match='Exact title', new_only=False, channel='28.1')
+        self.backend.actual = '2026.11.01.0000'
+        with self.assertRaises(ManagerError):
+            self.commands.prepare_scoped(**options)
+        self.backend.actual = '2026.10.24.0621'
+        self.backend.lineup = [{'number':'28.1', 'hidden':True}]
+        with self.assertRaises(ManagerError):
+            self.commands.prepare_scoped(**options)
+        self.assertEqual(self.backend.writes, [])
+        self.assertEqual(self.backend.scopes, [])
+
+    def test_team_scope_preserves_team_identity_and_does_not_offer_other_writes(self):
+        self.backend.rows[0]['EQ'] = {'TeamIDs': 'team-123', 'Tags':'New'}
+        self.backend.lineup = [{'number': '28.1'}]
+        self.adopt()
+        before = deepcopy(self.backend.rows[0])
+        details = self.commands.details('rule-A')
+        self.assertEqual(details.actions, ('scope',))
+        preview = self.commands.scope_preview(token=details.token, new_only=False, channel='28.1')
+        self.assertEqual(preview.scope, (False,'28.1',0))
+        self.assertEqual(self.backend.writes, [])
+        self.commands.execute('scope', token=preview.token, confirmed=True)
+        self.assertEqual(self.backend.rows[0], dict(before, UpdatedAt=2,
+            EQ={'TeamIDs':'team-123','Channel':'28.1'}))
+        view = self.commands.details('rule-A')
+        with self.assertRaises(ManagerError):
+            self.commands.execute('remove', token=view.token, confirmed=True)
+        self.assertEqual(self.backend.writes, ['scope'])
+
+    def test_advanced_title_update_preserves_channel_tags_and_all_other_settings(self):
+        self.backend.rows[0]['EQ'] = {'Title':'Test A','Channel':'28.1','Tags':'New'}
+        self.backend.lineup = [{'number': '28.1'}]
+        self.adopt()
+        before = deepcopy(self.backend.rows[0])
+        details = self.commands.details('rule-A')
+        preview = self.commands.scope_preview(token=details.token, title='Test B')
+        self.assertEqual(preview.scope, ('Test B',0))
+        self.commands.abort()
+        with self.assertRaises(ManagerError):
+            self.commands.execute('scope', token=preview.token, confirmed=True)
+        self.assertEqual(self.backend.writes, [])
+        details = self.commands.details('rule-A')
+        preview = self.commands.scope_preview(token=details.token, title='Test B')
+        self.commands.execute('scope', token=preview.token, confirmed=True)
+        self.assertEqual(self.backend.rows[0], dict(before, UpdatedAt=2, EQ=before['EQ']|{'Title':'Test B'}))
+        self.assertEqual(self.backend.writes, ['scope'])
+
+    def test_team_and_advanced_edits_stay_closed_with_retention_or_unqualified_build(self):
+        for condition in ({'TeamIDs':'team-123'},{'Title':'Test A'}):
+            row = full()
+            row.update(EQ=condition, KeepOnly='last', KeepNum=3)
+            self.backend.rows = [row]
+            self.assertEqual(self.commands.details('rule-A').actions, ())
+            row.update(KeepOnly='',KeepNum=0)
+            self.backend.actual = '2026.11.01.0000'
+            self.assertEqual(self.commands.details('rule-A').actions, ())
+            self.backend.actual = '2026.10.24.0621'
+        self.assertEqual(self.backend.writes, [])
+
+    def test_scope_blocks_ambiguous_channel_and_drift_between_preview_and_save(self):
+        self.adopt()
+        initial = self.commands.details('rule-A')
+        self.backend.lineup = [{'number':'28.1'}]*2
+        with self.assertRaises(ManagerError):
+            self.commands.scope_preview(token=initial.token, new_only=True, channel='28.1')
+        self.assertEqual(self.backend.scopes, [])
+        self.backend.lineup.pop()
+        initial = self.commands.details('rule-A')
+        preview = self.commands.scope_preview(token=initial.token, new_only=True, channel='28.1')
+        self.backend.rows[0]['KeepNum'] = 2
+        with self.assertRaises(Exception):
+            self.commands.execute('scope', token=preview.token, confirmed=True)
+        self.assertEqual(self.backend.writes, [])
+
+    def test_padding_rejects_noop_invalid_ranges_and_retention_before_intent(self):
+        self.adopt()
+        for draft in ({'PaddingEnd': self.backend.rows[0]['PaddingEnd']}, {'PaddingEnd': True},
+                      {'PaddingEnd': -18001}, {'PaddingEnd': 18001}, {'KeepNum': 5}, {}):
+            view = self.commands.details('rule-A')
+            with self.assertRaises(ManagerError):
+                self.commands.execute('padding', token=view.token, confirmed=True, padding=draft)
+        self.assertEqual(self.backend.writes, [])
+        self.assertEqual(len(self.store.root['history']), 1)
+
     def test_unmanaged_update_blocked(self):
         view = self.commands.details('rule-A')
         with self.assertRaises(ManagerError):
@@ -206,7 +412,7 @@ class ManagerTests(unittest.TestCase):
         view = self.commands.details('rule-A')
         self.assertEqual(view.actions, ('refresh_consent',))
         self.commands.execute('refresh_consent', token=view.token, confirmed=True)
-        self.assertEqual(self.commands.details('rule-A').actions, ('rename', 'pause', 'remove'))
+        self.assertEqual(self.commands.details('rule-A').actions, ('rename', 'padding', 'pause', 'remove', 'scope'))
         self.assertEqual(self.store.record('rule-A')['initial']['Name'], 'Provider title')
 
     def test_source_actual_drift_blocks_before_intent(self):
@@ -222,7 +428,7 @@ class ManagerTests(unittest.TestCase):
         self.assertEqual(self.commands.details('rule-A').actions, ())
 
     def test_advanced_nonseries_conditions_readonly(self):
-        for changed in ({'EQ': {'Title': 'same name'}}, {'GT': {'Time': NOW}},
+        for changed in ({'EQ': {'Title': 'same name', 'Genres':'Drama'}}, {'GT': {'Time': NOW}},
                         {'EQ': {'SeriesID': 'SH000001', 'ProgramID': 'specific'}}):
             row = full(); row.update(changed)
             self.backend.rows = [row]
@@ -310,6 +516,26 @@ class ManagerTests(unittest.TestCase):
     def test_actual_public_lowercase_pair_qualifies_future_inactivity(self):
         internal = dict(ID='j', RuleID='rule-A', Time=NOW+1000, Duration=900)
         self.assertEqual(associated_inactive([internal], [visible(internal)], 'rule-A', NOW), ('j',))
+
+    def test_ended_failed_unowned_job_excluded_only_with_exact_terminal_proof(self):
+        job = dict(ID='failed', RuleID='', Time=NOW-1000, Duration=900,
+                   Failed=True, Dead=True, FileID='')
+        public = dict(id='failed', start_time=NOW-1000, end_time=NOW-100)
+        self.assertEqual(associated_inactive([job], [public], 'rule-A', NOW), ())
+        for left, right, at in (
+            (dict(job, Failed=False), [public], NOW),
+            (dict(job, Dead=False), [public], NOW),
+            (dict(job, Recording=True), [public], NOW),
+            (dict(job, FileID='file'), [public], NOW),
+            ({k:v for k,v in job.items() if k!='RuleID'}, [public], NOW),
+            (dict(job, RuleID='rule-A'), [public], NOW),
+            (job, [dict(public, rule_id='rule-A')], NOW),
+            (job, [dict(public, item={'file_id':'file'})], NOW),
+            (job, [dict(public, end_time=NOW-99)], NOW),
+            (job, [], NOW), (job, [public], NOW-95),
+        ):
+            with self.assertRaises(ManagerError):
+                associated_inactive([left], right, 'rule-A', at)
 
     def test_response_preserved_and_pending_survives_transport_uncertainty(self):
         self.adopt()
@@ -819,6 +1045,30 @@ class UITests(unittest.TestCase):
         self.answers = [1]
         self.ui.poll()
         self.assertEqual(self.calls[-1][0], 'abort')
+    def test_padding_review_only_queues_the_exact_field_after_explicit_yes(self):
+        self.answers = [0]
+        self.ui.request()
+        row = rule_rows([full()])[0]
+        for confirmed in (False, True):
+            self.answers = [0, 1]
+            self.results = [ManagerView('details', row=row, token='a'*64, actions=('padding',))]
+            original = self.ui._modal
+            def modal(generation, method, *args, **kwargs):
+                if method == 'input':
+                    self.assertEqual(kwargs['defaultt'], '0')
+                    return '-90'
+                if method == 'yesno':
+                    self.assertEqual(kwargs['defaultbutton'], 10)
+                    self.assertIn('0 → -90 seconds', args[1])
+                    self.assertIn('earlier than the listed end', args[1])
+                    return confirmed
+                return original(generation, method, *args, **kwargs)
+            self.ui._modal = modal
+            self.ui.poll()
+            self.ui._modal = original
+            self.assertEqual(self.calls[-1], ('padding', {'token':'a'*64, 'confirmed':True,
+                'padding':{'PaddingEnd': -90}}) if confirmed else ('abort', {}))
+
     def test_disconnect_before_result_revokes_ui(self):
         self.answers = [0]
         self.ui.request()
@@ -1188,3 +1438,93 @@ class WorkerTests(unittest.TestCase):
             self.assertEqual(root['history'][-1]['returned_id'], 'rule-A')
             self.assertEqual(root['history'][-1]['state'], 'complete')
             self.assertTrue(root['records'][0]['last']['Paused'])
+
+
+class PassPermissionTests(unittest.TestCase):
+    def setUp(self):
+        # The owning integration adds the localized copy; inject deterministic copy here.
+        override = patch('channels_dvr.ui_text.FALLBACK', dict(FALLBACK, dvr_operation_disabled='DVR writes off'))
+        override.start()
+        self.addCleanup(override.stop)
+
+    def test_programme_transport_rechecks_the_exact_permission_after_final_proof(self):
+        from unittest.mock import Mock
+        from channels_dvr.pass_write_permissions import CREATE, REMOVE
+        from channels_dvr.programme_pass_commands import ProgrammeCommand, ProgrammeError
+        from channels_dvr.programme_pass_http import ProgrammePassClient
+
+        for operation, key, independent in (('create', CREATE, REMOVE), ('remove', REMOVE, CREATE)):
+            with self.subTest(operation=operation):
+                enabled = {CREATE, REMOVE}
+                permit = Mock(side_effect=lambda name: name in enabled)
+                opener = Mock()
+                client = ProgrammePassClient(CONFIG.origin, namespace=CONFIG.namespace,
+                    expected_version=CONFIG.expected_version, opener=opener, write_allowed=permit)
+                client._verified = True
+                command = object.__new__(ProgrammeCommand)
+                command.client, command.identity = client, 'rule-A'
+                command.plan = SimpleNamespace(validate=lambda: None, body=lambda: {})
+                command.admit = Mock(side_effect=lambda *_: enabled.remove(key))
+                with self.assertRaises(ProgrammeError) as error:
+                    client._send(operation, command=command, confirmed=True)
+                self.assertEqual(error.exception.code, 'dvr_operation_disabled')
+                self.assertIn(independent, enabled)
+                command.admit.assert_called_once()
+                permit.assert_called_once_with(key)
+                opener.open.assert_not_called()
+
+    def test_programme_read_only_preview_and_status_remain_with_writes_denied(self):
+        from unittest.mock import Mock
+        from channels_dvr.programme_pass_ui import ProgrammePassUI
+
+        dialog = Mock()
+        worker = Mock()
+        config, scope, event = object(), object(), object()
+        ui = ProgrammePassUI(assert_owner=lambda: None, dialog=lambda: dialog, profile=lambda: 'profile',
+                              config=lambda: config, context=lambda: (scope, event, True),
+                              worker_factory=lambda *_: worker, write_allowed=lambda key: False,
+                              strings=dict(FALLBACK, dvr_operation_disabled='DVR writes off'))
+        ui.request(prepare=True)
+        dialog.ok.assert_called_once_with(FALLBACK['programme'], 'DVR writes off')
+        worker.submit.assert_not_called()
+        ui.request(prepare=False)
+        worker.submit.assert_called_once_with('status', event=None)
+
+    def test_series_worker_has_independent_create_change_and_remove_gates(self):
+        from channels_dvr.pass_write_permissions import CHANGE, CREATE, REMOVE
+        enabled = {CHANGE}
+        worker = SeriesManagerWorker(CONFIG, '/unused', write_allowed=lambda key: key in enabled)
+        for operation, permitted in [('create', False), ('rename', True), ('pause', True),
+                                     ('resume', True), ('remove', False), ('adopt', True),
+                                     ('refresh_consent', True)]:
+            self.assertIs(worker._admit_dispatch(operation), permitted)
+        self.assertFalse(worker.submit('create', confirmed=True))
+        self.assertFalse(worker.submit('remove', confirmed=True))
+        enabled.clear()
+        self.assertFalse(worker._admit_dispatch('rename'))
+        enabled.update({CREATE, REMOVE})
+        self.assertTrue(worker._admit_dispatch('remove'))
+        self.assertFalse(worker._admit_dispatch('pause'))
+        worker.close()
+        self.assertFalse(worker._admit_dispatch('create'))
+
+    def test_series_ui_rechecks_removal_after_final_yes(self):
+        from unittest.mock import Mock
+        from channels_dvr.pass_write_permissions import CHANGE, REMOVE
+        enabled = {CHANGE, REMOVE}
+        row = rule_rows([full()])[0]
+        worker = Mock()
+        worker.poll.side_effect = [ManagerView('details', row=row, token='a'*64, actions=('remove', 'pause'))]
+        dialog = Mock()
+        dialog.select.return_value = 0  # Remove
+        dialog.yesno.side_effect = lambda *a, **kw: (enabled.remove(REMOVE), True)[1]
+        ui = SeriesManagerUI(assert_owner=lambda: None, dialog=lambda: dialog, profile=lambda: '/p',
+                             config=lambda: CONFIG, selection=lambda: None, viewer=lambda *args: True,
+                             strings=dict(FALLBACK, dvr_operation_disabled='DVR writes off'), default_no=10,
+                             source_scope=lambda: None, worker_factory=lambda *args: worker,
+                             write_allowed=lambda key: key in enabled)
+        self.assertTrue(ui.request_dvr(row, lambda: True, lambda _: None, source_current=lambda: True))
+        ui.poll()
+        self.assertEqual([c.args[0] for c in worker.submit.call_args_list], ['details', 'abort'])
+        self.assertIn(CHANGE, enabled)
+        dialog.ok.assert_called_once_with(FALLBACK['series_manager'], 'DVR writes off')

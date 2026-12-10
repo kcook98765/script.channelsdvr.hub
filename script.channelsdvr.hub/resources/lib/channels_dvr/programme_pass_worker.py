@@ -4,6 +4,7 @@ Exactly one pending/admitted operation/result. No latest-wins write replacement.
 An in-flight write may finish durable receipt storage; late UI results are dropped.
 """
 from copy import deepcopy
+from functools import partial
 from dataclasses import dataclass, field
 from threading import Condition, Thread
 import time
@@ -16,6 +17,7 @@ from .programme_pass_journal import ProgrammeJournal, journal_state, successor_s
 from .programme_pass_history import ProgrammeHistoryResult, history_snapshot
 from .newbuild_compatibility import profile_binding
 from .control_lifetime import ControlWorkerTicket
+from .pass_write_permissions import PROGRAMME_WRITES, pass_allowed
 
 
 def _history_binding(config):
@@ -23,8 +25,9 @@ def _history_binding(config):
     return profile_binding(config.origin, config.namespace, config.expected_version)
 
 
-def _client(config):
-    return ProgrammePassClient(config.origin, namespace=config.namespace, expected_version=config.expected_version)
+def _client(config, *, write_allowed=None):
+    return ProgrammePassClient(config.origin, namespace=config.namespace, expected_version=config.expected_version,
+                               write_allowed=write_allowed)
 
 
 @dataclass(frozen=True)
@@ -44,13 +47,16 @@ class ProgrammeResult:
 
 class ProgrammePassWorker:
     def __init__(self, config, profile, *, client_factory=_client, journal_factory=ProgrammeJournal, clock=time.time,
-                 strings=None):
+                 strings=None, time_display=None, write_allowed=None):
         from types import MappingProxyType
         from .ui_text import FALLBACK
         # Frozen plain values only. No owner, window or SDK callback crosses.
+        self._time_display = time_display
         self._strings = MappingProxyType(dict(FALLBACK if strings is None else strings))
         self.config, self._profile = config, profile
-        self._factory, self._journal_factory, self._clock = client_factory, journal_factory, clock
+        self._write_allowed = write_allowed
+        self._factory = partial(client_factory, write_allowed=write_allowed) if client_factory is _client else client_factory
+        self._journal_factory, self._clock = journal_factory, clock
         self._condition = Condition()
         self._closed, self._busy = False, False
         self._intent: tuple[str, Event | None, str, bool] | None = None
@@ -72,8 +78,9 @@ class ProgrammePassWorker:
         with self._condition:
             if self._closed or self._busy or self._intent is not None or self._result is not None:
                 return False
-            if operation in {'save', 'remove'}:
-                if confirmed is not True or not self._token or token != self._token:
+            if operation in PROGRAMME_WRITES:
+                if (not pass_allowed(self._write_allowed, PROGRAMME_WRITES[operation])
+                        or confirmed is not True or not self._token or token != self._token):
                     return False
                 self._admitted, self._token = token, None  # consume BEFORE queue
             self._intent = (operation, event, token, confirmed)
@@ -185,9 +192,10 @@ class ProgrammePassWorker:
 
     def _execute(self, operation, event, token, confirmed):
         self._check_open()
-        if operation in {'save', 'remove'}:
+        if operation in PROGRAMME_WRITES:
             require(confirmed is True and token and token == self._admitted, 'confirmation_required')
             self._admitted = None
+            require(pass_allowed(self._write_allowed, PROGRAMME_WRITES[operation]), 'dvr_operation_disabled')
         self._storage()
         guard = getattr(self._journal, 'storage_guard', None)
         if guard is not None:
@@ -285,7 +293,8 @@ class ProgrammePassWorker:
         self._storage()  # Initial acquire/load only; may create the fixed lock directory/file.
         # NEVER reload a held journal here: load advances its root-CAS baseline.
         # _saved is replaced only by this serial worker after its own durable save.
-        return ProgrammeHistoryResult(history_snapshot(self._saved, _history_binding(self.config), self._strings))
+        return ProgrammeHistoryResult(history_snapshot(self._saved, _history_binding(self.config), self._strings,
+            **({'stamp': partial(self._time_display.stamp, seconds=True)} if self._time_display else {})))
 
     def _run(self):
         try:

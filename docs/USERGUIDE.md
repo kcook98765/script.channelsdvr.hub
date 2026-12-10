@@ -89,11 +89,22 @@ return to Dashboard and stale statistics with automatic refresh disabled still w
 
 ## Browsing and playback
 
-- Browse the Guide and open programme details with OK. Gaps and missing data do
-  not imply that a programme is available to record or play.
+- Press **OK** on a Guide programme to open **Programme actions** without
+  leaving your place in the grid. **Details** is first; use **Watch** or
+  **Schedule** when eligible, **Search programmes**, or jump to Now, Date/time
+  or a channel collection. **Back** dismisses the menu without moving the
+  Guide. The **Info** button still opens details directly. Gaps and missing
+  data do not imply that a programme is available to record or play.
+- Open **Details** on a Guide programme. If the current Kodi video library
+  has a possible match, press **Right** to reach **Kodi library copies…**. Choose **View Kodi
+  copy details** or **Play Kodi copy** (Kodi uses its normal player). A match
+  is based on title, not edition; choose a specific result when several match.
+  For TV, the show and episode title must both match. A show-only match never
+  plays a random episode. Kodi library copies are separate from Channels
+  DVR recordings and Watch Live, and Kodi media paths stay with Kodi.
 - Browse recordings by show, season and episode, Recent or Movies, or search
   loaded data locally. DVR, Imported and Unknown provenance stay distinct.
-- **OK opens details by default.** An explicit Play action can
+- **OK opens details by default in the Library.** An explicit Play action can
   hand an eligible completed DVR recording or advertised live channel to Kodi's
   native player after fresh checks. Imported or unknown-provenance entries are
   not automatically eligible for DVR playback.
@@ -106,9 +117,15 @@ return to Dashboard and stale statistics with automatic refresh disabled still w
 - **Guide OK: Watch live (on now)** is also off by default. If enabled, OK on a
   visible, currently airing programme from fresh eligible primary Guide listings
   opens the same default-No Watch Live flow after a metadata check. Other OK
-  presses keep Details or Gap. Info, pointer hits, and Search are unchanged.
+  presses open Programme actions or show the Guide gap. Info still opens details
+  directly. A pointer click opens Details, never Watch Live.
 - There is no autoplay. Closing the Guide or changing the connected source does
   not automatically stop playback. Use Kodi's playback controls to stop it.
+
+Guide details can show the release year, genre and episode number supplied by
+Channels. Open Programme details for cast and directors when present. Recording
+details also include the supplied synopsis and credits. Missing fields are
+omitted; they never change which airing is scheduled or played.
 
 Kodi loads, decodes, scales and caches artwork. Missing artwork can leave text-only
 presentation; the client does not provide a separate image-processing pipeline.
@@ -118,8 +135,11 @@ presentation; the client does not provide a separate image-processing pipeline.
 Use the Hub's **Search** destination for **All**, **Guide programmes**,
 **Recordings**, **Scheduled recordings** or **Passes**. From Guide, Recordings or
 DVR, the Search command under **More** opens that category and Back returns to
-the invoking view. The Recordings tab named Search is still the local library
-filter. In unified Search, enter up to 128 characters. All groups results by
+the invoking view. The Recordings tab named Search is still the local recording
+filter. On a blank Search screen, **OK** opens the keyboard directly if there
+are no recent terms or presets. Entering a term moves focus to its results
+when available; cancelling or finding no results keeps focus on Search.
+In unified Search, enter up to 128 characters. All groups results by
 category and shows up to 100 across the groups; select a category to search it
 separately if earlier groups fill the page.
 
@@ -137,7 +157,38 @@ or schedule, cancel or change anything on the DVR.
 When an eligible programme result offers **Watch**, it is a separate live
 channel action, not playback of the selected airing. Confirmation defaults to No.
 
+## DVR health checks
+
+Open **Settings → Run DVR health checks** on a connected DVR to check the
+server and build, reported storage, activity, sources, passes, lineup, a
+current Guide sample and calendar. The checks run in order and report
+**PASS**, **FAIL** or **NOT TESTED**. An empty Guide sample or missing
+telemetry is not proof of a failure or healthy capture. This tool never
+tunes, schedules, uploads logs or tests remote access/provider sign-in.
+
 ## Scheduling and passes
+
+**DVR writes are off by default.** Open **Settings → Kodi add-on preferences →
+DVR permissions** and enable only what you want Hub to do:
+
+- **Allow scheduling recordings** and **Allow cancelling scheduled recordings**
+  are separate. Cancellation covers eligible future jobs owned by Hub, not
+  recorded media.
+- **Allow creating passes**, **Allow changing passes** (supported edits and
+  pause/resume), and **Allow removing passes** are separate.
+
+Calendar, pass status and preview remain available with every permission off.
+Enabling a permission does not waive review, confirmation or ownership checks.
+Hub schedules Guide airings. **Guide → Programme actions → Set up a timed
+recording** also lets you schedule a channel and duration independently of an
+airing on qualified Channels DVR builds. Pick a start delay and duration, then
+review the exact start and end times. The default answer is **No**. With
+scheduling disabled it is review-only. On confirmation Hub checks both DVR
+calendar lists. Eligible timers created by Hub can be cancelled with the
+separate cancellation permission. **Draft pass options** in Settings or
+within Series details previews web-style conditions without saving them.
+Arbitrary recording edits and media-file deletion are not offered.
+
 
 Preparing a future recording or previewing a pass is separate from confirming a
 save. Review the selected programme, time, scope and preview before confirmation.
@@ -148,8 +199,35 @@ Management is limited to supported, verified owned operations. Seeing a backend
 item in a list does not itself establish authority to change it. Existing Series
 passes require **explicit adoption** before supported management; matching names
 or similar conditions do not establish ownership. Series management implements
-create, adoption, Name editing, pause/resume and removal in source. Editing is
-**Name-only**; advanced rule conditions are read-only.
+create, adoption, Name editing, signed padding, pause/resume and removal.
+For padding, open **DVR → Passes → Series actions → Padding (seconds)** on a
+managed Series pass. Select Start or End, enter a whole number from −18000 to 18000,
+and confirm the old and new value. This can change future recording times.
+Negative start values start later; negative end values stop earlier.
+
+On qualified Channels DVR builds, choose **Episodes and channel** in the same
+menu to select **New episodes only** or **All episodes** and **Any channel** or a
+single unambiguous channel number from the connected DVR. The review displays
+the old and proposed values and the current count of upcoming matches. **No**
+leaves the rule unchanged. Saving can add or remove future scheduled jobs;
+retention and existing recordings are not edited by this action.
+
+With **Keep all** already set, existing simple Team passes offer the same
+episode and channel choices without changing the team. An existing managed
+Advanced pass with an exact Title and optional Channel or New filter offers
+**Edit exact title condition**; other conditions remain unchanged. Both show
+the upcoming match count before asking for confirmation. Edits outside those forms are not offered.
+
+To create a simple Team or exact-title Advanced pass on a qualified DVR, enable
+**Allow creating passes** and open **DVR → Passes → More → Create Team or
+Advanced Pass**. For Team, search by name and select a team from the DVR guide, or enter the
+Channels team ID manually. The selected team name is the suggested pass name.
+For Advanced, enter a name and exact title.
+Choose New/All and Any/One channel. Review the upcoming count, then confirm
+(default **No**). Creation starts with **Keep all**, zero padding, and no limit.
+A preview is only a current sample; future airings can still create jobs.
+Team lookup searches the connected guide, not every team worldwide. If a team
+is missing, try a shorter name or enter its known Channels ID.
 
 Keep confirmations and ownership checks intact. If a write has an uncertain
 outcome, do not repeat it blindly or use a new profile to bypass the barrier.
@@ -166,3 +244,59 @@ Former EPG settings and journals are not copied automatically. Before Hub writes
 reconcile unresolved old operations and establish an exclusive writer as described
 in [Identity](IDENTITY.md). See [Limitations](LIMITATIONS.md) for native acceptance
 gaps, especially Series CRUD/adoption, audio, seeking and broader platforms.
+
+
+### Hub-only channel favourites and hiding
+
+In the **Guide**, focus a channel's programme or time slot and open **More →
+Hub channel preferences**. Add or remove that channel from **Hub Favourites**,
+or hide it from normal Hub Guide collections. **Hub Favourites** is separate
+from any favourites reported by Channels. These preferences are stored in the
+current Kodi profile for the configured DVR address and exact source/channel
+pair. They do not change Channels or what any other client sees.
+
+To undo a hide, open the same menu, choose **Show channels hidden in Hub**,
+focus the channel again and choose **Unhide this channel in Hub**. Choose
+**Show all non-hidden channels** to return to the regular Guide. You can also
+select **Hub Favourites** or **Hidden in Hub** from **Channel collection**.
+This only applies to channels already listed by Channels; it cannot unhide
+a channel the DVR itself omits.
+
+
+### Appearance
+
+Inside Hub, open **Settings → Hub theme**. Move **Up/Down** to see each
+theme in the Guide preview pane. Press **OK** to save the highlighted theme
+for the next time Hub opens, or **Back** to keep the current choice.
+Kodi's add-on settings still offer a simple theme spinner under **Appearance**.
+**Purple** is the default for new profiles. **Classic Blue** keeps the original
+look, and existing saved choices are not rewritten. **Teal**, **Amber**,
+**Forest** and **Rose** use distinct colours and bright text; **High contrast**
+uses black surfaces and a strong focus outline. Close and reopen Hub to apply
+the setting. It is per Kodi profile, needs no additional skin, and does not
+change Kodi's own menus or dialogs.
+
+### Date and time display
+
+Under **Settings → Kodi add-on preferences → Appearance**, choose
+**Time format**: **Kodi regional settings**, **12-hour (AM/PM)**, or
+**24-hour**. Dates follow Kodi's regional date format. Under **UTC offset**,
+choose whether to show the offset always or only when local clock times repeat
+as daylight saving time ends. Close and reopen Hub to apply the settings.
+
+These settings change how Hub shows clock times. They do not change airing
+times, deadlines, recording lengths, or DVR schedules.
+
+### Check the Kodi library from the Guide
+
+Pause on a programme in the grid for about 2½ seconds. The bottom details
+panel can show a **Kodi library** title match. A matching TV show alone
+does not confirm that the listed episode is in your library. Hub shows the
+more specific episode hint only when the episode title also matches.
+A title match is a hint, not proof of the exact edition or episode.
+
+Hub checks only the video library configured in the current Kodi profile.
+It does not send titles to Channels or a web service, change your library,
+or open media. The hint clears when you move away from the programme.
+To turn it off, use **Settings → Kodi add-on preferences → Appearance →
+Guide: check Kodi library**.

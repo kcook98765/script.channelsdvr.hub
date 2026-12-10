@@ -1,6 +1,6 @@
 """Synthetic route contracts only; no DVR, Kodi, private fixtures or transport."""
 
-from dataclasses import FrozenInstanceError, fields
+from dataclasses import FrozenInstanceError, fields, replace
 import unittest
 from unittest.mock import patch
 
@@ -86,6 +86,44 @@ class MetadataModelsTests(unittest.TestCase):
         self.assertEqual(batch.items[0].number, "07.1")
         self.assertNotEqual(batch.items[0].key, batch.items[1].key)
 
+    def test_optional_source_name_does_not_affect_channel_identity_or_admission(self) -> None:
+        from channels_dvr.guide_projection import ChannelProjection
+        baseline = public_channels([channel(), channel(id="002")], NS)
+        supplied = public_channels([channel(source_name="  Attic  [HD]  "),
+                                    channel(id="002", source_name=None)], NS)
+        self.assertEqual(supplied, baseline)
+        self.assertEqual([row.source_name for row in supplied.items], ["Attic (HD)"] * 2)
+        self.assertNotIn("Attic", repr(supplied))
+        self.assertEqual(guide_window([guide_row()], supplied.items, NS, NOW),
+                         guide_window([guide_row()], baseline.items, NS, NOW))
+        projection = ChannelProjection().update(list(supplied.items))
+        self.assertEqual(projection.source_label(supplied.items[0].key), "Attic (HD)")
+        projection.update(list(baseline.items))
+        self.assertEqual(projection.source_label(supplied.items[0].key), "Source 1")
+
+    def test_source_names_fallback_on_conflict_or_unsafe_text_and_scope_full_key(self) -> None:
+        from channels_dvr.guide_projection import ChannelProjection
+        for value in (False, {}, "source-a", "http://private/path", "192.168.1.250",
+                      "receiver.home.arpa", "Antenna\nEast", "1234567890" * 7):
+            with self.subTest(value=value):
+                batch = public_channels([channel(source_name=value)], NS)
+                self.assertEqual(batch.state, DataState.READY)
+                self.assertEqual(batch.items[0].source_name, "")
+        conflict = public_channels([channel(source_name="Attic"), channel(source_name="Garage")], NS)
+        self.assertEqual(conflict.items[0].source_name, "")
+        self.assertEqual(dict(conflict.counts)["conflicts"], 0)
+        self.assertEqual(conflict.state, DataState.READY)
+        hidden = public_channels([channel(), channel(id="hidden", hidden=True, source_name="Not visible")], NS)
+        self.assertEqual(hidden.items[0].source_name, "")
+        shown = public_channels([channel(source_name="Tuner"), channel(source_id="b", source_name="Tuner")], NS)
+        left, right = shown.items
+        foreign = replace(left, key=replace(left.key, namespace="other"), source_name="Neighbor")
+        projection = ChannelProjection().update((left, right, foreign))
+        self.assertEqual(projection.source_label(left.key), "Tuner (Source 1)")
+        self.assertEqual(projection.source_label(right.key), "Tuner (Source 2)")
+        self.assertEqual(projection.source_label(foreign.key), "Neighbor")
+        self.assertEqual(projection.source_label(replace(left.key, namespace="unknown")), "Source unavailable")
+
     def test_channels_invalid_fields_reject_entire_batch(self) -> None:
         for changes in ({"id": 1}, {"source_id": ""}, {"number": 7},
                         {"name": None}, {"hidden": 1}, {"favorited": "false"},
@@ -152,6 +190,43 @@ class MetadataModelsTests(unittest.TestCase):
                          invalid_rows=0, invalid_airings=0, filtered=0,
                          duplicates=0, conflicts=0, station_missing_rows=0,
                          unqualified_airings=0, station_unqualified_rows=0))
+
+    def test_optional_guide_metadata_is_bounded_and_not_required(self) -> None:
+        air = airing(EpisodeTitle="Side story", ContentRating="TV-PG", QualityRating=2.5)
+        result = guide_window([guide_row([air])], self.channels, NS, NOW)
+        self.assertEqual(result.state, DataState.READY)
+        event, = result.items
+        self.assertEqual((event.episode_title, event.content_rating, event.quality_rating),
+                         ("Side story", "TV-PG", 2.5))
+        for value in (False, 0, -1, float('inf'), float('nan'), 120, 'five'):
+            malformed = airing(EpisodeTitle="x" * 161, ContentRating=[], QualityRating=value)
+            result = guide_window([guide_row([malformed])], self.channels, NS, NOW)
+            self.assertEqual(result.state, DataState.READY)
+            event, = result.items
+            self.assertEqual((event.episode_title, event.content_rating, event.quality_rating), ("", "", None))
+
+    def test_optional_genres_cast_and_numbers_do_not_redefine_airing_identity(self) -> None:
+        from channels_dvr.airing_facts import detail_lines, subtitle_line
+        from channels_dvr.browser import recording_row
+        from channels_dvr.ui_text import FALLBACK
+        rich = dict(ReleaseYear=2024, Genres=['Drama', 'drama', {}, 'Mystery'],
+                    Cast=['First Person', 'Second Person'], Directors=['A Director'],
+                    SeasonNumber=2, EpisodeNumber=7)
+        raw = airing(**rich)
+        event, = guide_window([guide_row([raw])], self.channels, NS, NOW).items
+        baseline, = guide_window([guide_row()], self.channels, NS, NOW).items
+        self.assertEqual(event, baseline)
+        self.assertEqual(subtitle_line(event.facts, FALLBACK), 'S02E07 · Drama')
+        self.assertIn('Cast: First Person, Second Person', detail_lines(event.facts, FALLBACK))
+        raw.update(ReleaseYear=True, EpisodeNumber=-1, Genres={'Genre': 'wrong'}, Cast=[None, '\x00'])
+        event, = guide_window([guide_row([raw])], self.channels, NS, NOW).items
+        self.assertEqual((event.facts.release_year, event.facts.episode, event.facts.genres, event.facts.cast),
+                         (None, None, (), ()))
+        f = file_row()
+        f['Airing'].update(rich, FullSummary='A fixture recording synopsis.')
+        record, = files_page({'items':[f], 'total':1}, NS).items
+        self.assertIn('A fixture recording synopsis.', recording_row(record).detail)
+        self.assertIn('Genres: Drama, Mystery', recording_row(record).detail)
 
     def test_guide_blank_station_omits_program_ids_without_global_failure(self) -> None:
         batch = guide_window([guide_row([airing(), airing(Time=NOW + 900)], Station="")],

@@ -114,7 +114,7 @@ ROWS = (
     ('scheduled_source_unknown', 30514, 'Source and channel could not be confirmed'),
     ('scheduled_padding', 30515, 'Extra time before/after: {before}/{after}s\nRecording time including extra time: {start} — {end}'),
     ('scheduled_padding_unknown', 30516, 'Extra time is unknown. The scheduled time shown is unchanged; no extra time was added again.'),
-    ('scheduled_detail', 30517, "{start} — {end}\n{padding}\n{channels}\nMatching listing: {match}\n{policy}\nThis list is read only. Use Recording status and cancel for a recording verified as this add-on's."),
+    ('scheduled_detail', 30517, "{start} — {end}\n{padding}\n{channels}\nMatching listing: {match}\n{policy}\nThis list is read only. Use Recording status for a recording verified as this add-on's."),
     ('scheduled_policy', 30518, 'Listing matches are not verified DVR associations.'),
     ('scheduled_demo_policy', 30519, 'Demo listing match only; not verified against a DVR.'),
     ('demo_preset', 30520, 'Demo search: {query}'),

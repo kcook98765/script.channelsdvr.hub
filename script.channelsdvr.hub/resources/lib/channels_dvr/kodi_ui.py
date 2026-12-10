@@ -14,13 +14,16 @@ import xbmcgui
 
 from .browser import Row, scheduled_rows
 from .dvr_ui import DvrUI, PassRows
+from .dvr_write_controls import WRITE_KEYS, DvrWritePolicy
 from .event_details_ui import show_event_details
 from .guide import GuideController, Selection
 from .guide_runtime import GuideRuntime, display_repository
 from .guide_fixture_data import FixtureMode as FixtureMode
 from .guide_gap import show_station_gap
 from .guide_render import RenderMemo, draw
-from .guide_screen import hide_guide, paint_clock, paint_guide, station_rows
+from .guide_screen import LOCAL_MATCH, hide_guide, paint_clock, paint_guide, station_rows
+from .guide_library_match import IdleLibraryMatch
+from .guide_library_actions import LibraryActions
 from .guide_fixtures import cancel_large, install_fixture, tick_large
 from .hub_session_ui import HubSessionUI
 from .library import LibraryBrowser, PAGE_ROWS
@@ -41,6 +44,7 @@ from .series_manager_models import RuleRow
 from .ui_dispatch import UiDispatcher
 from .ui_text import capture, text
 from .ui_menu import SETTINGS
+from .kodi_favourites import add_shortcut
 from .ui_navigation import execute_command
 from .ui_routes import Route, SearchReturn, VIEW_KEYS, enter, launch_view, presentation_scope
 from .ui_hits import Hit
@@ -50,8 +54,10 @@ from .ui_search import SearchUI
 from .ui_status import STATUS_KEYS
 from .artwork_ui import ArtworkUI, show_media_details
 from .playback_ui import PlaybackUI
-from .dashboard_ui import DashboardUI, format_timestamp
-from .ui_chrome import BACK, CONTEXT, DOWN, LEFT, NAV_BACK, RIGHT, UP, WindowChrome
+from .dashboard_ui import DashboardUI
+from .time_display import DEFAULT as DEFAULT_TIME, TimeDisplay
+from .hub_theme import DEFAULT as DEFAULT_THEME, select_theme
+from .ui_chrome import CONTENT, BACK, CONTEXT, DOWN, LEFT, NAV_BACK, RIGHT, UP, WindowChrome
 
 
 # Kodi 21.3 GetTopmostModalDialog returns WINDOW_INVALID when no modal is active.
@@ -70,6 +76,8 @@ class SettingsProtocol(Protocol):
 class ChannelsWindow(xbmcgui.WindowXML):
     def __init__(self, *args, **kwargs):
         requested_view = kwargs.pop('start_view', None)
+        self.theme = kwargs.pop('theme', DEFAULT_THEME)
+        self.time_display = kwargs.pop('time_display', DEFAULT_TIME)
         start_view = launch_view(requested_view or 'Dashboard')
         super().__init__(*args, **kwargs)
         self._dispatcher = UiDispatcher()
@@ -102,7 +110,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
         self._dvr_rows: tuple[Row, ...] = ()
         self._hit_plan: list[Hit] = []
         self.pool: list[tuple[xbmcgui.ControlImage, xbmcgui.ControlLabel]] = []
-        self._guide_line: xbmcgui.ControlImage | None = None
+        self._guide_ticks: list[xbmcgui.ControlImage] = []
         self.initialized = False
         self.path = ""
         self.metrics = GuiMetrics()
@@ -113,22 +121,32 @@ class ChannelsWindow(xbmcgui.WindowXML):
         self._large_exercise = None
         self.exercise_summary = ''
         self.data_session = OfflineDataSession(self.repository)
-        self.library = LibraryBrowser(self.repository.recordings)
+        self.library = LibraryBrowser(self.repository.recordings, stamp=self.time_display.stamp)
         self.search_query = ""
         self.search_selection: SearchId | None = None
         self._search_index: ProgrammeSearchIndex | None = None
         self._search_snapshot: tuple[Event, ...] | None = None
         self._search_channels: tuple[Channel, ...] | None = None
         self._search_ui = SearchUI(self)
+        self._dvr_write_policy = DvrWritePolicy()
+        self._dvr_permissions_tick = 0.0
         self._recording_ui = RecordingUI(self)
         self._storage_ui = StorageUI(self)
         self._series_ui = None
         self._dvr = DvrUI(self)
         self._guide_runtime = GuideRuntime(self)
         self._artwork_ui = ArtworkUI(self)
+        self._guide_library_match = IdleLibraryMatch(getattr(xbmc, "executeJSONRPC", None))
+        self._guide_match_text = None
+        self._library_actions = LibraryActions(getattr(xbmc, "executeJSONRPC", None))
+        self._guide_match_enabled = None
         self._playback_ui = PlaybackUI(self)
         self._dashboard_ui = DashboardUI(self, timestamp=self._dashboard_timestamp)
-        self._chrome = WindowChrome(self)
+        self._chrome = WindowChrome(self, theme=self.theme)
+
+    def add_kodi_favourite(self, view, title):
+        self._dispatcher.assert_owner()
+        return add_shortcut(xbmc.executeJSONRPC, view, title)
 
     def onInit(self):
         self._dispatcher.post(("initialize", None))
@@ -173,6 +191,8 @@ class ChannelsWindow(xbmcgui.WindowXML):
         self._dispatcher.assert_owner()
         if self._closed or self._dispatcher.modal_active:
             return
+        if monotonic() >= self._dvr_permissions_tick:
+            self._refresh_dvr_permissions()
         self._revoke_demo()
         for kind, value in self._dispatcher.dispatch():
             if self._closed:
@@ -183,6 +203,8 @@ class ChannelsWindow(xbmcgui.WindowXML):
             elif not self._owns_input():
                 continue
             else:
+                if self.view == 'Guide':
+                    self._reset_guide_match()  # Clear even when a modal opens and closes in this input.
                 previous = self._hub_session.input_state()
                 if kind == "action":
                     self._handle_action(value)
@@ -199,6 +221,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
             changed = self._dashboard_ui.poll() or changed
             if not self._closed and (changed or self._paint_pending):
                 self.render()
+            self._poll_guide_match()
         if not self._closed and self.initialized and self._live_session is not None and self.view not in ('Dashboard', 'Settings'):
             now = monotonic()
             if self._status_tick is None or now - self._status_tick >= 1:
@@ -228,9 +251,11 @@ class ChannelsWindow(xbmcgui.WindowXML):
             self._series_ui.close()  # Revoke Series admission before other teardown.
         self._hub_session.close()
         self._closed = True
+        self._dvr_write_policy.revoke()
         self._dashboard_ui.close()
         self._playback_ui.close()
         self._artwork_ui.close()
+        self._guide_library_match.close()
         cancel_large(self, "window closed")
         self._recording_ui.close()
         self._storage_ui.close()
@@ -246,17 +271,22 @@ class ChannelsWindow(xbmcgui.WindowXML):
 
     def _series_manager(self, gui):
         from .series_manager_ui import SeriesManagerUI
+        from .series_manager_worker import SeriesManagerWorker
         from .pass_ui import _programme_scope
         self._dispatcher.assert_owner()
         if self._series_ui is None:
             self._series_ui = SeriesManagerUI(assert_owner=self._dispatcher.assert_owner,
                 dialog=ModalGui(self, gui).Dialog, profile=self._recording_ui._programme_profile,
+                write_allowed=self.dvr_write_allowed,
+                worker_factory=lambda config, profile: SeriesManagerWorker(
+                    config, profile, write_allowed=self._dvr_write_policy.allows),
                 config=lambda: None if self._guide_runtime._mode is not None else self._recording_ui._current_config(),
                 selection=self._series_selection,
                 viewer=lambda heading, body: _programme_scope(self.path, heading, body, self.strings, modal_owner=self),
                 source_scope=lambda: self._recording_ui.preview._control_context()[0],
                 strings=self.strings, default_no=gui.DLG_YESNO_NO_BTN,
-                presentation_scope=lambda: presentation_scope(self), status_finished=self._dvr.status_finished)
+                presentation_scope=lambda: presentation_scope(self), status_finished=self._dvr.status_finished,
+                timestamp=lambda stamp: self.time_display.stamp(stamp, seconds=True))
         return self._series_ui
 
     def _series_manager_request(self, gui):
@@ -290,6 +320,8 @@ class ChannelsWindow(xbmcgui.WindowXML):
         self._chrome.reset()
         self._artwork_ui.reset()
         self.metrics.initialized()
+        first_setup = (not self.initialized and self._automatic_launch and self.view == 'Dashboard'
+                       and self._addon is not None and self._saved_config() is None)
         if not self.initialized:
             self.initialized = True
             if self.get_setting("development_metadata_enabled") is True:
@@ -302,19 +334,41 @@ class ChannelsWindow(xbmcgui.WindowXML):
                 else:
                     self._suspend_development()
         self.render()
-        self._chrome.initialize_focus()
+        self._chrome.initialize_focus(308 if first_setup else None)
 
     def get_setting(self, key: str) -> str | bool:
         toggles = ('development_metadata_enabled', 'ShowDeveloperTools',
-                   'playback_start_windowed', 'guide_ok_watch_live')
+                   'playback_start_windowed', 'guide_ok_watch_live', 'guide_local_library_match', *WRITE_KEYS)
         if key not in (*toggles, 'server_origin', 'server_expected_version',
-                       'dashboard_refresh_minutes', 'hub_startup_view', 'hub_guide_ok'):
+                       'dashboard_refresh_minutes', 'hub_startup_view', 'hub_guide_ok', 'hub_channel_preferences',
+                       'hub_theme'):
             raise ValueError("Unknown owned setting")
         if self._addon is None:
             return False if key in toggles else ""
         if key in toggles:
             return self._addon.getSettingBool(key)
         return self._addon.getSettingString(key)
+
+    def _refresh_dvr_permissions(self):
+        self._dispatcher.assert_owner()
+        self._dvr_permissions_tick = monotonic() + 0.5
+        if not self._closed and self._dvr_write_policy.refresh(self.get_setting):
+            self._paint_pending = True
+
+    def dvr_write_allowed(self, key):
+        self._refresh_dvr_permissions()  # Recheck on owner, including after every consent dialog.
+        return not self._closed and self._dvr_write_policy.allows(key)
+
+    def save_theme(self, value):
+        from .hub_theme import THEME_CHOICES
+        self._dispatcher.assert_owner()
+        return (not self._closed and self._addon is not None and type(value) is str
+                and value in THEME_CHOICES and self._addon.setSettingString('hub_theme', value) is True)
+
+    def save_channel_preferences(self, value):
+        self._dispatcher.assert_owner()
+        return (not self._closed and self._addon is not None
+                and self._addon.setSettingString('hub_channel_preferences', value) is True)
 
     def t(self, key: str, **values: object) -> str:
         return text(self.strings, key, **values)
@@ -323,9 +377,8 @@ class ChannelsWindow(xbmcgui.WindowXML):
     def utc_now() -> int:
         return int(time())
 
-    @staticmethod
-    def _dashboard_timestamp(stamp):
-        return format_timestamp(stamp, getattr(xbmc, 'getRegion', None))
+    def _dashboard_timestamp(self, stamp):
+        return self.time_display.stamp(stamp)
 
     def developer_enabled(self) -> bool:
         try:
@@ -521,26 +574,27 @@ class ChannelsWindow(xbmcgui.WindowXML):
     def _label(self, control_id: int, label: str) -> None:
         self._render_memo.label(self, xbmcgui, control_id, label)
 
-    def _texture(self, name: str) -> str:
+    def _texture_file(self, name: str) -> str:
         return os.path.join(self.path, "resources", "skins", "Default", "media", name)
 
-    def _ensure_guide_line(self) -> "xbmcgui.ControlImage":
-        if self._guide_line is None:
-            line = xbmcgui.ControlImage(0, 0, 1, 1, self._texture("selected.png"))
-            self.addControls([line])
-            self._guide_line = line
-        return self._guide_line
+    def _texture(self, name: str) -> str:
+        return self._texture_file(self.theme.texture(name))
+
+    def _ensure_guide_ticks(self, count: int):
+        if len(self._guide_ticks) < count:
+            texture = self._texture_file(self.theme.now_texture)
+            added = [xbmcgui.ControlImage(0, 0, 1, 1, texture)
+                     for _ in range(count - len(self._guide_ticks))]
+            self.addControls(added)
+            self._guide_ticks.extend(added)
+        return self._guide_ticks
 
     def _ensure_pool(self, count: int) -> None:
         self._visible_count = count
         added: list[xbmcgui.Control] = []
         while len(self.pool) < count:
-            # Reuse the old top image as a cell on growth. The next line is
-            # appended after the new cells, with only one extra image total.
-            image, self._guide_line = self._guide_line, None
-            if image is None:
-                image = xbmcgui.ControlImage(0, 0, 1, 1, self._texture("cell.png"))
-                added.append(image)
+            image = xbmcgui.ControlImage(0, 0, 1, 1, self._texture("cell.png"))
+            added.append(image)
             label = xbmcgui.ControlLabel(0, 0, 1, 1, "", font="font13",
                                         textColor="FFFFFFFF")
             self.pool.append((image, label))
@@ -579,7 +633,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
             key = (id(jobs), id(r.events), id(r.channels), self._guide_runtime.revision,
                    session._catalog_epoch if session is not None else None, demo, id(self.strings))
             if key != self._dvr_rows_key:
-                self._dvr_rows = scheduled_rows(r, self.strings, demo=demo, jobs=jobs)
+                self._dvr_rows = scheduled_rows(r, self.strings, demo=demo, jobs=jobs, stamp=self.time_display.stamp)
                 self._dvr_rows_key = key
                 if self._dvr_rows:
                     self._select_list(self._dvr_rows, next((i for i, row in enumerate(self._dvr_rows)
@@ -823,7 +877,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
             if row is None:
                 dialog_for(self, xbmcgui).ok(self.t('recordings'), self.t('recording_select_item'))
                 return
-            if not self._artwork_ui.ready() or show_media_details(self, row) is not True:
+            if show_media_details(self, row, gui=xbmcgui) is not True:
                 dialog_for(self, xbmcgui).textviewer(row.label, self._detail_text(row.detail))
         else:
             rows = self._rows()
@@ -837,8 +891,42 @@ class ChannelsWindow(xbmcgui.WindowXML):
     def selected_indexed_event(self, event: Event | None = None) -> Event | None:
         return self._guide_runtime.selected(event)
 
+    def _set_guide_match(self, label):
+        if self._guide_match_text != label:
+            self._guide_match_text = label
+            self._label(LOCAL_MATCH, label)
+
+    def _reset_guide_match(self):
+        self._guide_library_match.invalidate()
+        if self.initialized and self._guide_match_text:
+            self._set_guide_match('')
+
+    def _poll_guide_match(self):
+        if not self.initialized:
+            return
+        if (self.view != 'Guide' or not self._owns_playback_foreground()
+                or not self._guide_runtime.ready or CONTENT != self._chrome.focus()):
+            self._reset_guide_match()
+            self._guide_match_enabled = None
+            return
+        if self._guide_match_enabled is None:
+            try:
+                self._guide_match_enabled = self.get_setting('guide_local_library_match') is True
+            except (AttributeError, RuntimeError, ValueError, TypeError):
+                self._guide_match_enabled = False
+        if not self._guide_match_enabled:
+            return
+        # Art/Guide redraws can be asynchronous. Require the exact published
+        # cell on the current grid and re-check the result against the same event.
+        event = self.guide.selected_event()
+        if event is None or not self._chrome.guide_airing_visible(event):
+            self._reset_guide_match()
+            return
+        key = self._guide_library_match.poll(event)
+        self._set_guide_match(self.t(key) if key else '')
+
     def _show_event_details(self, event: Event) -> None:
-        show_event_details(self, event, dialog_for(self, xbmcgui))
+        show_event_details(self, event, dialog_for(self, xbmcgui), gui=xbmcgui)
 
     def _set_search_query(self, text: str) -> None:
         normalized = normalize_query(text)
@@ -957,7 +1045,12 @@ class ChannelsWindow(xbmcgui.WindowXML):
 
 
 def open_window(addon_path: str, addon: SettingsProtocol | None = None, *, start_view: str | None = None) -> None:
-    window = ChannelsWindow("ChannelsDvr.xml", addon_path, "Default", "1080i", start_view=start_view)
+    try:
+        theme = select_theme(addon.getSettingString("hub_theme") if addon is not None else None)
+    except (AttributeError, RuntimeError, TypeError, ValueError):
+        theme = DEFAULT_THEME
+    window = ChannelsWindow(theme.layout, addon_path, "Default", "1080i", start_view=start_view, theme=theme,
+                            time_display=TimeDisplay.from_kodi(xbmc, addon))
     window.path = addon_path
     window._addon = addon
     monitor = xbmc.Monitor()

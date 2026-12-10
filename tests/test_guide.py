@@ -603,7 +603,7 @@ class BrowserTests(unittest.TestCase):
                          f"Possible listing sources/channels: {channels}\n"
                          'Matching listing: Matching listing\n'
                          'Listing matches are not verified DVR associations.\n'
-                         "This list is read only. Use Recording status and cancel for a recording verified as this add-on's.")
+                         "This list is read only. Use Recording status for a recording verified as this add-on's.")
 
     def test_unknown_padding_never_readds_or_claims_zero_padding(self):
         for before, after in ((0, 0), (120, 300)):
@@ -687,3 +687,67 @@ class MailboxTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class ChannelPreferenceTests(unittest.TestCase):
+    def test_scoped_codec_and_independent_flags(self):
+        from types import SimpleNamespace
+        from channels_dvr.models import Channel, ChannelKey
+        from channels_dvr import channel_preferences as prefs
+        endpoint = SimpleNamespace(origin='http://192.0.2.1:8089', namespace='fixture')
+        other_endpoint = SimpleNamespace(origin='http://192.0.2.2:8089', namespace='fixture')
+        a = Channel(ChannelKey('fixture', 'a', '7'), '7.1', 'One')
+        b = Channel(ChannelKey('fixture', 'b', '7'), '7.1', 'Other source')
+        key = prefs.key_for(endpoint, a.key)
+        self.assertNotEqual(key, prefs.key_for(other_endpoint, a.key))
+        self.assertNotEqual(key, prefs.key_for(endpoint, b.key))
+        favourite = prefs.decode(prefs.toggle({}, key, prefs.FAVOURITE))
+        both = prefs.decode(prefs.toggle(favourite, key, prefs.HIDDEN))
+        expected = frozenset({a.key})
+        self.assertEqual(prefs.project(endpoint, (a,b), both), (expected, expected))
+        self.assertEqual(prefs.project(other_endpoint, (a,b), both), (frozenset(), frozenset()))
+        self.assertEqual(prefs.decode(prefs.toggle(both, key, prefs.HIDDEN)), favourite)
+        self.assertEqual(prefs.decode(prefs.toggle(favourite, key, prefs.FAVOURITE)), {})
+        self.assertIsNone(prefs.decode('{"bad":1}'))
+        self.assertIsNone(prefs.decode('{"'+key+'":1,"'+key+'":2}'))
+        self.assertIsNone(prefs.decode('{"'+key+'":true}'))
+
+    def test_guide_overlay_keeps_provider_catalog_and_unhide_recovers(self):
+        from channels_dvr.repository import MockRepository
+        from channels_dvr.guide import GuideController
+        from channels_dvr.channel_preferences import GROUP_FAVOURITES, GROUP_HIDDEN
+        repo = MockRepository()
+        controller = GuideController(repo)
+        channels = repo.channels
+        hidden = channels[0].key
+        marked = frozenset({hidden, channels[1].key})
+        cursor = controller.selection.anchor
+        controller.apply_channel_preferences((marked, frozenset({hidden})))
+        self.assertIs(channels, repo.channels)
+        self.assertNotIn(hidden, [c.key for c in controller.channels])
+        self.assertEqual(controller.selection.channel, channels[1].key)
+        self.assertEqual(controller.selection.anchor, cursor)
+        controller.set_group(GROUP_FAVOURITES)
+        self.assertEqual([c.key for c in controller.channels], [channels[1].key])
+        controller.set_group(GROUP_HIDDEN)
+        self.assertEqual([c.key for c in controller.channels], [hidden])
+        controller.apply_channel_preferences((marked, frozenset()))
+        self.assertEqual(controller.channels, ())
+        controller.set_group('All')
+        self.assertEqual(controller.channels, channels)
+
+
+    def test_hiding_deeper_channel_keeps_time_and_nearest_surviving_row(self):
+        from dataclasses import replace
+        from channels_dvr.repository import MockRepository
+        from channels_dvr.guide import GuideController
+        repo = MockRepository()
+        original = repo.channels[0]
+        repo.channels = tuple(replace(original, key=replace(original.key, channel_id=str(i)))
+                              for i in range(302))
+        controller = GuideController(repo)
+        controller.vertical(299)
+        self.assertEqual(controller.selection.channel, repo.channels[299].key)
+        anchor = controller.selection.anchor
+        controller.apply_channel_preferences((frozenset(), frozenset({repo.channels[299].key})))
+        self.assertEqual(controller.selection.channel, repo.channels[300].key)
+        self.assertEqual(controller.selection.anchor, anchor)

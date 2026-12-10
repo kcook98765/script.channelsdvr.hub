@@ -8,10 +8,11 @@ from .series_manager_models import ManagerView, ManagerError, need, rule_rows
 from .series_manager_store import SeriesManagerStore
 from .series_manager_commands import SeriesManagerCommands
 from .control_lifetime import ControlWorkerTicket
+from .pass_write_permissions import SERIES_WRITES, pass_allowed
 
 
 class SeriesManagerWorker:
-    def __init__(self, config, profile, *, client_factory=SeriesHTTP, store_factory=SeriesManagerStore):
+    def __init__(self, config, profile, *, client_factory=SeriesHTTP, store_factory=SeriesManagerStore, write_allowed=None):
         self.config = config
         self._profile = profile  # Already translated own add-on profile, not a host path default.
         self._client_factory, self._store_factory = client_factory, store_factory
@@ -21,6 +22,7 @@ class SeriesManagerWorker:
         self._result: ManagerView | None = None
         self._thread: threading.Thread | None = None
         self._ticket = ControlWorkerTicket()
+        self._write_allowed = write_allowed
 
     def __repr__(self):
         return 'SeriesManagerWorker(private=True)'
@@ -29,12 +31,13 @@ class SeriesManagerWorker:
         if self._profile is None:
             if operation != 'browse' or values:
                 return False
-        elif operation not in {'list', 'status', 'details', 'prepare', 'abort', 'create', 'adopt',
-                             'refresh_consent', 'rename', 'pause', 'resume', 'remove'}:
+        elif operation not in {'list', 'status', 'details', 'prepare', 'abort', 'scope_preview', 'create', 'adopt',
+                             'refresh_consent', 'rename', 'padding', 'pause', 'resume', 'remove', 'scope', 'team_search', 'prepare_scoped'}:
             return False
         with self._condition:
             # An unread result retains the sole slot; no dropped review/result.
-            if self._closed or self._busy or self._result is not None:
+            if (self._closed or self._busy or self._result is not None
+                    or (operation in SERIES_WRITES and not pass_allowed(self._write_allowed, SERIES_WRITES[operation]))):
                 return False
             self._intent, self._busy = (operation, values), True
             if self._thread is None:
@@ -55,9 +58,9 @@ class SeriesManagerWorker:
                 self._ticket.finish()
             self._condition.notify_all()  # No join, SQL or HTTP on owner.
 
-    def _admit_dispatch(self):
+    def _admit_dispatch(self, operation):
         with self._condition:
-            return not self._closed
+            return not self._closed and pass_allowed(self._write_allowed, SERIES_WRITES[operation])
 
     @property
     def finished(self):
@@ -68,13 +71,14 @@ class SeriesManagerWorker:
         store = None
         commands = None
         failed = False
+        operation = None
         if self._profile is not None:
             try:
                 binding = profile_binding(self.config.origin, self.config.namespace, self.config.expected_version)
                 store = self._store_factory(self._profile, binding)
                 store.open()
                 commands = SeriesManagerCommands(self.config, store, self._client_factory,
-                                                 admit_dispatch=self._admit_dispatch)
+                                                 admit_dispatch=lambda: self._admit_dispatch(operation))
             except Exception:
                 failed = True
         try:
@@ -92,9 +96,10 @@ class SeriesManagerWorker:
                         result = self._browse()
                     elif failed or commands is None:
                         raise ManagerError('storage')
-                    elif operation in {'list', 'status', 'details', 'prepare', 'abort'}:
+                    elif operation in {'list', 'status', 'details', 'prepare', 'abort', 'scope_preview', 'team_search', 'prepare_scoped'}:
                         result = getattr(commands, operation)(**values)
                     else:
+                        need(pass_allowed(self._write_allowed, SERIES_WRITES[operation]), 'dvr_operation_disabled')
                         executing = True
                         result = commands.execute(operation, **values)
                 except Exception as error:

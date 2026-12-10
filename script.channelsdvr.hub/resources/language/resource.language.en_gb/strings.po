@@ -91,7 +91,7 @@ msgid "Schedule selected programme"
 msgstr ""
 
 msgctxt "#30117"
-msgid "Recording status and cancel"
+msgid "Recording status"
 msgstr ""
 
 msgctxt "#30118"
@@ -159,7 +159,7 @@ msgid "Demo guide"
 msgstr ""
 
 msgctxt "#30135"
-msgid "DVR listings • [?] End time unknown • Times include UTC offset"
+msgid "DVR listings • [?] End time unknown"
 msgstr ""
 
 msgctxt "#30136"
@@ -187,11 +187,11 @@ msgid "{view}: {status}"
 msgstr ""
 
 msgctxt "#30142"
-msgid "Settings → Refresh listings."
+msgid "Settings > Refresh listings."
 msgstr ""
 
 msgctxt "#30143"
-msgid "Developer tools → Demo data status → Recover. OK explains this Demo state."
+msgid "Developer tools > Demo data status > Recover. OK explains this Demo state."
 msgstr ""
 
 msgctxt "#30144"
@@ -307,7 +307,7 @@ msgid "Latest listing time"
 msgstr ""
 
 msgctxt "#30173"
-msgid "Date and hour (with UTC offset)"
+msgid "Choose a time"
 msgstr ""
 
 msgctxt "#30174"
@@ -323,7 +323,7 @@ msgid "Prepare programme pass"
 msgstr ""
 
 msgctxt "#30177"
-msgid "Programme pass status and remove"
+msgid "Programme pass status"
 msgstr ""
 
 msgctxt "#30178"
@@ -1555,7 +1555,7 @@ msgid "Extra time is unknown. The scheduled time shown is unchanged; no extra ti
 msgstr ""
 
 msgctxt "#30517"
-msgid "{start} — {end}\n{padding}\n{channels}\nMatching listing: {match}\n{policy}\nThis list is read only. Use Recording status and cancel for a recording verified as this add-on's."
+msgid "{start} — {end}\n{padding}\n{channels}\nMatching listing: {match}\n{policy}\nThis list is read only. Use Recording status for a recording verified as this add-on's."
 msgstr ""
 
 msgctxt "#30518"
@@ -1820,19 +1820,19 @@ msgid "Accept external changes"
 msgstr ""
 
 msgctxt "#30648"
-msgid "Persistent Series pass: all seasons, no end date. The DVR chooses channels and may use another source. Preview is a current sample, not complete future coverage. Future jobs may be created indefinitely.\n\n{title}\n{details}"
+msgid "Series pass: no end date. Preview is a sample. Future jobs may use another source.\n\n{title}\n{details}"
 msgstr ""
 
 msgctxt "#30649"
-msgid "Confirm this exact pass and displayed scope? Managing an existing pass saves local consent, not proof that Kodi created it. Pause does not stop active recordings. Remove deletes only the pass, not recordings. Unknown or active linked jobs block changes. No automatic retries."
+msgid "Confirm this pass and scope? Manage saves consent only in Kodi. Pause does not stop recordings underway. Remove deletes the pass, not recordings. Active or unknown jobs block changes."
 msgstr ""
 
 msgctxt "#30650"
-msgid "Read only: unsupported rule, pending operation, or management consent required. Only Name, Pause, Resume and Remove are supported; advanced conditions and options cannot be edited."
+msgid "Read only until supported and approved. Retention stays unchanged."
 msgstr ""
 
 msgctxt "#30651"
-msgid "Series stopped. Refresh details and reconfirm external changes. Unknown outcomes stay read only. Review storage/capacity failures; history is never evicted."
+msgid "Pass action stopped. Refresh before trying again. Unknown results stay read only."
 msgstr ""
 
 msgctxt "#30652"
@@ -1868,11 +1868,19 @@ msgid "Complete raw data (read only)"
 msgstr ""
 
 msgctxt "#30660"
-msgid "Series storage is full (64 passes, 256 operations or status entries, 8 MiB). Changes are blocked; nothing is removed or reset."
+msgid "Pass storage is full. Nothing was removed or reset."
 msgstr ""
 
 msgctxt "#30661"
 msgid "Name unchanged. No change was sent."
+msgstr ""
+
+msgctxt "#30662"
+msgid "Save this padding for this pass? {field}: {before} → {after} seconds. Other settings stay unchanged. This can affect future recordings."
+msgstr ""
+
+msgctxt "#30663"
+msgid "Enter a different whole number from −18000 to 18000 seconds. No change was sent."
 msgstr ""
 
 msgctxt "#30700"
@@ -1904,11 +1912,11 @@ msgid "Shared tuner availability is UNKNOWN. Empty DVR activity does not prove a
 msgstr ""
 
 msgctxt "#30708"
-msgid "Native playback state: {state}\nA handoff is not confirmed AV/audio/seek/stop success. Terminal callbacks are advisory. Kodi owns media HTTP and player controls; the DVR may internally remux/transcode. Recordings start from the beginning; DVR resume/watched synchronization is not implemented. Exiting or disconnecting this guide does not stop playback."
+msgid "Native playback state: {state}\nA handoff is not confirmed AV/audio/seek/stop success. Terminal callbacks are advisory. Kodi owns media HTTP and player controls; the DVR may internally remux/transcode. Play starts from the beginning. Resume reads a Channels position; Hub does not write watch history. Exiting or disconnecting this guide does not stop playback."
 msgstr ""
 
 msgctxt "#30709"
-msgid "{title}\n{episode}\n{state}\n{origin}\nDuration: {duration}\nAdded: {time}\nDetails only. For eligible DVR recordings, choose Play recording. Playback starts from the beginning; watched/resume changes are not supported."
+msgid "{title}\n{episode}\n{state}\n{origin}\nDuration: {duration}\nAdded: {time}\nDetails only. Play starts from the beginning; More offers Resume for eligible DVR recordings."
 msgstr ""
 
 msgctxt "#30711"
@@ -2224,7 +2232,7 @@ msgid "Guide controls"
 msgstr ""
 
 msgctxt "#30983"
-msgid "Info: details | PgUp/PgDn: channels | Blue line: Now | {footer}"
+msgid "OK: programme actions | Info: details | PgUp/PgDn: channels | {footer}"
 msgstr ""
 
 msgctxt "#30984"
@@ -2309,4 +2317,716 @@ msgstr ""
 
 msgctxt "#30955"
 msgid "Reported activity"
+msgstr ""
+
+msgctxt "#31020"
+msgid "Add shortcut to Kodi Favourites"
+msgstr ""
+
+msgctxt "#31021"
+msgid "This shortcut is already in Kodi Favourites."
+msgstr ""
+
+msgctxt "#31022"
+msgid "Shortcut added. Find it in Kodi Favourites."
+msgstr ""
+
+msgctxt "#31023"
+msgid "Could not confirm the shortcut. Check Kodi Favourites."
+msgstr ""
+
+msgctxt "#30716"
+msgid "Resume from Channels position"
+msgstr ""
+
+msgctxt "#30717"
+msgid "Channels has no usable resume position for this recording. Nothing started. Choose Play to start from the beginning."
+msgstr ""
+
+msgctxt "#31024"
+msgid "Home"
+msgstr ""
+
+msgctxt "#31025"
+msgid "Library"
+msgstr ""
+
+msgctxt "#31026"
+msgid "Quality: {rating}"
+msgstr ""
+
+msgctxt "#31040"
+msgid "Sources & channels"
+msgstr ""
+
+msgctxt "#31041"
+msgid "No DVR channel list is available. Connect or refresh listings first."
+msgstr ""
+
+msgctxt "#31042"
+msgid "Sources represented: {sources} | Listed channels: {channels} | Hidden reported: {hidden}"
+msgstr ""
+
+msgctxt "#31043"
+msgid "Last loaded channel list; it may be out of date."
+msgstr ""
+
+msgctxt "#31044"
+msgid "From the last completed channel listing read."
+msgstr ""
+
+msgctxt "#31045"
+msgid "Read-only. Source numbers are assigned by Hub, not DVR device names. Hidden channels are counted, not listed. Sources without listed channels may not appear. Tuner availability is unknown."
+msgstr ""
+
+msgctxt "#31046"
+msgid "No channels are listed."
+msgstr ""
+
+msgctxt "#31047"
+msgid "Overview and coverage"
+msgstr ""
+
+msgctxt "#31048"
+msgid "{source} | {count} listed"
+msgstr ""
+
+msgctxt "#31049"
+msgid "Showing up to {count} sources."
+msgstr ""
+
+msgctxt "#31050"
+msgid "The channel list changed. Reopen Sources & channels to see the current list."
+msgstr ""
+
+msgctxt "#31051"
+msgid "Guide station assigned"
+msgstr ""
+
+msgctxt "#31052"
+msgid "No guide station assigned"
+msgstr ""
+
+msgctxt "#31053"
+msgid "Guide station unknown"
+msgstr ""
+
+msgctxt "#31054"
+msgid "{number}  {name}  ·  {mapping}"
+msgstr ""
+
+msgctxt "#31055"
+msgid "Showing {count} of {total} channels from this source."
+msgstr ""
+
+msgctxt "#31056"
+msgid "Manage on Channels DVR: open your usual web admin address and choose Settings > Sources."
+msgstr ""
+
+msgctxt "#31070"
+msgid "Go to top tabs"
+msgstr ""
+
+msgctxt "#31090"
+msgid "Channels {first}–{last} of {total}"
+msgstr ""
+
+msgctxt "#31060"
+msgid "Hub channel preferences"
+msgstr ""
+
+msgctxt "#31061"
+msgid "Hub channel preferences: {channel}"
+msgstr ""
+
+msgctxt "#31062"
+msgid "Add to Hub Favourites"
+msgstr ""
+
+msgctxt "#31063"
+msgid "Remove from Hub Favourites"
+msgstr ""
+
+msgctxt "#31064"
+msgid "Hide this channel in Hub"
+msgstr ""
+
+msgctxt "#31065"
+msgid "Unhide this channel in Hub"
+msgstr ""
+
+msgctxt "#31066"
+msgid "Show channels hidden in Hub"
+msgstr ""
+
+msgctxt "#31067"
+msgid "Show Hub Favourites"
+msgstr ""
+
+msgctxt "#31068"
+msgid "Show all non-hidden channels"
+msgstr ""
+
+msgctxt "#31069"
+msgid "Hub Favourites"
+msgstr ""
+
+msgctxt "#31081"
+msgid "Hidden in Hub"
+msgstr ""
+
+msgctxt "#31082"
+msgid "Could not save or read Hub-only channel preferences. No DVR settings were changed."
+msgstr ""
+
+msgctxt "#31120"
+msgid "Appearance"
+msgstr ""
+
+msgctxt "#31121"
+msgid "Hub theme"
+msgstr ""
+
+msgctxt "#31122"
+msgid "Classic Blue"
+msgstr ""
+
+msgctxt "#31123"
+msgid "High contrast"
+msgstr ""
+
+msgctxt "#31124"
+msgid "Changes text and surfaces in Hub. Close and reopen Hub to apply. Does not change the Kodi skin."
+msgstr ""
+
+msgctxt "#31125"
+msgid "Purple"
+msgstr ""
+
+msgctxt "#31126"
+msgid "Teal"
+msgstr ""
+
+msgctxt "#31131"
+msgid "Time format"
+msgstr ""
+
+msgctxt "#31132"
+msgid "Kodi regional settings"
+msgstr ""
+
+msgctxt "#31133"
+msgid "12-hour (AM/PM)"
+msgstr ""
+
+msgctxt "#31134"
+msgid "24-hour"
+msgstr ""
+
+msgctxt "#31135"
+msgid "UTC offset"
+msgstr ""
+
+msgctxt "#31136"
+msgid "Always show"
+msgstr ""
+
+msgctxt "#31137"
+msgid "Show for repeated local times"
+msgstr ""
+
+msgctxt "#31138"
+msgid "Changes times throughout Hub. Dates follow Kodi regional settings. Close and reopen Hub to apply."
+msgstr ""
+
+msgctxt "#31139"
+msgid "Show the time zone offset for every time, or only when a local clock time repeats after a clock change. Close and reopen Hub to apply."
+msgstr ""
+
+msgctxt "#31140"
+msgid "{name} ({fallback})"
+msgstr ""
+
+msgctxt "#31141"
+msgid "Guide: check Kodi library"
+msgstr ""
+
+msgctxt "#31142"
+msgid "After you pause on a listing, check the current Kodi video library for a title match. Does not contact Channels or open media."
+msgstr ""
+
+msgctxt "#31143"
+msgid "Kodi library: movie title match"
+msgstr ""
+
+msgctxt "#31144"
+msgid "Kodi library: show title match (episode not confirmed)"
+msgstr ""
+
+msgctxt "#31145"
+msgid "Kodi library: show and episode title match"
+msgstr ""
+
+msgctxt "#31146"
+msgid "Kodi library: no title match"
+msgstr ""
+
+msgctxt "#31147"
+msgid "Kodi library: multiple possible matches"
+msgstr ""
+
+msgctxt "#31148"
+msgid "Kodi library: check unavailable"
+msgstr ""
+
+msgctxt "#31149"
+msgid "Programme actions"
+msgstr ""
+
+msgctxt "#31150"
+msgid "OK: Watch live when available, otherwise actions | Info: details | {footer}"
+msgstr ""
+
+msgctxt "#31151"
+msgid "Kodi library copies…"
+msgstr ""
+
+msgctxt "#31152"
+msgid "Possible Kodi library matches"
+msgstr ""
+
+msgctxt "#31153"
+msgid "No matching title in the Kodi library."
+msgstr ""
+
+msgctxt "#31154"
+msgid "Kodi has the show, but no matching episode was found."
+msgstr ""
+
+msgctxt "#31155"
+msgid "Too many matching copies to list here. Search in Kodi Videos."
+msgstr ""
+
+msgctxt "#31156"
+msgid "{title} (copy {number})"
+msgstr ""
+
+msgctxt "#31157"
+msgid "View Kodi copy details"
+msgstr ""
+
+msgctxt "#31158"
+msgid "Play Kodi copy"
+msgstr ""
+
+msgctxt "#31159"
+msgid "Could not recheck this Kodi copy. Open Programme details again."
+msgstr ""
+
+msgctxt "#31160"
+msgid "Kodi could not open this copy for playback."
+msgstr ""
+
+msgctxt "#31161"
+msgid "{close} | Up/Down: scroll | Right: Kodi library | Back: close"
+msgstr ""
+
+msgctxt "#31162"
+msgid "Amber"
+msgstr ""
+
+msgctxt "#31163"
+msgid "Forest"
+msgstr ""
+
+msgctxt "#31164"
+msgid "Rose"
+msgstr ""
+
+msgctxt "#31165"
+msgid "Guide preview"
+msgstr ""
+
+msgctxt "#31166"
+msgid "Saved theme: {theme}"
+msgstr ""
+
+msgctxt "#31167"
+msgid "Up/Down: preview   •   OK: save for next time Hub opens   •   Back: cancel"
+msgstr ""
+
+msgctxt "#31168"
+msgid "Evening Movie"
+msgstr ""
+
+msgctxt "#31169"
+msgid "Coming up: Local News"
+msgstr ""
+
+msgctxt "#31170"
+msgid "Sample programme • TV-PG"
+msgstr ""
+
+msgctxt "#31171"
+msgid "Could not save the theme. Your preview was not applied."
+msgstr ""
+
+msgctxt "#31172"
+msgid "DVR permissions"
+msgstr ""
+
+msgctxt "#31173"
+msgid "Allow scheduling recordings"
+msgstr ""
+
+msgctxt "#31174"
+msgid "Allow cancelling scheduled recordings"
+msgstr ""
+
+msgctxt "#31175"
+msgid "Allow creating passes"
+msgstr ""
+
+msgctxt "#31176"
+msgid "Allow changing passes"
+msgstr ""
+
+msgctxt "#31177"
+msgid "Allow removing passes"
+msgstr ""
+
+msgctxt "#31178"
+msgid "Off by default. Enabling an action still requires confirmation for each DVR change."
+msgstr ""
+
+msgctxt "#31179"
+msgid "This action is off. Enable it under Add-on settings → DVR permissions."
+msgstr ""
+
+msgctxt "#31201"
+msgid "Release year: {value}"
+msgstr ""
+
+msgctxt "#31202"
+msgid "Genres: {value}"
+msgstr ""
+
+msgctxt "#31203"
+msgid "Cast: {value}"
+msgstr ""
+
+msgctxt "#31204"
+msgid "Directed by: {value}"
+msgstr ""
+
+msgctxt "#31205"
+msgid "S{season:02d}E{episode:02d}"
+msgstr ""
+
+msgctxt "#31180"
+msgid "Run DVR health checks"
+msgstr ""
+
+msgctxt "#31181"
+msgid "Checking the connected DVR without making changes…"
+msgstr ""
+
+msgctxt "#31182"
+msgid "Server connection and supported build"
+msgstr ""
+
+msgctxt "#31183"
+msgid "Storage telemetry available"
+msgstr ""
+
+msgctxt "#31184"
+msgid "DVR activity readable"
+msgstr ""
+
+msgctxt "#31185"
+msgid "Source inventory readable"
+msgstr ""
+
+msgctxt "#31186"
+msgid "Saved passes readable"
+msgstr ""
+
+msgctxt "#31187"
+msgid "Channel lineup readable"
+msgstr ""
+
+msgctxt "#31188"
+msgid "Current Guide sample"
+msgstr ""
+
+msgctxt "#31189"
+msgid "Recording calendar readable"
+msgstr ""
+
+msgctxt "#31190"
+msgid "Tuner reception or recording capture"
+msgstr ""
+
+msgctxt "#31191"
+msgid "Remote access, provider sign-in and log submission"
+msgstr ""
+
+msgctxt "#31192"
+msgid "PASS"
+msgstr ""
+
+msgctxt "#31193"
+msgid "FAIL"
+msgstr ""
+
+msgctxt "#31194"
+msgid "NOT TESTED"
+msgstr ""
+
+msgctxt "#31195"
+msgid "{result} · {label}"
+msgstr ""
+
+msgctxt "#31196"
+msgid "These are metadata checks, not the Channels web troubleshooting suite. Readable data does not prove a tuner is free or a recording will work."
+msgstr ""
+
+msgctxt "#31197"
+msgid "The DVR health check timed out. No DVR changes were made."
+msgstr ""
+
+msgctxt "#31210"
+msgid "Draft pass options (no DVR changes)"
+msgstr ""
+
+msgctxt "#31211"
+msgid "Pass type"
+msgstr ""
+
+msgctxt "#31212"
+msgid "Series pass"
+msgstr ""
+
+msgctxt "#31213"
+msgid "Team pass"
+msgstr ""
+
+msgctxt "#31214"
+msgid "Advanced pass"
+msgstr ""
+
+msgctxt "#31215"
+msgid "Channels series ID"
+msgstr ""
+
+msgctxt "#31216"
+msgid "Channels team ID"
+msgstr ""
+
+msgctxt "#31217"
+msgid "That draft value is not supported. No change was made."
+msgstr ""
+
+msgctxt "#31218"
+msgid "Review draft"
+msgstr ""
+
+msgctxt "#31219"
+msgid "Pass name"
+msgstr ""
+
+msgctxt "#31220"
+msgid "Episodes"
+msgstr ""
+
+msgctxt "#31221"
+msgid "Channel"
+msgstr ""
+
+msgctxt "#31222"
+msgid "Padding (seconds)"
+msgstr ""
+
+msgctxt "#31223"
+msgid "Keep recordings"
+msgstr ""
+
+msgctxt "#31224"
+msgid "Recording limit (0 = no limit)"
+msgstr ""
+
+msgctxt "#31225"
+msgid "Re-record"
+msgstr ""
+
+msgctxt "#31226"
+msgid "Edit condition"
+msgstr ""
+
+msgctxt "#31227"
+msgid "Draft only. Back discards it. Nothing is sent to the DVR."
+msgstr ""
+
+msgctxt "#31228"
+msgid "Add at least one matching condition."
+msgstr ""
+
+msgctxt "#31229"
+msgid "New episodes only"
+msgstr ""
+
+msgctxt "#31230"
+msgid "All"
+msgstr ""
+
+msgctxt "#31231"
+msgid "Any channel"
+msgstr ""
+
+msgctxt "#31232"
+msgid "Start padding"
+msgstr ""
+
+msgctxt "#31233"
+msgid "End padding"
+msgstr ""
+
+msgctxt "#31234"
+msgid "Signed seconds"
+msgstr ""
+
+msgctxt "#31235"
+msgid "Keep unwatched plus a count of watched"
+msgstr ""
+
+msgctxt "#31236"
+msgid "Keep the most recent"
+msgstr ""
+
+msgctxt "#31237"
+msgid "How many to keep"
+msgstr ""
+
+msgctxt "#31238"
+msgid "Operator"
+msgstr ""
+
+msgctxt "#31239"
+msgid "Remove this condition"
+msgstr ""
+
+msgctxt "#31240"
+msgid "Values (separate with semicolons)"
+msgstr ""
+
+msgctxt "#31241"
+msgid "Condition value"
+msgstr ""
+
+msgctxt "#31243"
+msgid "Set up a timed recording"
+msgstr ""
+
+msgctxt "#31244"
+msgid "Timed recording"
+msgstr ""
+
+msgctxt "#31245"
+msgid "Start in how many minutes? (31–2880)"
+msgstr ""
+
+msgctxt "#31246"
+msgid "Record for how many minutes? (1–240)"
+msgstr ""
+
+msgctxt "#31247"
+msgid "Manual recording"
+msgstr ""
+
+msgctxt "#31248"
+msgid "This channel or timer value could not be verified."
+msgstr ""
+
+msgctxt "#31249"
+msgid "Channel: {channel}\nStart: {start}\nEnd: {end}\nLength: {minutes} minutes"
+msgstr ""
+
+msgctxt "#31250"
+msgid "{minutes} minutes"
+msgstr ""
+
+msgctxt "#31251"
+msgid "Enter another value…"
+msgstr ""
+
+msgctxt "#31252"
+msgid "Schedule this timed recording on Channels DVR?"
+msgstr ""
+
+msgctxt "#31253"
+msgid "Scheduled and verified in the Channels DVR calendar."
+msgstr ""
+
+msgctxt "#31254"
+msgid "This Channels DVR build has not been verified for timed recordings. Nothing was sent."
+msgstr ""
+
+msgctxt "#30664"
+msgid "Negative start padding starts the recording later than the listed start."
+msgstr ""
+
+msgctxt "#30665"
+msgid "Negative end padding stops the recording earlier than the listed end."
+msgstr ""
+
+msgctxt "#30666"
+msgid "Episodes and channel"
+msgstr ""
+
+msgctxt "#30667"
+msgid "All episodes"
+msgstr ""
+
+msgctxt "#30668"
+msgid "Any channel"
+msgstr ""
+
+msgctxt "#30669"
+msgid "One channel"
+msgstr ""
+
+msgctxt "#30670"
+msgid "Enter a channel number from the DVR lineup"
+msgstr ""
+
+msgctxt "#30671"
+msgid "Episodes and channel have not changed. Nothing was sent."
+msgstr ""
+
+msgctxt "#30672"
+msgid "Episodes: {old_mode} → {new_mode}\nChannel: {old_channel} → {new_channel}\nUpcoming matches: {count}\n\nSave this change? It can add or remove future scheduled jobs."
+msgstr ""
+
+msgctxt "#30673"
+msgid "Edit exact title condition"
+msgstr ""
+
+msgctxt "#30674"
+msgid "Title: {before} → {after}\nUpcoming matches: {count}\n\nSave this title change? It can add or remove future scheduled jobs."
+msgstr ""
+
+msgctxt "#30675"
+msgid "Create Team or Advanced Pass"
+msgstr ""
+
+msgctxt "#30676"
+msgid "Matches: {count}\nKeep all; no padding. Create this pass?"
+msgstr ""
+
+msgctxt "#30677"
+msgid "Find a team by name"
+msgstr ""
+
+msgctxt "#30678"
+msgid "No matching teams in this DVR guide. Try another name."
 msgstr ""

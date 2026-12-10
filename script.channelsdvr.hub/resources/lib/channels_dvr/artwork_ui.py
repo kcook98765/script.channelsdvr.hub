@@ -5,8 +5,15 @@ cannot reliably trigger candidate fallback or text reflow through this SDK API.
 """
 from .artwork import ArtKey, channel_key, event_key
 from .artwork_refs import first_reference
-from .guide_render import ROW_PITCH, ROW_TOP, RenderMemo
+from .guide_render import GUIDE_POSTER, ROW_PITCH, ROW_TOP, RenderMemo
 from .ui_text import text
+
+
+# Preserve room for the channel number and station name at TV resolutions.
+# Kodi cannot tell us when an assigned valid URL later fails to decode.
+_LOGO_X, _LOGO_SIZE = 80, 48
+_STATION_TEXT_X, _STATION_WITH_LOGO_X = 88, 137
+_STATION_RIGHT = 384
 
 
 class ArtworkUI:
@@ -86,8 +93,9 @@ class ArtworkUI:
         for first, offset in ((120, 9), (126, 43)):
             control = self._control(first + index)
             if control is not None:
-                self._try_apply(control, 'setPosition', 155 if fitted else 88, ROW_TOP + index*ROW_PITCH + offset)
-                self._try_apply(control, 'setWidth', 232 if fitted else 296)
+                x = _STATION_WITH_LOGO_X if fitted else _STATION_TEXT_X
+                self._try_apply(control, 'setPosition', x, ROW_TOP + index*ROW_PITCH + offset)
+                self._try_apply(control, 'setWidth', _STATION_RIGHT - x)
 
     def _restore_geometry(self):
         for index in range(6):
@@ -169,7 +177,8 @@ class ArtworkUI:
             if ref and not self._images:
                 try:
                     for n in range(6):
-                        image = sdk.ControlImage(80, ROW_TOP + 7 + n*ROW_PITCH, 64, 64, '', aspectRatio=2)
+                        y = ROW_TOP + n*ROW_PITCH + (ROW_PITCH - _LOGO_SIZE)//2
+                        image = sdk.ControlImage(_LOGO_X, y, _LOGO_SIZE, _LOGO_SIZE, '', aspectRatio=2)
                         self.window.addControls([image])
                         self._images.append(image)
                 except Exception:
@@ -181,7 +190,7 @@ class ArtworkUI:
                 return
         ref = self.ready()
         guide = self.window.view == 'Guide'
-        rect = (1520, 125, 300, 132) if guide else (1600, 870, 240, 80)
+        rect = GUIDE_POSTER if guide else (1600, 870, 240, 80)
         if ref and self._preview is None:
             try:
                 self._preview = sdk.ControlImage(*rect, '', aspectRatio=2)
@@ -217,13 +226,18 @@ class ArtworkUI:
         self._assigned.clear()
 
 
-def show_media_details(window, row):
-    """Completed text modal only; image delivery is delegated to Kodi."""
+def show_media_details(window, row, *, gui=None):
+    """Show exact recording thumbnail when available, otherwise existing poster/text."""
     try:
         if not row.detail or len(row.detail.encode('utf-8')) > 32768:
             return False
         from .programme_scope_ui import show_scope
-        return show_scope(window.path, row.label, row.detail, strings=window.strings,
-                          art_path=window._artwork_ui.ready(), modal_owner=window) is True
+        from .recording_thumbnail import lookup, display
+        current, jpeg = lookup(window, row, gui) if gui is not None else (True, None)
+        if not current:
+            return True  # Do not open fallback for a dismissed or stale selection.
+        return display(jpeg, window._artwork_ui.ready(), lambda art_path: show_scope(
+            window.path, row.label, row.detail, strings=window.strings,
+            art_path=art_path, modal_owner=window)) is True
     except Exception:
         return False

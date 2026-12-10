@@ -1338,7 +1338,7 @@ class DashboardOwnerIntegrationTests(DashboardFixture):
         w.t = lambda key, **values: text(w.strings, key, **values)
         w._render_memo = RenderMemo()
         w.pool = [(Control(), Control())]  # previously displayed listing row
-        w._guide_line = None
+        w._guide_ticks = []
         w.path = ''
         w.guide = SimpleNamespace(prepared_ready=False, selection=object(), group='All')
         w.repository = SimpleNamespace(channels=())
@@ -1346,6 +1346,9 @@ class DashboardOwnerIntegrationTests(DashboardFixture):
         w._paint_pending = False
         w._status_tick = None
         w._revoke_demo = Mock()
+        w._poll_guide_match = Mock()
+        w._reset_guide_match = Mock()
+        w._dvr_permissions_tick = float('inf')
         w.demo_allowed = lambda: False
         w.selected_indexed_event = lambda: None
         w._guide_runtime.ready = False
@@ -1568,19 +1571,22 @@ class DashboardOwnerIntegrationTests(DashboardFixture):
         self.assertEqual(refresh_seconds(adapter.get_setting(w, 'dashboard_refresh_minutes')), 300)
         self.assertIs(adapter.get_setting(w, 'development_metadata_enabled'), False)
 
-    def test_adapter_routes_kodi_region_provider_to_pure_formatter(self):
+    def test_adapter_routes_status_timestamp_through_bound_clock(self):
         adapter = self.adapter()
-        provider = Mock(return_value='%Y')
-        with patch('channels_dvr.kodi_ui.xbmc.getRegion', provider, create=True), \
-                patch('channels_dvr.kodi_ui.format_timestamp', return_value='region date') as formatter:
-            self.assertEqual(adapter._dashboard_timestamp(1000), 'region date')
-            formatter.assert_called_once_with(1000, provider)
+        formatter = Mock()
+        formatter.stamp.return_value = 'profile date'
+        window = SimpleNamespace(time_display=formatter)
+        self.assertEqual(adapter._dashboard_timestamp(window, 1000), 'profile date')
+        formatter.stamp.assert_called_once_with(1000)
 
     def test_actual_owner_loop_publishes_without_focus_change_and_polls_other_work(self):
         adapter = self.adapter()
         w = self.w
         w._dispatcher = UiDispatcher()
         w._revoke_demo = Mock()
+        w._poll_guide_match = Mock()
+        w._reset_guide_match = Mock()
+        w._dvr_permissions_tick = float('inf')
         w._guide_runtime.poll = Mock(return_value=False)
         w._hub_session = SimpleNamespace(poll=Mock(return_value=False))
         w._artwork_ui = SimpleNamespace(poll=Mock(return_value=False))

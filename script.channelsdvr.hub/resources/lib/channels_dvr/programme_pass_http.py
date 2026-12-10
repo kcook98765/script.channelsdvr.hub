@@ -14,6 +14,7 @@ from .newbuild_compatibility import profile_binding, version_admitted
 
 from .metadata_http import (ChannelsMetadataClient, MetadataError, _NoRedirect,
                             _finite_float, _http_code, _origin, _reject_constant, _unique_object)
+from .pass_write_permissions import CREATE, REMOVE, pass_allowed
 from .programme_pass_commands import ProgrammeCommand, ProgrammePlan, ProgrammeError, RuleAbsent, require, text
 
 
@@ -24,7 +25,7 @@ def segment(value):
 
 
 class ProgrammePassClient:
-    def __init__(self, origin, *, namespace, expected_version, opener=None, clock=time.time):
+    def __init__(self, origin, *, namespace, expected_version, opener=None, clock=time.time, write_allowed=None):
         ChannelsMetadataClient(origin, namespace=namespace, expected_version=expected_version,
                                timeout=5, max_bytes=4194304, request_budget=96, opener=opener)
         self._origin, self._version = _origin(origin), expected_version
@@ -32,6 +33,7 @@ class ProgrammePassClient:
         self._opener = opener if opener is not None else build_opener(ProxyHandler({}), _NoRedirect())
         self._clock, self._verified, self._remaining = clock, False, 96
         self._sent, self._gate = set(), RLock()
+        self._write_allowed = write_allowed
 
     def verify_status(self): return self._send('status')
     def public_channels(self): return self._send('channels')
@@ -99,6 +101,10 @@ class ProgrammePassClient:
             if data is not None:
                 headers['Content-Type'] = 'application/json'
             request = Request(self._origin + path, method=method, data=data, headers=headers)
+            if operation in {'create', 'remove'}:
+                # Recheck after the final owned command proof, immediately before I/O.
+                require(pass_allowed(self._write_allowed, CREATE if operation == 'create' else REMOVE),
+                        'dvr_operation_disabled')
             deadline, response = time.monotonic() + 5, None
             try:
                 try:

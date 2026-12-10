@@ -133,7 +133,7 @@ class PlaybackUI:
         except (AttributeError, RuntimeError, TypeError, ValueError):
             return False
 
-    def _guide_ok_enabled(self):
+    def guide_ok_watch_enabled(self):
         w = self.window
         return (w.view == 'Guide' and w._route.parent is None and w._live_session is not None
                 and not w.transient_demo_mode and self._preference('guide_ok_watch_live'))
@@ -157,7 +157,7 @@ class PlaybackUI:
         """Only the already-dispatched, focused Guide CONTENT activation calls this."""
         w = self.window
         w._dispatcher.assert_owner()
-        if not self._guide_ok_enabled() or not w._owns_playback_foreground():
+        if not self.guide_ok_watch_enabled() or not w._owns_playback_foreground():
             return False
         selection = self.selection()
         if selection is None or selection.kind != 'live':
@@ -171,18 +171,18 @@ class PlaybackUI:
         self._submit(selection, data.items, proof)
         return True
 
-    def request(self, gui):
+    def request(self, gui, *, resume=False):
         self.window._dispatcher.assert_owner()
         if not self.window._owns_playback_foreground():
             return
         self.cancel()  # a new explicit command always revokes earlier one-use consent
         self._detach_player()  # new attempt cannot sample or publish the old one
         selection = self.selection()
-        if selection is None:
+        if selection is None or (resume and selection.kind != 'recording'):
             self.state = 'selection_unavailable'
             gui.Dialog().ok(self.window.t('playback'), self.window.t('play_read_hint_required'))
             return
-        self._submit(selection, self.window._current_data().items)
+        self._submit(replace(selection, resume=resume), self.window._current_data().items)
 
     def _submit(self, selection, items, guide_ok: _GuideOk | None = None):
         if self.worker is None:
@@ -216,7 +216,7 @@ class PlaybackUI:
     def _context_current(self, selection, context):
         w = self.window
         current = self.selection()
-        if (current != selection or not w._dispatcher.playback_input_current(context[2])
+        if (current != replace(selection, resume=False) or not w._dispatcher.playback_input_current(context[2])
                 or w.view != context[0]):
             return False
         data = w._current_data()
@@ -225,7 +225,7 @@ class PlaybackUI:
         proof = context[3]
         if proof is None:
             return w._owns_playback_foreground()
-        if self._clock() >= proof.expires_at or not self._guide_ok_enabled():
+        if self._clock() >= proof.expires_at or not self.guide_ok_watch_enabled():
             return False
         fresh = self._guide_ok_proof(data, proof.expires_at)
         return (fresh is not None and fresh.event is proof.event and fresh.bookmark == proof.bookmark
@@ -333,7 +333,8 @@ class PlaybackUI:
             if (result.error is not None or descriptor is None):
                 self.cancel()
                 self.state = result.error or 'metadata_rejected'
-                gui.Dialog().ok(w.t('playback'), w.t('play_failed'))
+                key = 'resume_unavailable' if self.state == 'resume_unavailable' else 'play_failed'
+                gui.Dialog().ok(w.t('playback'), w.t(key))
                 return
             if descriptor.selection != selection or descriptor.attempt != token:
                 self.cancel()

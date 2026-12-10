@@ -4,7 +4,7 @@ from typing import Literal
 import hashlib
 import json
 
-from .series_models import RuleSnapshot, MAPS, Provenance, canonical, identity, text
+from .series_models import RuleSnapshot, MAPS, Provenance, canonical, identity, text, pass_family
 from .pass_http import conditions, series_text
 from .programme_pass_commands import FLAGS, inactive, owner_reference
 from .recording_commands import internal_jobs, public_jobs
@@ -18,7 +18,8 @@ TTL = 60
 class ManagerError(Exception):
     def __init__(self, code='schema'):
         self.code = code if code in {'schema', 'source', 'stale', 'consent', 'capacity',
-            'activity', 'storage', 'pending', 'unsupported', 'network', 'closed', 'expired', 'unchanged'} else 'schema'
+            'activity', 'storage', 'pending', 'unsupported', 'network', 'closed', 'expired', 'unchanged',
+            'dvr_operation_disabled'} else 'schema'
         super().__init__(self.code)
 
 
@@ -50,6 +51,47 @@ class GeneralSeriesPlan:
 
     def __repr__(self):
         return 'GeneralSeriesPlan(private=True)'
+
+
+@dataclass(frozen=True, repr=False)
+class ScopedCreatePlan:
+    family: str
+    name: str = field(repr=False)
+    match: str = field(repr=False)
+    new_only: bool = False
+    channel: str = ''
+
+    def __post_init__(self):
+        from .series_models import body_fields
+        need(self.family in ('team', 'advanced') and type(self.new_only) is bool
+             and type(self.name) is str and self.name.isprintable()
+             and self.name == self.name.strip() and 0 < len(self.name) <= 128
+             and type(self.match) is str and type(self.channel) is str, 'unsupported')
+        body = self.body()
+        body_fields(body)
+        need(pass_family(body) == self.family, 'unsupported')
+
+    def body(self):
+        eq = {'TeamIDs' if self.family == 'team' else 'Title': self.match}
+        if self.new_only:
+            eq['Tags'] = 'New'
+        if self.channel:
+            eq['Channel'] = self.channel
+        return dict(Name=self.name, EQ=eq, NE=None, GT=None, LT=None, IN=None, NI=None,
+                    PaddingStart=0, PaddingEnd=0, KeepOnly='', KeepNum=0, Rerecord=False, Limit=0)
+
+    @classmethod
+    def from_body(cls, body):
+        eq = body['EQ']
+        family = pass_family(body)
+        need(family in ('team','advanced'), 'unsupported')
+        plan = cls(family, body['Name'], eq.get('TeamIDs') if family == 'team' else eq.get('Title'),
+                   eq.get('Tags') == 'New', eq.get('Channel',''))
+        need(canonical(body) == canonical(plan.body()), 'schema')
+        return plan
+
+    def __repr__(self):
+        return 'ScopedCreatePlan(private=True)'
 
 
 @dataclass(frozen=True, repr=False)
@@ -120,8 +162,7 @@ def rule_rows(payload):
         supported = False
         try:
             RuleSnapshot.parse(row)
-            supported = (set(row['EQ']) == {'SeriesID'}
-                         and all(row[k] is None for k in MAPS if k != 'EQ'))
+            supported = pass_family(row) is not None
         except Exception:
             pass  # Optional/advanced schema affects this row, never empties the DVR.
         name = row.get('Name')
@@ -139,6 +180,29 @@ def job_rows(payload):
         need(type(key) is str and bool(key) and key not in result)
         result[key] = json.loads(raw)
     return result
+
+
+def _ended_failed_without_pass(internal, public, now):
+    """Exclude only a paired, terminal failure explicitly unrelated to a pass."""
+    if (type(public) is not dict or internal.get('RuleID') != ''
+            or internal.get('Failed') is not True or internal.get('Dead') is not True
+            or internal.get('FileID') != ''):
+        return False
+    start, end = public['start_time'], public['end_time']
+    if (type(start) is not int or type(end) is not int or start != internal['Time']
+            or end != start + internal['Duration'] or end + 10 >= now):
+        return False
+    for row in (internal, public, public.get('item')):
+        if type(row) is not dict:
+            continue
+        if owner_reference(row) is not None:
+            return False
+        if any(k in row and row[k] not in ('', None) for k in ('FileID', 'file_id', 'file')):
+            return False
+        if any(k in row and row[k] is not False for k in
+               ('Recording', 'recording', 'Active', 'active', 'Running', 'running')):
+            return False
+    return True
 
 
 def associated_inactive(jobs_payload, public_payload, rule_id, now, *, check_activity=True):
@@ -167,9 +231,16 @@ def associated_inactive(jobs_payload, public_payload, rule_id, now, *, check_act
             need(public_owners[key] is not None and public_owners[key] != rule_id, 'activity')
     associated = []
     for key, internal in jobs.items():
-        need('RuleID' in internal and internal_owners[key] is not None, 'activity')
         left = internal_owners[key]
         paired = public.get(key)
+        if left is None:
+            try:
+                unrelated_failure = _ended_failed_without_pass(internal, paired, now)
+            except Exception:
+                unrelated_failure = False
+            need(unrelated_failure, 'activity')
+            continue
+        need('RuleID' in internal, 'activity')
         if paired is not None and ('RuleID' in paired or 'rule_id' in paired):
             need(left == public_owners[key], 'activity')
         if left != rule_id:
@@ -219,7 +290,9 @@ class ManagerView:
     token: str | None = field(default=None, repr=False)
     actions: tuple[str, ...] = ()
     preview: str | None = field(default=None, repr=False)
-    plan: GeneralSeriesPlan | None = field(default=None, repr=False)
+    teams: tuple[tuple[str, str], ...] = field(default=(), repr=False, kw_only=True)
+    scope: tuple[bool, str, int] | tuple[str, int] | None = field(default=None, repr=False, kw_only=True)
+    plan: GeneralSeriesPlan | ScopedCreatePlan | None = field(default=None, repr=False)
     provenance: str | None = None
     error: str | None = None
     matches: tuple[EpisodePreview, ...] = field(default=(), repr=False)

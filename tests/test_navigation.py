@@ -67,7 +67,7 @@ class Control:
 class WindowXML:
     def __init__(self, *args, **kwargs):
         ids = (100, 110, *range(112, 118), *range(120, 132), *range(140, 144),
-               *range(150, 156), *NAV, *RECORDINGS_TABS, *DVR_TABS, *ACTIONS, *range(400, 406))
+               *range(150, 158), *NAV, *RECORDINGS_TABS, *DVR_TABS, *ACTIONS, *range(400, 406))
         self.controls = {ident: Control() for ident in ids}
         self.serial = 3000
         self.focus_id = 100
@@ -106,7 +106,7 @@ class NavigationTests(unittest.TestCase):
         self.native_dialog = 9999  # Omega WINDOW_INVALID: no active modal.
         self.dialog = SimpleNamespace(select=Mock(return_value=-1), textviewer=Mock(), ok=Mock(),
                                       input=Mock(return_value=''), yesno=Mock(return_value=False))
-        self.gui = SimpleNamespace(WindowXML=WindowXML, ControlLabel=Control, ControlImage=Control, ControlButton=Control,
+        self.gui = SimpleNamespace(WindowXML=WindowXML, WindowXMLDialog=WindowXML, ControlLabel=Control, ControlImage=Control, ControlButton=Control,
                                    getCurrentWindowId=lambda: self.front, Dialog=lambda: self.dialog, INPUT_ALPHANUM=0,
                                    getCurrentWindowDialogId=lambda: self.native_dialog,
                                    ACTION_MOUSE_LEFT_CLICK=100, ACTION_SELECT_ITEM=7, ACTION_STOP=13,
@@ -179,6 +179,36 @@ class NavigationTests(unittest.TestCase):
         return {intent.target[1:]: ident for ident, intent in self.w._chrome.presented.items()
                 if intent.target and intent.target[0] == kind}
 
+    def test_new_profile_focuses_configure_then_explicit_connect_only_after_save(self):
+        self.w = w = self.window(None)
+        self.assertEqual(w.getFocusId(), 308)
+        self.dialog.input.return_value = ''
+        self.click(308)
+        self.assertEqual(w.getFocusId(), 308)
+        w._save_development.assert_not_called()
+        self.dialog.input.return_value = 'not a DVR address'
+        self.click(308)
+        self.assertEqual(w.getFocusId(), 308)
+        w._save_development.assert_not_called()
+
+        saved = {}
+        w._addon.getSettingString = lambda key: saved.get(key, '')
+        w._addon.setSettingString = lambda key, value: (saved.__setitem__(key, value) is None)
+        w._save_development = self.adapter.ChannelsWindow._save_development.__get__(w)
+        self.dialog.input.return_value = '192.0.2.9'
+        self.click(308)
+        self.assertEqual(w.getFocusId(), 309)
+        self.assertEqual(saved, {'server_origin': 'http://192.0.2.9:8089'})
+        w._addon.setSettingBool.assert_not_called()
+        w._metadata_loader.request.assert_not_called()
+
+        other = self.window(None, configure=lambda existing:
+                            setattr(existing._addon, 'getSettingString', w._addon.getSettingString))
+        self.assertEqual(other.getFocusId(), 200)
+        self.enter('Guide')
+        self.action(NAV_BACK)
+        self.assertEqual(w.getFocusId(), 201)
+
     def test_primary_navigation_and_back_from_all_regions(self):
         w = self.w
         self.assertEqual([w._chrome.capture(i).command for i in NAV],
@@ -191,8 +221,8 @@ class NavigationTests(unittest.TestCase):
             for focus in (CONTENT, 200, 304):
                 with self.subTest(view=view, focus=focus):
                     self.enter(view)
-                    self.assertEqual(w.getFocusId(), {'Guide': 304, 'Recordings': 202,
-                                                       'DVR': 230, 'Search': 204, 'Settings': CONTENT}[view])
+                    self.assertEqual(w.getFocusId(), {'Guide': 201, 'Recordings': 202,
+                                                       'DVR': 230, 'Search': 306, 'Settings': CONTENT}[view])
                     w.focus_id = focus
                     self.action(NAV_BACK)
                     self.assertEqual(w.view, 'Dashboard')
@@ -239,7 +269,7 @@ class NavigationTests(unittest.TestCase):
         launch = Mock()
         addon = SimpleNamespace(getAddonInfo=lambda _: str(ADDON))
         fake_entry = SimpleNamespace(open_window=launch)
-        with patch.dict(sys.modules, {'xbmcaddon': SimpleNamespace(Addon=lambda: addon),
+        with patch.dict(sys.modules, {'xbmcaddon': SimpleNamespace(Addon=lambda addon_id: addon),
                                      'channels_dvr.kodi_ui': fake_entry}), patch.object(sys, 'path', sys.path.copy()):
             for arguments, view in (([], None), (['Dashboard'], 'Dashboard'), (['unknown'], 'Dashboard'),
                                     (['Scheduled'], 'DVR'), (['Guide'], 'Guide'),
@@ -583,6 +613,8 @@ class NavigationTests(unittest.TestCase):
         w = self.w
         a = DevelopmentConfig.from_address('192.0.2.10')
         b = DevelopmentConfig.from_address('192.0.2.11')
+        from channels_dvr.time_display import TimeDisplay
+        w.time_display = TimeDisplay(mode='12h', offset='when-needed')
         prefs = {'server_origin': a.origin}
         w._addon.getSettingString = lambda name: prefs.get(name, '')
         w._addon.getSettingBool = lambda name: name == 'development_metadata_enabled'
@@ -613,6 +645,7 @@ class NavigationTests(unittest.TestCase):
         self.assertEqual(runtime._request[1:], (b, w.utc_now()))
         loader.offer_retirement.return_value = object()
         self.assertTrue(runtime._change_mode())
+        self.assertEqual(w.library.stamp, w.time_display.stamp)
         runtime._start_request()
         self.assertEqual(loader.request.call_args.args, (b, 3600))
         self.assertEqual(w._intended_anchor, w.utc_now())
@@ -765,18 +798,78 @@ class NavigationTests(unittest.TestCase):
         self.assertEqual(w._show_event_details.call_count, 4)
         w._playback_ui.request.assert_not_called()
 
-    def test_guide_hides_bar_and_back_is_not_a_focus_hop(self):
+    def test_guide_keeps_primary_bar_and_back_is_not_a_focus_hop(self):
         self.seed()
         self.click(201)
         w = self.w
         self.assertEqual(w.view, 'Guide')
-        self.assertFalse(set(NAV) & w._chrome.presented.keys())
-        self.assertTrue(all(w.controls[i].properties['setEnabled'] == (False,) for i in NAV))
+        self.assertTrue(set(NAV) <= w._chrome.presented.keys())
+        self.assertTrue(all(w.controls[i].properties['setEnabled'] == (True,) for i in NAV))
+        self.assertEqual([w.controls[i].properties['setLabel'][0] for i in NAV],
+                         ['Home', 'Guide', 'Library', 'DVR', 'Search', 'Settings'])
         self.assertTrue(self.hits('cell'))
         self.assertEqual(w.getFocusId(), CONTENT)
         self.action(NAV_BACK)
         self.assertEqual(w.view, 'Dashboard')
         self.assertEqual(w.getFocusId(), 201)
+
+    def test_guide_dpad_between_nav_grid_and_actions_preserves_programme(self):
+        self.seed()
+        self.enter('Guide')
+        w = self.w
+        self.assertEqual(w.getFocusId(), CONTENT)
+        while w.guide.selection.channel != w.guide.channels[0].key:
+            self.action(UP)
+        self.action(RIGHT)
+        saved = w.guide.bookmark()
+        self.action(UP)
+        self.assertEqual(w.getFocusId(), 201)
+        self.action(RIGHT)
+        self.assertEqual(w.getFocusId(), 202)
+        self.assertEqual(w.view, 'Guide')  # Focus does not activate another screen.
+        self.action(DOWN)
+        self.assertEqual(w.getFocusId(), CONTENT)
+        self.assertEqual(w.guide.bookmark(), saved)
+        self.action(UP)
+        self.click(202)
+        self.assertEqual(w.view, 'Recordings')
+        self.click(201)
+        self.assertEqual(w.guide.bookmark(), saved)
+        while w.guide.selection.channel != w.guide.channels[-1].key:
+            self.action(DOWN)
+        bottom = w.guide.bookmark()
+        self.action(DOWN)
+        self.assertEqual(w.getFocusId(), 306)
+        self.action(UP)
+        self.assertEqual(w.getFocusId(), CONTENT)
+        self.assertEqual(w.guide.bookmark(), bottom)
+        self.action(NAV_BACK)
+        self.assertEqual(w.view, 'Dashboard')
+        self.assertEqual(w.getFocusId(), 201)
+
+    def test_guide_more_jumps_to_top_tabs_from_bottom_without_resetting_selection(self):
+        self.seed()
+        self.enter('Guide')
+        w = self.w
+        while w.guide.selection.channel != w.guide.channels[-1].key:
+            self.action(DOWN)
+        self.action(RIGHT)
+        saved = w.guide.bookmark()
+        self.action(DOWN)  # Guide control rail, below the selected programme.
+        self.dialog.select.side_effect = lambda _, labels: labels.index(w.t('guide_top_navigation'))
+        self.action(CONTEXT)
+        self.assertEqual(w.getFocusId(), 201)
+        self.assertEqual(w.guide.bookmark(), saved)
+        self.action(DOWN)
+        self.assertEqual(w.getFocusId(), CONTENT)
+        self.assertEqual(w.guide.bookmark(), saved)
+        self.action(CONTEXT)
+        self.action(RIGHT)
+        self.click(202)
+        self.assertEqual(w.view, 'Recordings')
+        self.click(201)
+        self.assertEqual(w.guide.bookmark(), saved)
+        w._playback_ui.request.assert_not_called()
 
     def test_guide_group_day_now_controls_and_primary_bookmark(self):
         repo = self.seed()
@@ -801,7 +894,7 @@ class NavigationTests(unittest.TestCase):
         self.click(308)
         self.assertEqual(w.guide.selection.anchor, repo.now)
         self.assertEqual(w.controls[NOW].properties['setPosition'],
-                         (timeline_x(repo.now, w.guide.viewport, w.guide.span), 332))
+                         (timeline_x(repo.now, w.guide.viewport, w.guide.span), ROW_TOP - 6))
         self.assertEqual(w.controls[NOW].properties['setVisible'], (True,))
         self.assertEqual(w.getFocusId(), 308)
         self.action(UP)  # rail to content
@@ -835,6 +928,38 @@ class NavigationTests(unittest.TestCase):
         self.dialog.select.assert_called_once()  # Reject before asking for a time.
         self.assertEqual(w.guide.selection.anchor, repo.horizon[1] - 1)
         self.assertEqual(w.getFocusId(), 307)
+
+    def test_guide_uses_display_formatter_without_changing_jump_identity(self):
+        self.seed()
+        self.enter('Guide')
+        w = self.w
+        w.time_display = SimpleNamespace(clock=lambda value, zone: f'clock:{value}',
+            date=lambda value, zone: f'date:{value}',
+            stamp=lambda value, *, seconds=False: ('precise:' if seconds else 'stamp:') + str(value))
+        w.render()
+        viewport = w.guide.viewport
+        self.assertEqual(w.controls[140].properties['setLabel'], (f'clock:{viewport}',))
+        self.assertIn(f'stamp:{viewport}', w.controls[153].properties['setLabel'][0])
+        event = w.guide.selected_event()
+        self.assertIsNotNone(event)
+        self.assertIn(f'stamp:{event.start}', w.controls[151].properties['setLabel'][0])
+        from channels_dvr.event_details_ui import selected_text
+        details = selected_text(w, event)
+        self.assertIn(f'precise:{event.start}', details)
+        self.assertIn(f'precise:{event.end}', details)
+
+        start = w.guide.repository.horizon[0]
+        def select(heading, labels, **_):
+            if heading == w.t('guide_day'):
+                self.assertIn(f'date:{start}', labels)
+            else:
+                self.assertEqual(heading, w.t('date_offset'))
+                self.assertIn(f'stamp:{start}', labels)
+            return 0
+        self.dialog.select.side_effect = select
+        self.click(307)
+        self.assertEqual(self.dialog.select.call_count, 2)
+        self.assertEqual(w.guide.selection.anchor, start)
 
     def test_date_shortcuts_jump_to_exact_retained_endpoints_without_loading(self):
         repo = self.seed()
@@ -917,15 +1042,15 @@ class NavigationTests(unittest.TestCase):
         with patch.object(w, '_live_session', object()), patch.object(w, 'utc_now', return_value=repo.now + 300) as now:
             paint_clock(w)
             self.assertEqual(w.controls[NOW].properties['setPosition'],
-                             (timeline_x(repo.now + 300, w.guide.viewport, w.guide.span), 332))
+                             (timeline_x(repo.now + 300, w.guide.viewport, w.guide.span), ROW_TOP - 6))
             now.return_value = w.guide.viewport + w.guide.span
             paint_clock(w)
             self.assertEqual(w.controls[NOW].properties['setVisible'], (False,))
-            self.assertEqual(w._guide_line.properties['setVisible'], (False,))
+            self.assertTrue(all(t.properties['setVisible'] == (False,) for t in w._guide_ticks))
         self.assertIs(w._chrome.presented, active)
         self.assertFalse(w.focus_writes)
 
-    def test_now_line_is_foreground_and_axis_and_line_stop_at_short_horizon(self):
+    def test_now_ticks_stay_below_text_and_stop_at_short_horizon(self):
         repo = self.seed()
         w = self.w
         start = repo.horizon[0]
@@ -937,9 +1062,9 @@ class NavigationTests(unittest.TestCase):
         w.guide = GuideController(repo, strings=w.strings)
         self.enter('Guide')
         right = timeline_x(end, start, w.guide.span)
-        first_line = w._guide_line
+        first_line = w._guide_ticks[0]
         hit = self.hits('cell')[(key, 'long', start)]
-        self.assertEqual(first_line.properties['setPosition'], (right - 1, ROW_TOP))
+        self.assertEqual(first_line.properties['setPosition'], (right - 1, ROW_TOP + 75))
         self.assertEqual(first_line.properties['setWidth'], (1,))
         self.assertEqual(first_line.properties['setVisible'], (True,))
         self.assertEqual(w.controls[NOW].properties['setWidth'], (1,))
@@ -954,19 +1079,20 @@ class NavigationTests(unittest.TestCase):
         self.assertTrue(hit_x < x < hit_x + hit_width)
         self.assertEqual(hit_y, ROW_TOP)
         self.assertEqual(first_line.properties['setWidth'], (4,))
-        self.assertGreater(first_line.ident, max(control.ident for pair in w.pool for control in pair))
+        self.assertEqual(first_line.properties['setHeight'], (4,))
 
         repo.events = (Event('first', key, start, start + 900, 'First'),
                        Event('second', key, start + 900, end, 'Second'))
         w.data_session = OfflineDataSession(repo, strings=w.strings)
         w.guide.refresh()
         w.render()
-        line = w._guide_line
-        self.assertIn(first_line, [image for image, _ in w.pool])
-        self.assertGreater(line.ident, max(control.ident for pair in w.pool for control in pair))
-        self.assertEqual(line.properties['setHeight'], (477,))
+        self.assertIs(w._guide_ticks[0], first_line)
+        for row, tick in enumerate(w._guide_ticks):
+            self.assertEqual(tick.properties['setPosition'][1], ROW_TOP + (row + 1) * 80 - 5)
+            self.assertEqual(tick.properties['setHeight'], (4,))
+            self.assertIsNone(w._chrome.capture(tick.ident))
         self.action(NAV_BACK)
-        self.assertEqual(line.properties['setVisible'], (False,))
+        self.assertTrue(all(t.properties['setVisible'] == (False,) for t in w._guide_ticks))
 
     def test_stress_guide_keeps_mouse_and_draw_budgets_and_skips_overflow_targets(self):
         self.seed()
@@ -1088,11 +1214,12 @@ class NavigationTests(unittest.TestCase):
         self.click(223)
         self.assertEqual((w.library.mode, len(w.library.rows())), ('All', 2))
         self.click(224)
-        self.assertEqual((w.library.mode, w.getFocusId()), ('Search', 224))
+        self.assertEqual((w.library.mode, w.getFocusId()), ('Search', QUERY))
         self.assertEqual(w.controls[113].properties['setLabel'], (w.t('recording_search_hint'),))
         self.dialog.select.return_value = 2  # Synthetic "atlas" preset, not programme Search.
         self.click(QUERY)
         self.assertEqual((w.library.query, len(w.library.rows()), w.search_query), ('atlas', 1, ''))
+        self.assertEqual(w.getFocusId(), CONTENT)
         self.dialog.select.return_value = 0  # Turn off the imported-only filter.
         self.click(SOURCE)
         self.assertEqual((w.library.provenance_filter, len(w.library.rows())), ('all', 4))
@@ -1443,10 +1570,23 @@ class NavigationTests(unittest.TestCase):
                 self.assertEqual(w.getFocusId(), focus)
                 self.assertIs(w._route, route)
 
-    def test_guide_ok_default_info_and_pointer_still_open_details(self):
+    def test_guide_ok_menu_details_info_and_pointer(self):
         worker, _, _ = self.guide_ok_fixture(enabled=False)
         w = self.w
         event = w.selected_indexed_event()
+        bookmark = w.guide.bookmark()
+        self.dialog.select.return_value = -1
+        self.click(CONTENT)
+        heading, labels = self.dialog.select.call_args.args
+        self.assertEqual(heading, w.t('guide_programme_actions'))
+        self.assertEqual(labels[0], w.t('details'))
+        self.assertIn(w.t('search_programmes'), labels)
+        self.assertIn(w.t('now'), labels)
+        self.assertEqual(w.guide.bookmark(), bookmark)
+        self.assertEqual(w.getFocusId(), CONTENT)
+        w._show_event_details.assert_not_called()
+        worker.submit.assert_not_called()
+        self.dialog.select.return_value = 0
         self.click(CONTENT)
         w._show_event_details.assert_called_once_with(event)
         w._addon.getSettingBool = lambda key: key in ('development_metadata_enabled', 'guide_ok_watch_live')
@@ -1454,6 +1594,32 @@ class NavigationTests(unittest.TestCase):
         self.action(INFO)
         self.click(self.hits('cell')[(event.channel, event.id, event.start)])
         self.assertEqual(w._show_event_details.call_count, 2)
+        worker.submit.assert_not_called()
+
+    def test_guide_ok_refuses_a_menu_opened_on_the_previous_guide_publication(self):
+        worker, _, _ = self.guide_ok_fixture(enabled=False)
+        w = self.w
+        def replace_publication(heading, labels):
+            w._live_session._catalog_epoch = object()
+            return labels.index(w.t('search_programmes'))
+        self.dialog.select.side_effect = replace_publication
+        self.click(CONTENT)
+        self.assertEqual((w._route, w.getFocusId()), (Route('Guide'), CONTENT))
+        worker.submit.assert_not_called()
+        w._show_event_details.assert_not_called()
+
+    def test_guide_ok_contextual_search_focuses_search_and_back_restores_airing(self):
+        worker, _, _ = self.guide_ok_fixture(enabled=False)
+        w = self.w
+        w._live_session.jobs = w.data_session.jobs
+        w._live_session.accepts_index_origin = lambda product: True
+        bookmark = w.guide.bookmark()
+        self.dialog.select.side_effect = lambda _, labels: labels.index(w.t('search_programmes'))
+        self.click(CONTENT)
+        self.assertEqual((w._route, w.getFocusId()), (Route('Search', 'Guide'), 306))
+        self.action(NAV_BACK)
+        self.assertEqual((w._route, w.getFocusId()), (Route('Guide'), CONTENT))
+        self.assertEqual(w.guide.bookmark(), bookmark)
         worker.submit.assert_not_called()
 
     def test_guide_ok_ineligible_airings_and_snapshots_never_submit(self):
@@ -1493,7 +1659,8 @@ class NavigationTests(unittest.TestCase):
                 worker.submit.assert_not_called()
                 self.dialog.yesno.assert_not_called()
                 if reason == 'ended':
-                    w._show_event_details.assert_called_once_with(event)
+                    self.assertEqual(self.dialog.select.call_args.args[0], w.t('guide_programme_actions'))
+                    w._show_event_details.assert_not_called()
 
     def test_guide_ok_preserves_confirmation_in_both_select_callback_orders(self):
         for raw_first in (True, False):
@@ -2012,8 +2179,7 @@ class NavigationTests(unittest.TestCase):
         self.enter('Search')
         w._set_search_query('synthetic')
         w.render()
-        self.action(DOWN)  # destination → category
-        self.action(DOWN)  # category → results
+        self.action(UP)  # Search action → newly available results
         self.action(PAGE_DOWN)
         result = w._selected_search_event()
         self.assertEqual(w.positions['Search'], 6)
@@ -2048,6 +2214,47 @@ class NavigationTests(unittest.TestCase):
         self.enter('Guide')
         self.assertEqual(w.guide.bookmark(), primary)
 
+    def test_guide_more_puts_programme_search_before_setup_and_maintenance(self):
+        self.search_fixture()
+        w = self.w
+        self.enter('Guide')
+        self.dialog.select.return_value = 0
+        self.click(304)
+        self.assertEqual(self.dialog.select.call_args.args[1][0], w.t('search_programmes'))
+        self.assertEqual(w._route, Route('Search', 'Guide'))
+        self.action(NAV_BACK)
+        self.assertEqual((w._route, w.getFocusId()), (Route('Guide'), 304))
+
+    def test_selecting_active_tab_does_not_discard_nested_back_context(self):
+        self.search_fixture()
+        w = self.w
+        self.enter('Guide')
+        self.dialog.select.side_effect = lambda _, labels: labels.index(w.t('search_programmes'))
+        self.click(304)
+        self.assertEqual(w._route, Route('Search', 'Guide'))
+        w._set_search_query('sample')
+        w.render()
+        selected = w.search_selection
+        self.click(204)  # Select current Search tab again (not a new route).
+        self.assertEqual(w._route, Route('Search', 'Guide'))
+        self.assertEqual(w.search_selection, selected)
+        self.click(302)
+        self.assertEqual(w._route, Route('Guide', 'Search'))
+        bookmark = w.guide.bookmark()
+        self.click(201)  # Select current Guide tab again from the reveal.
+        self.assertEqual(w._route, Route('Guide', 'Search'))
+        self.assertEqual(w.guide.bookmark(), bookmark)
+        self.action(NAV_BACK)
+        self.assertEqual((w._route, w.search_selection, w.getFocusId()),
+                         (Route('Search', 'Guide'), selected, 302))
+        self.action(NAV_BACK)
+        self.assertEqual((w._route, w.getFocusId()), (Route('Guide'), 304))
+        self.action(NAV_BACK)
+        self.assertEqual((w._route, w.getFocusId()), (Route('Dashboard'), 201))
+        self.action(NAV_BACK)
+        self.assertTrue(w._closed)
+        w._playback_ui.request.assert_not_called()
+
     def test_old_search_result_dialog_also_enters_a_child(self):
         self.seed()
         self.enter('Search')
@@ -2074,6 +2281,32 @@ class NavigationTests(unittest.TestCase):
         w.guide = GuideController(repo, strings=w.strings)
         w._dvr._factory = self.forbidden('pass request from Search')
         return repo
+
+    def test_blank_search_enters_keyboard_directly_and_empty_results_keep_search_focused(self):
+        w = self.w
+        self.click(204)
+        self.assertEqual((w.view, w.getFocusId()), ('Search', 306))
+        self.dialog.select.reset_mock()
+        self.dialog.input.return_value = ''
+        self.click(306)
+        self.assertEqual((w.search_query, w.getFocusId()), ('', 306))
+        self.dialog.select.assert_not_called()
+        self.dialog.input.return_value = 'Nobody will match this'
+        self.click(306)
+        self.dialog.select.assert_not_called()
+        self.assertEqual((w.search_query, w.getFocusId()), ('Nobody will match this', 306))
+
+    def test_explicit_search_result_submission_moves_remote_to_result(self):
+        self.search_fixture()
+        w = self.w
+        self.click(204)
+        self.dialog.select.return_value = 0
+        self.dialog.input.return_value = 'sample'
+        self.click(306)
+        self.assertTrue(w._search_ui.actionable())
+        self.assertEqual(w.getFocusId(), CONTENT)
+        self.click(CONTENT)
+        self.assertEqual(self.dialog.select.call_args.args[0], w.t('search_result'))
 
     def test_unified_search_disconnected_keeps_all_categories_and_honest_empty(self):
         w = self.w
@@ -2611,6 +2844,15 @@ class NavigationTests(unittest.TestCase):
         w.utc_now = lambda: event.start - 3600
         w._recording_ui.request = Mock()
         w._series_manager_request = Mock()
+        w._addon.getSettingBool = lambda key: not key.startswith('dvr_allow_')
+        self.assertFalse(w.dvr_write_allowed('dvr_allow_record_create'))
+        w.render()
+        self.assertIsNone(command_label(w, 'recording.schedule'))
+        self.assertIsNotNone(command_label(w, 'recording.status'))
+        saved = w._addon.getSettingBool
+        w._addon.getSettingBool = lambda key: key == 'dvr_allow_record_create' or saved(key)
+        self.assertTrue(w.dvr_write_allowed('dvr_allow_record_create'))
+        self.assertFalse(w.dvr_write_allowed('dvr_allow_record_cancel'))
         w.render()
         self.assertIs(w.selected_indexed_event(), event)
         self.dialog.select.side_effect = lambda _, labels: labels.index(w.t('schedule_short'))
@@ -2693,6 +2935,24 @@ class NavigationTests(unittest.TestCase):
         self.assertEqual(hits.sync(gui, 'scope', (Hit((0, 0, 1, 1), ('row', 'r')),)), ())
         self.assertNotIn(button.ident, native.controls)
 
+    def test_theme_preview_saves_only_an_explicit_current_choice(self):
+        from channels_dvr import theme_picker
+        w = self.w
+        w._addon.getSettingString = lambda key: 'default' if key == 'hub_theme' else ''
+        w._addon.setSettingString.return_value = True
+        self.enter('Settings')
+        row = self.hits('row')[('appearance.theme',)]
+        with patch.object(theme_picker, 'choose', return_value=None) as chooser:
+            self.click(row)
+            chooser.assert_called_once_with(w, 'default')
+            w._addon.setSettingString.assert_not_called()
+        with patch.object(theme_picker, 'choose', return_value='../../theme'):
+            self.click(row)
+            w._addon.setSettingString.assert_not_called()
+        with patch.object(theme_picker, 'choose', return_value='rose'):
+            self.click(row)
+            w._addon.setSettingString.assert_called_once_with('hub_theme', 'rose')
+
     def test_disconnected_tabs_and_settings_do_not_open_operation_workflows(self):
         w = self.w
         w._series_manager = self.forbidden('Series control')
@@ -2716,8 +2976,9 @@ class NavigationTests(unittest.TestCase):
         self.assertFalse(w._current_data().can_browse)
         self.enter('Settings')
         self.assertEqual([row.id for row in w._rows()], [
-            'connection.configure', 'connection.connect', 'connection.refresh', 'connection.status',
-            'connection.disconnect', 'connection.settings', 'connection.storage', 'connection.diagnostics',
+            'connection.configure', 'connection.connect', 'connection.refresh', 'appearance.theme', 'connection.status',
+            'connection.disconnect', 'connection.settings', 'sources.inspect', 'connection.storage', 'connection.diagnostics',
+            'kodi.favourites', 'connection.health', 'pass.draft',
         ])
         self.assertEqual(w.controls[113].properties['setLabel'], (w.t('connection_prompt'),))
         for ident in (*DVR_TABS, *RECORDINGS_TABS):
@@ -2734,6 +2995,8 @@ class NavigationTests(unittest.TestCase):
             self.post_action(NAV_BACK)  # Native modal input cannot replay in the parent.
 
         w._addon.openSettings.side_effect = native_preferences
+        if ('connection.settings',) not in self.hits('row'):
+            self.action(PAGE_DOWN)
         self.click(self.hits('row')[('connection.settings',)])
         w._addon.openSettings.assert_called_once()
         self.assertEqual((w.view, w.getFocusId()), ('Settings', CONTENT))
@@ -2795,6 +3058,9 @@ class NavigationTests(unittest.TestCase):
         self.assertEqual(w._dvr_selected, 'job-2')
         self.click(231)
         self.enter('Settings')
+        self.action(PAGE_DOWN)
+        if ('connection.settings',) not in self.hits('row'):
+            self.action(PAGE_DOWN)
         self.click(self.hits('row')[('connection.settings',)])
         self.action(NAV_BACK)
         self.assertEqual(w.view, 'Dashboard')
@@ -3142,3 +3408,104 @@ class HubBookmarkTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+class SourcesInspectTests(unittest.TestCase):
+    def setUp(self):
+        from channels_dvr.ui_text import FALLBACK, text
+        from channels_dvr.models import Channel, ChannelKey
+        self.config = object()
+        self.rows = (
+            Channel(ChannelKey('s','a','0'), '10.1', '[B]One[/B]', ('Guide station present',)),
+            Channel(ChannelKey('s','b','0'), '10.1', 'Two', ('Guide station missing',)),
+            Channel(ChannelKey('s','b','1'), '22.1', 'Three', ('Guide station unqualified',)),
+        )
+        session = SimpleNamespace(channel_inventory=Mock(return_value=(self.rows, 4, True)))
+        self.window = SimpleNamespace(_dispatcher=SimpleNamespace(assert_owner=Mock()),
+            _live_session=session, _closed=False, transient_demo_mode=False,
+            _development_blocked=None, _development_config=self.config,
+            _saved_config=lambda: self.config, get_setting=lambda key: key=='development_metadata_enabled',
+            strings=FALLBACK, t=lambda key, **kwargs: text(FALLBACK, key, **kwargs))
+        self.dialog = Mock()
+        self.gui = SimpleNamespace(Dialog=lambda: self.dialog)
+
+    def test_inventory_preserves_visibility_and_reported_station_status_without_exposing_ids(self):
+        from channels_dvr.sources_ui import show
+        self.dialog.select.side_effect = (2, -1)
+        show(self.window, self.gui)
+        self.assertEqual(self.dialog.select.call_args.args[1],
+                         ['Overview and coverage', 'Source 1 | 1 listed', 'Source 2 | 2 listed'])
+        title, body = self.dialog.textviewer.call_args.args
+        self.assertEqual(title, 'Source 2 | 2 listed')
+        self.assertIn('Hidden reported: 4', body)
+        self.assertIn('may be out of date', body)
+        self.assertIn('No guide station assigned', body)
+        self.assertIn('Guide station unknown', body)
+        self.assertNotIn('One', body)
+        self.dialog.select.side_effect = (1, -1)
+        show(self.window, self.gui)
+        self.assertIn('［B］One［/B］', self.dialog.textviewer.call_args.args[1])
+        self.assertNotIn('[B]', self.dialog.textviewer.call_args.args[1])
+        self.dialog.yesno.assert_not_called()
+
+    def test_inventory_labels_verified_source_names_without_changing_groups(self):
+        from channels_dvr.sources_ui import show
+        rows = (replace(self.rows[0], source_name="Roof [A]"), *self.rows[1:])
+        self.window._live_session.channel_inventory.return_value = (rows, 4, False)
+        self.dialog.select.side_effect = (1, -1)
+        show(self.window, self.gui)
+        self.assertEqual(self.dialog.select.call_args.args[1],
+                         ['Overview and coverage', 'Roof (A) | 1 listed', 'Source 2 | 2 listed'])
+        self.assertEqual(self.dialog.textviewer.call_args.args[0], 'Roof (A) | 1 listed')
+
+    def test_snapshot_change_and_different_config_abort_browsing(self):
+        from channels_dvr.sources_ui import show
+        self.dialog.select.return_value = 1
+        self.window._live_session.channel_inventory.side_effect = [
+            (self.rows, 4, False), (self.rows[1:], 4, False)]
+        show(self.window, self.gui)
+        self.dialog.textviewer.assert_not_called()
+        self.assertIn('channel list changed', self.dialog.ok.call_args.args[1])
+        self.window._saved_config = lambda: object()
+        show(self.window, self.gui)
+        self.assertIn('No DVR channel list', self.dialog.ok.call_args.args[1])
+
+    def _long_lineup(self):
+        from channels_dvr.models import Channel, ChannelKey
+        rows = tuple(Channel(ChannelKey('s', 'a', str(i)), str(i), f'Test station #{i}')
+                     for i in range(1, 156))
+        self.window._live_session.channel_inventory.return_value = (rows, None, False)
+        return rows
+
+    def test_long_lineup_can_open_the_last_page_without_a_network_read(self):
+        from channels_dvr.sources_ui import show
+        self._long_lineup()
+        self.dialog.select.side_effect = (1, 3, -1, -1)
+        show(self.window, self.gui)
+        self.assertEqual(self.dialog.select.call_args_list[1].args[1], [
+            'Channels 1–50 of 155', 'Channels 51–100 of 155',
+            'Channels 101–150 of 155', 'Channels 151–155 of 155'])
+        body = self.dialog.textviewer.call_args.args[1]
+        self.assertIn('Test station #155', body)
+        self.assertNotIn('Test station #150', body)
+        self.dialog.yesno.assert_not_called()
+
+    def test_changed_snapshot_at_page_selection_does_not_show_stale_channels(self):
+        from channels_dvr.sources_ui import show
+        rows = self._long_lineup()
+        self.window._live_session.channel_inventory.side_effect = [
+            (rows, None, False), (rows, None, False), (rows[1:], None, False)]
+        self.dialog.select.side_effect = (1, 3)
+        show(self.window, self.gui)
+        self.dialog.textviewer.assert_not_called()
+        self.assertIn('channel list changed', self.dialog.ok.call_args.args[1])
+
+    def test_back_returns_to_the_same_page_then_source(self):
+        from channels_dvr.sources_ui import show
+        self._long_lineup()
+        self.dialog.select.side_effect = (1, 3, -1, -1)
+        show(self.window, self.gui)
+        calls = self.dialog.select.call_args_list
+        self.assertEqual([c.kwargs['preselect'] for c in calls], [0, 0, 3, 1])
+        self.assertEqual(calls[2].args[0], 'Source 1 | 155 listed')
+        self.assertEqual(calls[3].args[0], 'Sources & channels')
+        self.dialog.textviewer.assert_called_once()

@@ -45,6 +45,13 @@
           </constraints>
           <control type="spinner" format="string"/>
         </setting>
+        <!-- Profile-local opaque, bounded channel preference records. -->
+        <setting id="hub_channel_preferences" type="string" label="31060">
+          <level>4</level>
+          <default></default>
+          <constraints><allowempty>true</allowempty></constraints>
+          <control type="edit" format="string"/>
+        </setting>
         <!-- Internal compatibility value from the Details-only build. -->
         <setting id="hub_guide_ok" type="string" label="30998">
           <level>4</level>
@@ -52,6 +59,73 @@
           <constraints>
             <options>
               <option label="30911">details</option>
+            </options>
+          </constraints>
+          <control type="spinner" format="string"/>
+        </setting>
+      </group>
+    </category>
+    <category id="dvr_permissions" label="31172">
+      <group id="1">
+        <setting id="dvr_allow_record_create" type="boolean" label="31173" help="31178">
+          <level>0</level><default>false</default><control type="toggle"/>
+        </setting>
+        <setting id="dvr_allow_record_cancel" type="boolean" label="31174" help="31178">
+          <level>0</level><default>false</default><control type="toggle"/>
+        </setting>
+        <setting id="dvr_allow_pass_create" type="boolean" label="31175" help="31178">
+          <level>0</level><default>false</default><control type="toggle"/>
+        </setting>
+        <setting id="dvr_allow_pass_changes" type="boolean" label="31176" help="31178">
+          <level>0</level><default>false</default><control type="toggle"/>
+        </setting>
+        <setting id="dvr_allow_pass_remove" type="boolean" label="31177" help="31178">
+          <level>0</level><default>false</default><control type="toggle"/>
+        </setting>
+      </group>
+    </category>
+    <category id="appearance" label="31120">
+      <group id="1">
+        <setting id="hub_theme" type="string" label="31121" help="31124">
+          <level>0</level>
+          <default>purple</default>
+          <constraints>
+            <options>
+              <option label="31125">purple</option>
+              <option label="31122">default</option>
+              <option label="31123">high-contrast</option>
+              <option label="31126">teal</option>
+              <option label="31162">amber</option>
+              <option label="31163">forest</option>
+              <option label="31164">rose</option>
+            </options>
+          </constraints>
+          <control type="spinner" format="string"/>
+        </setting>
+        <setting id="guide_local_library_match" type="boolean" label="31141" help="31142">
+          <level>0</level>
+          <default>true</default>
+          <control type="toggle" />
+        </setting>
+        <setting id="hub_time_format" type="string" label="31131" help="31138">
+          <level>0</level>
+          <default>regional</default>
+          <constraints>
+            <options>
+              <option label="31132">regional</option>
+              <option label="31133">12h</option>
+              <option label="31134">24h</option>
+            </options>
+          </constraints>
+          <control type="spinner" format="string"/>
+        </setting>
+        <setting id="hub_time_offset" type="string" label="31135" help="31139">
+          <level>0</level>
+          <default>always</default>
+          <constraints>
+            <options>
+              <option label="31136">always</option>
+              <option label="31137">when-needed</option>
             </options>
           </constraints>
           <control type="spinner" format="string"/>

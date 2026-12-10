@@ -1,6 +1,6 @@
 """Immutable, source-aware offline records; timestamps are UTC epoch seconds."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 import math
 
@@ -18,6 +18,20 @@ class Channel:
     number: str
     name: str
     groups: tuple[str, ...] = ()
+    # Server-provided display label only; not identity, admission or telemetry.
+    source_name: str = field(default="", compare=False, repr=False)
+
+
+@dataclass(frozen=True)
+class AiringFacts:
+    """Optional display facts never used to admit airing, write or playback."""
+    release_year: int | None = None
+    genres: tuple[str, ...] = ()
+    season: int | None = None
+    episode: int | None = None
+    cast: tuple[str, ...] = ()
+    directors: tuple[str, ...] = ()
+    description: str = ''
 
 
 @dataclass(frozen=True)
@@ -28,6 +42,10 @@ class Event:
     end: int | None
     title: str
     description: str = ""
+    episode_title: str = ""
+    content_rating: str = ""
+    quality_rating: float | None = None
+    facts: AiringFacts = field(default_factory=AiringFacts, compare=False, repr=False)
 
 
 @dataclass(frozen=True)
@@ -47,6 +65,7 @@ class Recording:
     show_id: str | None = None
     watched_known: bool = True
     resume_known: bool = True
+    facts: AiringFacts = field(default_factory=AiringFacts, compare=False, repr=False)
 
 
 def recording_duration(value: object) -> int | float:

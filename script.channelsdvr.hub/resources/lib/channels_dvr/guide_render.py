@@ -9,7 +9,9 @@ Labels are coalesced per frame so clear/rebind produces only the final value.
 # Dedicated Guide rectangles in the Hub WindowXML's 1080i coordinates.
 # Shared by cell, hit and artwork presenters, never physical screen pixels.
 GRID_LEFT, GRID_WIDTH = 400, 1440
-ROW_TOP, ROW_PITCH = 338, 80
+ROW_TOP, ROW_PITCH = 292, 80
+AXIS_TOP = 260
+GUIDE_POSTER = (103, 786, 103, 154)
 
 
 class RenderMemo:

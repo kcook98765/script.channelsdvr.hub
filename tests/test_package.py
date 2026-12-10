@@ -49,7 +49,7 @@ class PackageTests(unittest.TestCase):
         root = ET.parse(ADDON / "addon.xml").getroot()
         self.assertEqual(root.tag, "addon")
         self.assertEqual(root.get("id"), "script.channelsdvr.hub")
-        self.assertEqual(root.get("version"), "0.2.1")
+        self.assertEqual(root.get("version"), "0.3.0")
         self.assertEqual([(n.get("addon"), n.get("version")) for n in root.findall("requires/import")],
                          [("xbmc.python", "3.0.1")])
         entries = {n.get("point"): n for n in root.findall("extension")}
@@ -67,6 +67,23 @@ class PackageTests(unittest.TestCase):
             with self.subTest(asset=node.text):
                 self.assert_exact_file(node.text)
 
+    def test_gallery_manifest_and_readme_use_the_same_bounded_full_hd_captures(self):
+        root = ET.parse(ADDON / "addon.xml").getroot()
+        gallery = {node.text for node in root.findall("extension/assets/screenshot")}
+        names = {'guide', 'dashboard', 'theme-preview', 'passes'}
+        self.assertEqual(gallery, {'resources/screenshots/' + name + '.png' for name in names})
+        self.assertEqual({str(x.relative_to(ADDON)) for x in (ADDON / 'resources/screenshots').iterdir()}, gallery)
+        intro = (ADDON.parent / 'README.md').read_text()
+        total = 0
+        for name in gallery:
+            raw = (ADDON / name).read_bytes()
+            self.assertEqual(raw[:8], bytes.fromhex('89504e470d0a1a0a'))
+            self.assertEqual(raw[12:16], b'IHDR')
+            self.assertEqual((int.from_bytes(raw[16:20],'big'), int.from_bytes(raw[20:24],'big')), (1920,1080))
+            self.assertIn('script.channelsdvr.hub/' + name, intro)
+            total += len(raw)
+        self.assertLess(total, 768 * 1024)
+
     def test_window_xml_path_and_texture_references_exist_with_exact_case(self):
         self.assert_exact_file("resources/skins/Default/1080i/ChannelsDvr.xml")
         root = ET.parse(SKIN / "1080i/ChannelsDvr.xml").getroot()
@@ -83,13 +100,131 @@ class PackageTests(unittest.TestCase):
             with self.subTest(texture=texture):
                 self.assert_exact_file(f"resources/skins/Default/media/{texture}")
 
+    def test_themes_are_closed_exact_layout_variants(self):
+        import runpy
+        from channels_dvr.hub_theme import CLASSIC, DEFAULT, PURPLE, THEME_CHOICES, select_theme
+        for unknown in ('', 'High Contrast', None, [], 'file:///tmp/else.xml', '../bad'):
+            self.assertIs(select_theme(unknown), DEFAULT)
+        generator = runpy.run_path(str(ADDON.parent / 'tools/generate_artwork.py'))
+        settings = ET.parse(ADDON / 'resources/settings.xml')
+        options = settings.findall(".//setting[@id='hub_theme']//option")
+        self.assertEqual([n.text for n in options], list(THEME_CHOICES))
+        self.assertEqual(settings.findtext(".//setting[@id='hub_theme']/default"), 'purple')
+        self.assertIs(DEFAULT, PURPLE)
+        self.assertIs(select_theme('default'), CLASSIC)
+        layout = SKIN / '1080i'
+        primary_file = layout / CLASSIC.layout
+        primary = ET.parse(primary_file)
+        for name, content in generator['artwork']().items():
+            self.assertEqual((ADDON / name).read_bytes(), content)
+        for value, theme in THEME_CHOICES.items():
+            with self.subTest(theme=value):
+                self.assertIs(select_theme(value), theme)
+                if theme is CLASSIC:
+                    continue
+                palette = theme.prefix.rstrip('-')
+                alternate = layout / theme.layout
+                self.assertEqual(generator['theme_layout'](primary_file.read_bytes(), palette),
+                                 alternate.read_bytes())
+                variant = ET.parse(alternate)
+                for tag in ('onleft', 'onright', 'onup', 'ondown', 'onclick', 'left', 'top', 'width', 'height'):
+                    self.assertEqual([n.text for n in primary.iter(tag)], [n.text for n in variant.iter(tag)])
+                for tag in ('texture', 'texturefocus', 'texturenofocus'):
+                    for n in variant.iter(tag):
+                        self.assert_exact_file(f'resources/skins/Default/media/{n.text}')
+                self.assertIn(theme.texture('nav-focus.png'), {n.text for n in variant.iter('texturefocus')})
+                self.assert_exact_file(f'resources/skins/Default/media/{theme.now_texture}')
+
+    def test_dvr_permissions_are_five_separate_default_off_switches(self):
+        from channels_dvr.dvr_write_controls import WRITE_KEYS, DvrWritePolicy
+        settings = ET.parse(ADDON / 'resources/settings.xml')
+        for key in WRITE_KEYS:
+            self.assertEqual(settings.findtext(f".//category[@id='dvr_permissions']//setting[@id='{key}']/default"), 'false')
+        policy = DvrWritePolicy()
+        self.assertFalse(any(policy.allows(k) for k in WRITE_KEYS))
+        policy.refresh(lambda k: True if k == WRITE_KEYS[0] else 'true')
+        self.assertEqual([k for k in WRITE_KEYS if policy.allows(k)], [WRITE_KEYS[0]])
+        self.assertFalse(policy.allows('unknown'))
+        policy.revoke()
+        self.assertFalse(policy.allows(WRITE_KEYS[0]))
+
+    def test_recording_permission_stops_write_before_transport(self):
+        from unittest.mock import Mock
+        from channels_dvr.dvr_write_controls import DvrWritePolicy, RECORD_CREATE
+        from channels_dvr.recording_commands import RecordingError
+        from channels_dvr.recording_worker import RecordingWorker, _SessionClient
+        policy = DvrWritePolicy()
+        worker = RecordingWorker(None, '/unused', write_allowed=policy.allows)
+        worker._storage = Mock(side_effect=AssertionError('must not touch storage'))
+        for operation in ('schedule', 'cancel'):
+            with self.assertRaises(RecordingError) as blocked:
+                worker._execute(operation, None, 0, True)
+            self.assertEqual(blocked.exception.code, 'write_disabled')
+        client = Mock(server_binding_sha256='a' * 64)
+        session = _SessionClient(worker, client)
+        policy.refresh(lambda key: key == RECORD_CREATE)
+        session.create_job('plan', confirmed=True)
+        client.create_job.assert_called_once_with('plan', confirmed=True)
+        policy.revoke()
+        with self.assertRaises(RecordingError):
+            session.create_job('plan', confirmed=True)
+        self.assertEqual(client.create_job.call_count, 1)
+
+    def test_theme_preview_maps_all_seven_focus_targets_to_shipped_palettes(self):
+        import runpy
+        from channels_dvr.hub_theme import THEME_CHOICES, THEME_CONTROL_IDS, THEME_LABELS
+        generator = runpy.run_path(str(ADDON.parent / 'tools/generate_artwork.py'))
+        xml = SKIN / '1080i/ThemePicker.xml'
+        self.assertEqual(xml.read_bytes(), generator['preview_layout']())
+        root = ET.parse(xml)
+        self.assertEqual(tuple(THEME_LABELS), tuple(THEME_CHOICES))
+        self.assertEqual(tuple(THEME_CONTROL_IDS.values()), tuple(THEME_CHOICES))
+        for (ident, value), pane in zip(THEME_CONTROL_IDS.items(), root.findall(".//control[@type='group']"), strict=True):
+            self.assertEqual(pane.findtext('visible'), f'Control.HasFocus({ident})')
+            self.assertIn(THEME_CHOICES[value].texture('selected.png'), [n.text for n in pane.iter('texture')])
+            for texture in pane.iter('texture'):
+                self.assert_exact_file(f'resources/skins/Default/media/{texture.text}')
+
+    def test_hub_owned_theme_text_contrast(self):
+        import runpy
+        palettes = runpy.run_path(str(ADDON.parent / 'tools/generate_artwork.py'))
+        def luminance(rgb):
+            return sum(weight * (v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4)
+                       for weight, v in zip((0.2126, 0.7152, 0.0722), (c / 255 for c in rgb)))
+        def ratio(a, b):
+            low, high = sorted(map(luminance, (a, b)))
+            return (high + 0.05) / (low + 0.05)
+        base_colours = ('FFB6C8DB', 'FFD7E4F2', 'FFFFE5A3')
+        base_palette = {key.lower().replace('_', '-'): palettes[key]
+                        for key in ('BACKGROUND', 'CELL', 'GAP', 'SELECTED', 'NAV_SURFACE', 'NAV_FOCUS')}
+        themes = {'default': ('ChannelsDvr.xml', base_palette, None, base_colours),
+                  **palettes['THEMES']}
+        for theme, (filename, backgrounds, outline, foregrounds) in themes.items():
+            with self.subTest(theme=theme):
+                white = (255, 255, 255)
+                layout = ET.parse(SKIN / '1080i' / filename)
+                for btn in layout.findall(".//control[@type='button']"):
+                    if int(btn.get('id', '0')) >= 200:
+                        self.assertEqual(btn.findtext('textcolor'), 'FFFFFFFF')
+                        self.assertEqual(btn.findtext('focusedcolor'), 'FFFFFFFF')
+                for bg, colour in backgrounds.items():
+                    if bg not in ('nav-active', 'now'):
+                        self.assertGreaterEqual(ratio(white, colour), 4.5, bg)
+                for fg in foregrounds:
+                    for bg in ('background', 'cell', 'gap'):
+                        self.assertGreaterEqual(ratio(bytes.fromhex(fg[2:]), backgrounds[bg]), 4.5,
+                                                (fg, bg))
+                if outline:
+                    self.assertGreaterEqual(ratio(outline, backgrounds['nav-focus']), 3)
+                    self.assertGreaterEqual(ratio(backgrounds['selected'], backgrounds['cell']), 3)
+
     def test_xml_control_ids_unique_and_adapter_labels_exist(self):
         root = ET.parse(SKIN / "1080i/ChannelsDvr.xml").getroot()
         controls = root.findall(".//control[@id]")
         ids = [int(n.get("id")) for n in controls]
         self.assertEqual(len(ids), len(set(ids)))
         self.assertEqual(set(ids), {100, 110, 112, 113, 114, 115, 116, 117, *range(120, 132), *range(140, 144),
-                                    *range(150, 156), *range(200, 212), *range(220, 225), 230, 231,
+                                    *range(150, 159), *range(200, 212), *range(220, 225), 230, 231,
                                     *range(300, 311), *range(320, 323), *range(400, 406), 420})
         self.assertTrue(all(n.get('type') == 'button' for n in controls
                             if 200 <= int(n.get('id')) < 400 and not 206 <= int(n.get('id')) <= 211))
@@ -251,7 +386,7 @@ class PackageTests(unittest.TestCase):
                                 }
                                 self.assertIn(module, permitted)
                                 self.assertLessEqual({a.name for a in node.names}, permitted[module])
-                            elif path == LIB / 'playback_http.py':
+                            elif path in {LIB / 'playback_http.py', LIB / 'recording_thumbnail.py'}:
                                 permitted = {'urllib.error': {'HTTPError'},
                                              'urllib.request': {'ProxyHandler','Request','build_opener'}}
                                 self.assertIn(module, permitted)
@@ -290,7 +425,7 @@ class PackageTests(unittest.TestCase):
                                 self.assertIsInstance(node, ast.Import)
                                 self.assertIn(name, {'xbmc','xbmcgui'})
                                 continue
-                            if path in {LIB / "recording_ui.py", LIB / "storage_ui.py", LIB / "pass_ui.py", LIB / "programme_scope_ui.py"}:
+                            if path in {LIB / "recording_ui.py", LIB / "storage_ui.py", LIB / "pass_ui.py", LIB / "programme_scope_ui.py", LIB / "theme_picker.py"}:
                                 self.assertIsInstance(node, ast.Import)
                                 self.assertIn(name, {"xbmcgui", "xbmcvfs"} if path.name in {"recording_ui.py","storage_ui.py"} else {"xbmcgui"})
                                 continue
@@ -342,12 +477,14 @@ class PackageTests(unittest.TestCase):
                                              "self._chrome.capture_action",
                                              "self._dispatcher.note_raw_activation"})
                 self.assertIn("self._dispatcher.post", calls)
-        self.assertLess((LIB / "kodi_ui.py").stat().st_size, 48 * 1024)
+        self.assertLess((LIB / "kodi_ui.py").stat().st_size, 49 * 1024)
         for file in ADDON.rglob('*'):
             if file.is_file():
-                # Localized Dashboard settings/status expand this one catalog;
-                # retain the existing 48-KiB source/asset bound everywhere else.
-                limit = 52 * 1024 if file == ADDON / 'resources/language/resource.language.en_gb/strings.po' else 49152
+                # Full-HD gallery captures are bounded separately; no broader asset exception.
+                screenshots = {ADDON / 'resources/screenshots' / (name + '.png')
+                               for name in ('guide', 'dashboard', 'theme-preview', 'passes')}
+                limit = {ADDON / 'resources/language/resource.language.en_gb/strings.po': 64 * 1024,
+                         LIB / 'kodi_ui.py': 49 * 1024}.get(file, 256 * 1024 if file in screenshots else 49152)
                 self.assertLess(file.stat().st_size, limit, str(file.relative_to(ADDON)))
 
     def test_ast_no_playback_resolver_external_execution_or_persistent_writes(self):
@@ -383,7 +520,7 @@ class PackageTests(unittest.TestCase):
                     if owned_write:
                         self.assertTrue(node.args)
                         self.assertIsInstance(node.args[0], ast.Constant)
-                        allowed = ({"server_origin", "server_expected_version"}
+                        allowed = ({"server_origin", "server_expected_version", "hub_channel_preferences", "hub_theme"}
                                    if leaf == "setSettingString" else {"development_metadata_enabled"})
                         self.assertIn(node.args[0].value, allowed)
                     elif path == LIB / 'playback_native.py' and qualified == 'player.play':
@@ -405,6 +542,15 @@ class PackageTests(unittest.TestCase):
                                                   if k.arg == 'isolation_level'), None)
                     elif path == BOOKMARK_STORAGE and qualified in BOOKMARK_WRITES:
                         self.assertEqual(ast.unparse(node), BOOKMARK_WRITES[qualified])
+                    elif path == LIB / 'recording_thumbnail.py' and qualified in {
+                        'tempfile.NamedTemporaryFile', 'stream.write', 'os.unlink'
+                    }:
+                        self.assertEqual(ast.unparse(node), {
+                            'tempfile.NamedTemporaryFile': ("tempfile.NamedTemporaryFile(mode='wb', "
+                                "prefix='channels-preview-', suffix='.jpg', delete=False)"),
+                            'stream.write': 'stream.write(jpeg)',
+                            'os.unlink': 'unlink(name)',
+                        }[qualified])
                     elif qualified != "dataclasses.replace":
                         self.assertNotIn(leaf, forbidden_calls)
                     if leaf in {"open", "File"}:

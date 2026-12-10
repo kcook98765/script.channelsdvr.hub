@@ -58,7 +58,12 @@ class NativePlayer:
         item.setPath(descriptor.url)
         item.setMimeType(descriptor.mime)
         item.setContentLookup(False)
-        item.setProperty('StartOffset', '0')
+        offset = descriptor.start_offset
+        if (type(offset) is not int or offset < 0 or type(descriptor.selection.resume) is not bool
+                or (descriptor.selection.resume and (live or offset == 0))
+                or (not descriptor.selection.resume and offset != 0)):
+            return False
+        item.setProperty('StartOffset', str(offset))
         if descriptor.art and not live:
             item.setArt(dict(descriptor.art))
         player = Observer()

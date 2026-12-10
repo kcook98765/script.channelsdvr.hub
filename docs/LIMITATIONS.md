@@ -1,10 +1,10 @@
 # Limitations and acceptance status
 
-## 0.2.1 ALPHA acceptance
+## 0.3.0 ALPHA acceptance
 
 Kodi 21 Omega is the only supported distribution lane. Managed native tests
-covered representative navigation at 720p. Upgrade preservation was observed
-for 0.2.0.
+covered representative navigation at 720p. The reference is Kodi 21.3 with
+the default Estuary skin. Other Kodi versions and skins are not qualified.
 Qualification remains **PARTIAL**.
 
 - Recording playback can intermittently stall on Kodi's loading spinner.
@@ -12,14 +12,14 @@ Qualification remains **PARTIAL**.
   retained-recording checkpoints. Synthetic HLS seek and Stop passed in 0.2.1 testing. Audible output and
   seeking on real Channels streams remain unqualified.
 - Live confirmation was tested and declined. Actual live playback and tuner
-  release await supervised qualification. Compact Now Playing controls are
-  incomplete. [Playback #17](https://github.com/kcook98765/script.channelsdvr.hub/issues/17)
+  release were observed for one bounded PBS reception test on the secondary DVR.
+  General channel/source coverage and compact Now Playing controls remain incomplete. [Playback #17](https://github.com/kcook98765/script.channelsdvr.hub/issues/17)
 - Some recording totals and storage statistics can be Unknown. A reported
   tuner count or idle activity cannot establish free tuner capacity. Dashboard
   cards no longer clipped in the 720p fixture; other skins and viewports
   were not qualified. [Statistics #6](https://github.com/kcook98765/script.channelsdvr.hub/issues/6) · [Clipping #9](https://github.com/kcook98765/script.channelsdvr.hub/issues/9)
-- Native switching between two admitted DVRs, Guide-origin pass creation and
-  some recovery scenarios remain outside the observed coverage. Search uses
+- Native switching between two admitted DVRs and some interruption and recovery
+  scenarios remain outside the observed coverage. Search uses
   bounded loaded listings and discloses partial coverage.
 
 Testing against a secondary DVR is recommended where practical. This is an
@@ -41,11 +41,17 @@ activity lists do not prove future free capacity or exclusive use of a source.
 ## Feature boundaries
 
 - Hub is not a native PVR replacement or a DVR administration/update tool.
-- Arbitrary advanced rule editing is unavailable. Series editing is Name-only;
-  advanced conditions are read-only and existing Series require explicit adoption.
+- The new timed recording and scoped Pass workflows were tested on DVR build
+  `2026.10.24.0621`. Calendar and Pass readback were checked without letting new
+  test jobs record. Some other backend builds can browse but cannot use these
+  actions. Existing passes require explicit adoption before supported editing.
+- Broad Advanced match rules, Team discovery outside the connected guide,
+  retention editing and completed-recording deletion are unavailable. A preview
+  match count is not proof that all future recordings will be made.
 - DVR watched/resume synchronization is not provided.
 - Playback requires an explicit action and fresh eligibility checks. OK opens
-  details by default; the primary Guide opt-in still requires live confirmation.
+  a menu for a Guide programme by default; the optional Guide OK-to-Watch
+  shortcut still requires live confirmation.
   There is no autoplay, and Guide exit does not automatically stop playback.
 - Native Kodi handles artwork and media. The client does not guarantee artwork
   delivery, formats, cache behavior, audio, seeking or playback on every platform.

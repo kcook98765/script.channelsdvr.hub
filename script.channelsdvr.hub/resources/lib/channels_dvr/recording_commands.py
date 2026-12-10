@@ -20,7 +20,7 @@ from typing import Callable, Protocol, cast
 _CODES = frozenset({
     "invalid_airing", "invalid_argument", "near_start", "schema_unqualified",
     "baseline_conflict", "confirmation_required", "duplicate_blocked", "closed",
-    "ownership_unverified", "foreign_job", "active_job", "checkpoint_failed",
+    "ownership_unverified", "foreign_job", "active_job", "checkpoint_failed", "write_disabled",
     "operation_in_progress",
 })
 MIN_LEAD = 1800
@@ -251,8 +251,10 @@ class RecordingCommand:
 
     def __init__(self, client: RecordingClient, plan: RecordingPlan, *,
                  clock: Callable[[], float] | None = None,
-                 checkpoint: Callable[[dict], None] = lambda value: None) -> None:
+                 checkpoint: Callable[[dict], None] = lambda value: None,
+                 baseline_check: Callable | None = None, exact_receipt: bool = False) -> None:
         self._client, self._plan = client, plan
+        self._baseline_check, self._exact_receipt = baseline_check, exact_receipt
         self._clock, self._checkpoint = clock if clock is not None else time.time, checkpoint
         self._server_binding = require_server_binding(client)
         self.state = "ready"
@@ -368,6 +370,8 @@ class RecordingCommand:
         self._client.verify_status()
         internal, public = self._lists()
         body = self._plan.body()
+        if self._baseline_check is not None:
+            self._baseline_check(list(internal.values()), list(public.values()), now=self._clock())
         # Public source semantics are unqualified: conservatively refuse ANY
         # overlapping baseline job, rather than pretending number/source joins.
         if any(row["start_time"] < body["Time"] + body["Duration"]
@@ -387,6 +391,8 @@ class RecordingCommand:
                 candidate = text(result.get("ID"))
                 if candidate in self._baseline:
                     raise RecordingError("foreign_job") from None
+                if self._exact_receipt and not self._plan.matches(result):
+                    raise RecordingError("ownership_unverified") from None
                 self._returned_id = candidate
                 self._save()
                 if not self._plan.matches(result):

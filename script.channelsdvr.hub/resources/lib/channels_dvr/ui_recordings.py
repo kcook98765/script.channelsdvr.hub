@@ -35,14 +35,15 @@ def active_tab(w):
     return next(ident for ident, code in TABS.items() if TAB_MODES[code] == w.library.mode)
 
 
-def _transition(w, change, origin):
+def _transition(w, change, origin, *, query_changed=False):
     # Cover the native repaint as well as the logical change: a click arriving
     # mid-rebind must not become Select or Back in the new frame.
     with modal_input(w):
         change()
         route_fence(w)
         w.render()
-        w._chrome.initialize_focus(origin)
+        preferred = (100 if w.library.selected is not None else QUERY) if query_changed else origin
+        w._chrome.initialize_focus(preferred)
 
 
 def open_folder(w):
@@ -57,7 +58,8 @@ def execute(w, gui, code, origin):
     if code in TAB_MODES:
         mode = TAB_MODES[code]
         if mode != w.library.mode:
-            _transition(w, lambda: w.library.set_mode(mode), origin)
+            preferred = QUERY if mode == 'Search' and not normalize_query(w.library.query) else origin
+            _transition(w, lambda: w.library.set_mode(mode), preferred)
         return
 
     intent = w._chrome.command_activation(code, LABELS[code])
@@ -75,7 +77,7 @@ def execute(w, gui, code, origin):
         except ValueError:
             dialog.ok(w.t('search_recordings'), w.t('search_limit'))
             return
-        _transition(w, lambda: w.library.set_query(query), origin)
+        _transition(w, lambda: w.library.set_query(query), origin, query_changed=True)
         return
 
     if code == 'recording.source':
@@ -95,7 +97,10 @@ def _query(w, gui, dialog, current):
     entries = [('enter', w.t('recording_search_enter')), ('clear', w.t('search_clear'))]
     presets = ('atlas', 'chapter', 'planet', 'no-match-xyz') if w.demo_allowed() else ()
     entries += [(f'preset.{i}', w.t('demo_preset', query=query)) for i, query in enumerate(presets)]
-    chosen = command(tuple(entries), dialog.select(w.t('search_recordings'), [label for _, label in entries]))
+    if not presets and not normalize_query(w.library.query):
+        chosen = 'enter'
+    else:
+        chosen = command(tuple(entries), dialog.select(w.t('search_recordings'), [label for _, label in entries]))
     if chosen is None or not current():
         return None
     if chosen == 'enter':

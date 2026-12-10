@@ -8,40 +8,43 @@ from .pass_browser import display_text, utc
 from .programme_pass_ui import SourceScope
 from .ui_text import FALLBACK, text
 from .artwork import event_key
+from .airing_facts import detail_lines
 
 MAX_EVENT_TIME = 253402300799
 
 
-def event_start(event: Event) -> str:
+def event_start(event: Event, *, stamp=utc) -> str:
     # Public Event DTO seconds are nonnegative integers. Bound datetime's range
     # explicitly (including on Windows); never guess units or format bad values.
     if type(event.start) is not int or not 0 <= event.start <= MAX_EVENT_TIME:
         raise ValueError('invalid_event_time')
-    return utc(event.start)
+    return stamp(event.start)
 
 
-def event_text(event: Event, channel: Channel | None, source: str, strings=FALLBACK) -> str:
-    start = event_start(event)
+def event_text(event: Event, channel: Channel | None, source: str, strings=FALLBACK, *, stamp=utc) -> str:
+    start = event_start(event, stamp=stamp)
     if event.end is None:
         end, duration = text(strings, 'unknown_end'), text(strings, 'unknown')
     else:
         if (type(event.end) is not int or not event.start < event.end <= MAX_EVENT_TIME):
             raise ValueError('invalid_event_time')
-        end, duration = utc(event.end), text(strings, 'seconds', count=event.end - event.start)
+        end, duration = stamp(event.end), text(strings, 'seconds', count=event.end - event.start)
     joined = channel is not None and channel.key == event.channel
     name = (' '.join(filter(None, (display_text(channel.number, 128, strings), display_text(channel.name, 512, strings))))
             if channel is not None and joined else text(strings, 'unknown'))
-    return text(strings, 'event_fields', title=display_text(event.title, 160, strings) or text(strings, 'untitled'),
+    body = text(strings, 'event_fields', title=display_text(event.title, 160, strings) or text(strings, 'untitled'),
         start=start, end=end, duration=duration, channel=name or text(strings, 'unknown'),
         source=(display_text(source, 128, strings) or text(strings, 'unknown')) if joined else text(strings, 'unknown'),
         full_title=display_text(event.title, 512, strings) or text(strings, 'untitled'),
         description=display_text(event.description, 4096, strings) or text(strings, 'no_description'),
         notice=text(strings, 'details_notice'))
+    facts = detail_lines(event.facts, strings)
+    return body + ('\n\n' + facts if facts else '')
 
 
-def show_scope(addon_path, heading, text, strings=FALLBACK, *, art_path=None, modal_owner=None):
+def show_scope(addon_path, heading, text, strings=FALLBACK, *, art_path=None, modal_owner=None, library_label=None):
     from .programme_scope_ui import show_scope as owned_scope
-    return owned_scope(addon_path, heading, text, strings=strings, art_path=art_path, modal_owner=modal_owner)
+    return owned_scope(addon_path, heading, text, strings=strings, art_path=art_path, modal_owner=modal_owner, library_label=library_label)
 
 
 def selected_text(window, event: Event) -> str:
@@ -50,10 +53,14 @@ def selected_text(window, event: Event) -> str:
     # Synthetic IDs and private source/channel selectors are never display labels.
     catalog = window.guide.repository.channels
     source = window.guide.projection.update(catalog).source_label(event.channel)
-    return event_text(event, channel, source, getattr(window, 'strings', FALLBACK))
+    formatter = getattr(window, 'time_display', None)
+    # Exact details and the recording preview retain seconds from the
+    # original UTC captions, but use the preferred local clock and offset.
+    stamp = (lambda value: formatter.stamp(value, seconds=True)) if formatter is not None else utc
+    return event_text(event, channel, source, getattr(window, 'strings', FALLBACK), stamp=stamp)
 
 
-def show_event_details(window, event: Event, dialog) -> None:
+def show_event_details(window, event: Event, dialog, *, gui=None) -> None:
     window._dispatcher.assert_owner()
     if window.selected_indexed_event(event) is None:
         return
@@ -64,8 +71,30 @@ def show_event_details(window, event: Event, dialog) -> None:
         art_ui = getattr(window, '_artwork_ui', None)
         art_path = art_ui.ready(event_key(event)) if art_ui is not None else None
         options = {'art_path': art_path} if art_path else {}
-        if show_scope(window.path, text(strings, 'event_details'), body, strings, modal_owner=window, **options) is not True:
-            raise RuntimeError('details_unavailable')
+        actions = getattr(window, '_library_actions', None)
+        copies = ()
+        if gui is not None and actions is not None and window.view == 'Guide':
+            anchor = window._chrome.command_activation('selection.open', 'details')
+
+            def current():
+                return (not window._closed and window._owns_input()
+                        and window.selected_indexed_event() is event
+                        and window._chrome.command_current(anchor))
+
+            copies = actions.preview(window, event)
+            if not current():
+                return
+            if copies:
+                options['library_label'] = text(strings, 'guide_library_copies')
+        while True:
+            outcome = show_scope(window.path, text(strings, 'event_details'), body, strings,
+                                 modal_owner=window, **options)
+            if outcome is True:
+                return
+            if outcome != 'library' or not copies:
+                raise RuntimeError('details_unavailable')
+            if actions.show(window, gui, copies, current) is True or not current():
+                return  # On playback handoff, leave the player/screen to Kodi.
     except Exception:
         if body is not None:
             try:

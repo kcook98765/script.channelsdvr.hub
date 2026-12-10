@@ -4,7 +4,7 @@ from itertools import islice
 
 from .browser import Row, recording_key, recording_row, scheduled_row
 from .dvr_ui import PassRows
-from .guide import time_label
+from .time_display import DEFAULT as DEFAULT_TIME
 from .guide_projection import ChannelProjection
 from .models import Job, Recording
 from .normalization import DataState
@@ -197,7 +197,7 @@ class SearchUI:
                         title += ' | ' + (display_text(f'{channel.number} {channel.name}', 50, w.strings) or '')
                 if hit.when is not None:
                     try:
-                        title += ' | ' + time_label(hit.when)
+                        title += ' | ' + getattr(w, 'time_display', DEFAULT_TIME).stamp(hit.when)
                     except (ValueError, OverflowError, OSError):
                         pass
                 rows.append(Row(repr(hit.id), f"{w.t(CATEGORIES[group.category])}: {title}", ''))
@@ -289,7 +289,7 @@ class SearchUI:
             return ''
         start, end = page.guide_scope.horizon
         group = group_label(w.strings, w.guide.group) + f' ({len(page.guide_scope.channels)})'
-        return w.t('guide_range', group=group, start=time_label(start), end=time_label(end))
+        return w.t('guide_range', group=group, start=getattr(w, 'time_display', DEFAULT_TIME).stamp(start), end=getattr(w, 'time_display', DEFAULT_TIME).stamp(end))
 
     def _coverage(self, page, *, compact=False):
         w = self.w
@@ -452,12 +452,12 @@ class SearchUI:
             w._show_event_details(entity)
             return
         if isinstance(identity, RecordingId):
-            row = recording_row(entity, w.strings)
+            row = recording_row(entity, w.strings, stamp=getattr(w, 'time_display', DEFAULT_TIME).stamp)
         elif isinstance(identity, PassId):
             row = PassRows((entity,), w.strings)[0]
         else:
             projection = ChannelProjection(w.strings).update(w.repository.channels)
-            row = scheduled_row(entity, w.repository.events, projection, w.strings, demo=w.demo_allowed())
+            row = scheduled_row(entity, w.repository.events, projection, w.strings, demo=w.demo_allowed(), stamp=getattr(w, 'time_display', DEFAULT_TIME).stamp)
         dialog.textviewer(row.label, row.detail)
 
     def execute(self, gui, code, origin):
@@ -500,7 +500,10 @@ class SearchUI:
                 w._hub_session.remember_search_term(receipt, value)
             route_fence(w, guide=False)
             w.render()
-            w._chrome.initialize_focus(origin)
+            # A successful explicit search should hand the remote to the results;
+            # with no actionable result, keep it on Search instead of Coverage.
+            preferred = (100 if self.actionable() else 306) if code == 'search.query' else 306
+            w._chrome.initialize_focus(preferred)
 
     def _query(self, gui):
         w = self.w
@@ -514,7 +517,10 @@ class SearchUI:
         for code, term in recent.items():
             if (label := display_text(term, 72, w.strings)) is not None:
                 entries.append((code, f"{w.t('recordings_recent')}: {label}"))
-        chosen = command(tuple(entries), dialog.select(w.t('search'), [label for _, label in entries]))
+        if len(entries) == 2 and not normalize_query(w.search_query):
+            chosen = 'enter'  # No useful choice before the first search.
+        else:
+            chosen = command(tuple(entries), dialog.select(w.t('search'), [label for _, label in entries]))
         if chosen is None or not w._owns_input() or not w._chrome.command_current(intent):
             return None
         if chosen == 'clear':

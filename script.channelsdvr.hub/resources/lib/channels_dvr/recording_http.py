@@ -17,7 +17,11 @@ from .metadata_http import (
     _http_code, _origin, _reject_constant, _unique_object,
 )
 from .recording_commands import WRITE_MARGIN, RecordingError, RecordingPlan, ensure_cancel_future, text
+from .manual_timer import ManualTimer
 from .newbuild_compatibility import profile_binding, version_admitted
+
+
+MANUAL_TIMER_BUILDS = frozenset({"2026.10.24.0621"})
 
 
 class ChannelsRecordingClient:
@@ -34,6 +38,7 @@ class ChannelsRecordingClient:
         self._timeout, self._max_bytes, self._remaining = timeout, max_bytes, request_budget
         self._opener = opener if opener is not None else build_opener(ProxyHandler({}), _NoRedirect())
         self._verified = False
+        self._actual_version = None
         self._receipts: list[dict[str, str | int]] = []
 
     @property
@@ -52,6 +57,7 @@ class ChannelsRecordingClient:
             self._receipts[-1]["outcome"] = "identity_mismatch"
             raise MetadataError("identity_mismatch") from None
         self._verified = True
+        self._actual_version = result['version']
         return {"identity_verified": True, "version": result['version']}
 
     def jobs(self) -> object:
@@ -73,6 +79,17 @@ class ChannelsRecordingClient:
             raise RecordingError("invalid_argument") from None
         plan.ensure_future(time.time(), margin=self._timeout + 30)
         return self._request("create_job", body=plan.body())
+
+    def require_manual_build(self) -> None:
+        if not self._verified or self._actual_version not in MANUAL_TIMER_BUILDS:
+            raise RecordingError("manual_build_unsupported")
+
+    def create_manual_job(self, plan: ManualTimer, *, confirmed: bool = False) -> object:
+        if confirmed is not True or type(plan) is not ManualTimer:
+            raise RecordingError("confirmation_required")
+        self.require_manual_build()
+        plan.ensure_future(time.time(), margin=self._timeout + WRITE_MARGIN)
+        return self._request("create_job", body=plan.payload())
 
     def cancel_job(self, job_id: str, *, expected_start: float, confirmed: bool = False) -> object:
         if confirmed is not True:

@@ -29,7 +29,7 @@ class ProgrammeError(Exception):
             'confirmation_required', 'expired', 'binding_mismatch', 'duplicate_blocked',
             'ownership_unverified', 'ineligible', 'checkpoint_failed', 'closed',
             'history_limit', 'operation_in_progress', 'programme_past', 'programme_current',
-            'outside_window', 'series_unsupported'} else 'schema_unqualified'
+            'outside_window', 'series_unsupported', 'dvr_operation_disabled'} else 'schema_unqualified'
         super().__init__(self.code)
 
 

@@ -27,10 +27,11 @@ class SavedResult:
 
 class SavedPassesWorker:
     def __init__(self, config: DevelopmentConfig, selected: Event, generation: int,
-                 *, client_factory=_client, strings=None) -> None:
+                 *, client_factory=_client, strings=None, time_display=None) -> None:
         from types import MappingProxyType
         from .ui_text import FALLBACK
         self._strings = MappingProxyType(dict(FALLBACK if strings is None else strings))
+        self._time_display = time_display
         self.config, self.selected, self.generation = config, selected, generation
         self._factory = client_factory
         self._closed = Signal()
@@ -75,7 +76,7 @@ class SavedPassesWorker:
             payload = client.rules()
             self._check()
             observed_at = int(time.time())
-            snapshot = saved_snapshot(payload, series, observed_at=observed_at, strings=self._strings)
+            snapshot = saved_snapshot(payload, series, observed_at=observed_at, strings=self._strings, time_display=self._time_display)
             self._check()
             client.verify_status()
             self._check()

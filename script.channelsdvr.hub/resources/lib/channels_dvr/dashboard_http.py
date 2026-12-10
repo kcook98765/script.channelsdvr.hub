@@ -87,7 +87,7 @@ class DashboardStatusReadClient:
             if response is not None:
                 response.close()
 
-    def read(self):
+    def read(self, *, progress=None):
         resources: list[tuple[str, tuple | None]] = []
         version = None
         names = ('server',) + tuple(n for n, _ in ROUTES)
@@ -98,6 +98,8 @@ class DashboardStatusReadClient:
                 return DashboardResult(version, self.wall(), tuple((n, None) for n in names), True,
                                        coherent=False, unsupported=version is not None)
             resources.append(('server', tuple(parse_resource('server', first, self.wall()).items())))
+            if progress is not None:
+                progress(*resources[-1])
             for name, path in ROUTES:
                 self.check()
                 try:
@@ -105,6 +107,8 @@ class DashboardStatusReadClient:
                 except Exception:
                     values = None
                 resources.append((name, values))
+                if progress is not None:
+                    progress(name, values)
             last = self._get('/status')
             if type(last) is not dict or last.get('version') != version:
                 raise ValueError('changed_version')

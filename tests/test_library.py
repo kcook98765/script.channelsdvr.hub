@@ -682,9 +682,9 @@ class LibraryTests(unittest.TestCase):
             self.assertIn("Duration: Unknown", row.detail)
             self.assertIn("S0 E0", row.label)
             self.assertIn('DVR | Library source: synthetic', row.label)
-            self.assertIn('Details only. For eligible DVR recordings, choose Play recording.', row.detail)
+            self.assertIn('Details only. Play starts from the beginning; More offers Resume', row.detail)
             self.assertNotIn('from the menu', row.detail)
-            self.assertIn('watched/resume changes are not supported.', row.detail)
+            self.assertIn('More offers Resume for eligible DVR recordings.', row.detail)
         self.assertNotIn("Resume", recording_row(record(watched=True, resume=0)).label)
 
     def test_empty_navigation_and_invalid_configuration(self):

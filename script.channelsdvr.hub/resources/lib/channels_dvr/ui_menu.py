@@ -6,7 +6,9 @@ CONNECTION = (
     ('connection.disconnect', 'disconnect'), ('connection.settings', 'connection_settings'),
     ('connection.storage', 'storage_title'),
 )
-SETTINGS = (*CONNECTION, ('connection.diagnostics', 'connection_diagnostics'))
+SETTINGS = (*CONNECTION[:3], ('appearance.theme', 'hub_theme'), *CONNECTION[3:6], ('sources.inspect', 'sources_channels'), *CONNECTION[6:],
+            ('connection.diagnostics', 'connection_diagnostics'),
+            ('kodi.favourites', 'favourite_menu'), ('connection.health', 'dvr_health'), ('pass.draft', 'pass_draft'))
 PROGRAMME = (
     ('programme.preview', 'preview'), ('programme.saved', 'saved_series'),
     ('programme.prepare', 'prepare_pass'), ('programme.status', 'pass_status'),
@@ -20,7 +22,8 @@ DEVELOPER = (
 )
 GROUP_KEYS = {'All': 'all_channels', 'Visible': 'visible_channels', 'Favorites': 'favourites',
               'Guide station unqualified': 'station_unavailable', 'Guide station missing': 'station_blank',
-              'General': 'general', 'Empty': 'empty_collection'}
+              'General': 'general', 'Empty': 'empty_collection',
+              'Hub favourites': 'hub_channel_favourites', 'Hub hidden': 'hub_channel_hidden'}
 
 
 def command(entries, answer):

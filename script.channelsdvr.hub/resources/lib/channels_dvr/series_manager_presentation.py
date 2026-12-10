@@ -86,8 +86,8 @@ def value(item, strings):
     return display_text(json.dumps(item, ensure_ascii=False, sort_keys=True, indent=2))
 
 
-def stamp(item, strings):
-    return utc(item) if type(item) is int and 946684800 <= item <= 4102444800 else display_text(text(strings, 'unknown'))
+def stamp(item, strings, timestamp=utc):
+    return timestamp(item) if type(item) is int and 946684800 <= item <= 4102444800 else display_text(text(strings, 'unknown'))
 
 
 def provenance(kind, strings):
@@ -112,18 +112,22 @@ def rule_details(row, kind, actions, strings):
         ('KeepOnly', 'option_keep_only'), ('KeepNum', 'option_keep_num'), ('Rerecord', 'option_rerecord'),
         ('Limit', 'option_limit'), ('Priority', 'option_priority'), ('UpdatedAt', 'option_updated_at')):
         result += '\n' + text(strings, 'field_value', label=text(strings, label), value=value(body.get(key), strings))
+    if type(eq) is dict and ('TeamIDs' in eq or 'Title' in eq):
+        key = 'TeamIDs' if 'TeamIDs' in eq else 'Title'
+        label = 'pass_draft_team_id' if key == 'TeamIDs' else 'series_scope_title'
+        result += '\n' + text(strings, 'field_value', label=text(strings, label), value=value(eq[key], strings))
     if not actions:
         result += '\n\n' + text(strings, 'series_readonly')
     return display_text(result)
 
 
-def episode_label(row, strings):
+def episode_label(row, strings, timestamp=utc):
     body = row.payload()
-    return display_text(text(strings, 'preview_row', start=stamp(body.get('Time'), strings),
+    return display_text(text(strings, 'preview_row', start=stamp(body.get('Time'), strings, timestamp),
                 title=value(body.get('Title'), strings), index=row.index+1))
 
 
-def episode_details(row, observed_at, strings):
+def episode_details(row, observed_at, strings, timestamp=utc):
     body = row.payload()
     start, duration = body.get('Time'), body.get('Duration')
     known = type(start) is int and type(duration) is int and duration > 0
@@ -132,7 +136,7 @@ def episode_details(row, observed_at, strings):
     summary = body.get('FullSummary', body.get('Summary'))
     return display_text(text(strings, 'preview_fields', title=value(body.get('Title'), strings),
         episode_title=value(body.get('EpisodeTitle'), strings), season=value(body.get('SeasonNumber'), strings),
-        episode=value(body.get('EpisodeNumber'), strings), start=stamp(start, strings), end=stamp(end, strings),
+        episode=value(body.get('EpisodeNumber'), strings), start=stamp(start, strings, timestamp), end=stamp(end, strings, timestamp),
         duration=text(strings, 'seconds', count=duration) if type(duration) is int and duration > 0 else text(strings, 'unknown'),
         phase=text(strings, phase), channels=value(body.get('Channels'), strings), channel=value(body.get('Channel'), strings),
-        summary=value(summary, strings), time=stamp(observed_at, strings)))
+        summary=value(summary, strings), time=stamp(observed_at, strings, timestamp)))

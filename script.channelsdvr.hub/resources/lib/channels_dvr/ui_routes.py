@@ -96,6 +96,8 @@ def enter(w, target, *, guide_return=None, dvr_return=None, search_return=None,
             w.positions['Search'] = bookmark.position
             w._search_ui.invalidate()
             preferred = bookmark.focus
+        if target == 'Search' and not w.search_query and not from_result:
+            preferred = 306  # Search, not Coverage, on an empty page.
         if search_context is not None:
             category, focus = search_context
             w._search_origin = old.view, focus

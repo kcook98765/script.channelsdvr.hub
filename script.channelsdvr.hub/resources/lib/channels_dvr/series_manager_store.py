@@ -62,17 +62,20 @@ def validate(root):
     for entry in root['history']:
         need(type(entry) is dict and set(entry) == {'operation', 'id', 'token', 'before', 'body',
              'dispatched', 'wire', 'returned_id', 'state', 'actual', 'baseline_ids'})
-        need(entry['operation'] in {'create', 'adopt', 'rename', 'pause', 'resume', 'remove'})
+        need(entry['operation'] in {'create', 'adopt', 'rename', 'padding', 'pause', 'resume', 'remove', 'scope'})
         need(type(entry['dispatched']) is bool and entry['state'] in {'intent', 'unknown', 'complete'})
         need(hex64(entry['token']) and entry['token'] not in tokens and supported_build(entry['actual']))
         tokens.add(entry['token'])
         need((entry['state'] != 'intent' or entry['dispatched'] is False)
              and (entry['state'] != 'unknown' or entry['dispatched'] is True))
         if entry['operation'] == 'create':
-            from .series_manager_models import GeneralSeriesPlan
+            from .series_manager_models import GeneralSeriesPlan, ScopedCreatePlan
             body = entry['body']
             need(type(body) is dict and type(body.get('EQ')) is dict)
-            need(canonical(body) == canonical(GeneralSeriesPlan(body['EQ'].get('SeriesID'), body.get('Name')).body()))
+            if 'SeriesID' in body['EQ']:
+                need(canonical(body) == canonical(GeneralSeriesPlan(body['EQ'].get('SeriesID'), body.get('Name')).body()))
+            else:
+                ScopedCreatePlan.from_body(body)
             need(entry['id'] is None and entry['before'] is None)
             ids = entry['baseline_ids']
             need(type(ids) is list and len(ids) <= 10000 and len(set(ids)) == len(ids))
@@ -85,6 +88,10 @@ def validate(root):
                 need(type(planned) is dict and set(planned) == set(entry['before']))
                 expected = dict(entry['before'], Name=planned.get('Name'))
                 need(canonical(planned) == canonical(expected))
+            elif entry['operation'] in {'padding', 'scope'}:
+                from .series_contracts import validate_padding_payload, validate_scope_payload
+                validator = validate_padding_payload if entry['operation'] == 'padding' else validate_scope_payload
+                validator(RuleSnapshot.parse(entry['before']), entry['body'])
             else:
                 need(entry['body'] is None)
         if entry['operation'] == 'adopt':
@@ -179,7 +186,7 @@ class DispatchProof:
 
 def checked_dispatch(proof, binding):
     need(type(proof) is DispatchProof and getattr(proof, '_seal', None) is _DISPATCH
-         and proof.binding == binding and proof.operation in {'create', 'rename', 'pause', 'resume', 'remove'}, 'consent')
+         and proof.binding == binding and proof.operation in {'create', 'rename', 'padding', 'pause', 'resume', 'remove', 'scope'}, 'consent')
     return proof
 
 

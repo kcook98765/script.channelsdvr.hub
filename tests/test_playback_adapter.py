@@ -67,6 +67,14 @@ class PlaybackAdapterTests(unittest.TestCase):
         self.assertFalse(self.native.handoff(self.descriptor, admit=admit))
         self.play.assert_called_once_with(LOCATOR, self.item, windowed=False)
 
+    def test_resume_offset_must_match_an_explicit_recording_request(self):
+        self.assertFalse(self.native.handoff(replace(self.descriptor, start_offset=16)))
+        request = replace(RECORDING, resume=True)
+        self.assertFalse(self.native.handoff(replace(self.descriptor, selection=request)))
+        self.play.assert_not_called()
+        self.assertTrue(self.native.handoff(replace(self.descriptor, selection=request, start_offset=16)))
+        self.item.setProperty.assert_called_with('StartOffset', '16')
+
     def test_native_windowed_requires_literal_true(self):
         for flag in (True, False, 'true', 1):
             with self.subTest(flag=flag):
