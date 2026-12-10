@@ -2498,3 +2498,39 @@ msgstr ""
 msgctxt "#31126"
 msgid "Teal"
 msgstr ""
+
+msgctxt "#31131"
+msgid "Time format"
+msgstr ""
+
+msgctxt "#31132"
+msgid "Kodi regional settings"
+msgstr ""
+
+msgctxt "#31133"
+msgid "12-hour (AM/PM)"
+msgstr ""
+
+msgctxt "#31134"
+msgid "24-hour"
+msgstr ""
+
+msgctxt "#31135"
+msgid "UTC offset"
+msgstr ""
+
+msgctxt "#31136"
+msgid "Always show"
+msgstr ""
+
+msgctxt "#31137"
+msgid "Show for repeated local times"
+msgstr ""
+
+msgctxt "#31138"
+msgid "Changes times throughout Hub. Dates follow Kodi regional settings. Close and reopen Hub to apply."
+msgstr ""
+
+msgctxt "#31139"
+msgid "Show the time zone offset for every time, or only when a local clock time repeats after a clock change. Close and reopen Hub to apply."
+msgstr ""

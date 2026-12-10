@@ -22,6 +22,15 @@ from .recordings_catalog import ROWS as RECORDINGS_ROWS
 
 _ROWS = (
     ('appearance', 31120, 'Appearance'),
+    ('hub_time_format', 31131, 'Time format'),
+    ('hub_time_regional', 31132, 'Kodi regional settings'),
+    ('hub_time_12h', 31133, '12-hour (AM/PM)'),
+    ('hub_time_24h', 31134, '24-hour'),
+    ('hub_time_offset', 31135, 'UTC offset'),
+    ('hub_time_offset_always', 31136, 'Always show'),
+    ('hub_time_offset_needed', 31137, 'Show for repeated local times'),
+    ('hub_time_help', 31138, 'Changes times throughout Hub. Dates follow Kodi regional settings. Close and reopen Hub to apply.'),
+    ('hub_time_offset_help', 31139, 'Show the time zone offset for every time, or only when a local clock time repeats after a clock change. Close and reopen Hub to apply.'),
     ('hub_theme', 31121, 'Hub theme'),
     ('hub_theme_default', 31122, 'Default'),
     ('hub_theme_contrast', 31123, 'High contrast'),
