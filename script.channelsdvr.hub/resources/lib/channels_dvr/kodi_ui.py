@@ -271,11 +271,15 @@ class ChannelsWindow(xbmcgui.WindowXML):
 
     def _series_manager(self, gui):
         from .series_manager_ui import SeriesManagerUI
+        from .series_manager_worker import SeriesManagerWorker
         from .pass_ui import _programme_scope
         self._dispatcher.assert_owner()
         if self._series_ui is None:
             self._series_ui = SeriesManagerUI(assert_owner=self._dispatcher.assert_owner,
                 dialog=ModalGui(self, gui).Dialog, profile=self._recording_ui._programme_profile,
+                write_allowed=self.dvr_write_allowed,
+                worker_factory=lambda config, profile: SeriesManagerWorker(
+                    config, profile, write_allowed=self._dvr_write_policy.allows),
                 config=lambda: None if self._guide_runtime._mode is not None else self._recording_ui._current_config(),
                 selection=self._series_selection,
                 viewer=lambda heading, body: _programme_scope(self.path, heading, body, self.strings, modal_owner=self),
