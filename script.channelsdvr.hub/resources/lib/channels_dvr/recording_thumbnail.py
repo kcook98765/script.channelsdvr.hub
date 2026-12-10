@@ -89,7 +89,7 @@ def lookup(window, row, gui):
     config = window._recording_ui._current_config()
     recording = window.library.selected_recording() if window.library.selected is row else None
     if (config is None or recording is None or recording.namespace != config.namespace
-            or recording.provenance != 'dvr'):
+            or recording.provenance not in ('dvr', 'unknown')):
         return True, None
     session = window._live_session
     revision = getattr(session, '_generation', None)
