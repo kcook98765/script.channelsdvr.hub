@@ -24,6 +24,10 @@ def resolve_local_start(wall: datetime, zone: ZoneInfo, *, fold: int | None = No
         raise ValueError("invalid_local_start")
     if not 2000 <= wall.year < 2100:
         raise ValueError("invalid_local_start")
+    if zone is timezone.utc:
+        if fold == 1:
+            raise ValueError("invalid_local_start")
+        return int(datetime(wall.year, wall.month, wall.day, wall.hour, wall.minute, tzinfo=timezone.utc).timestamp())
     candidates = {}
     for candidate in (0, 1):
         aware = datetime(wall.year, wall.month, wall.day, wall.hour, wall.minute, tzinfo=zone, fold=candidate)

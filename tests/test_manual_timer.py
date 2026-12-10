@@ -3,6 +3,13 @@ from unittest import TestCase
 from zoneinfo import ZoneInfo
 
 from channels_dvr.manual_timer import ManualTimer, resolve_local_start
+
+
+def _assert_fixed_utc_parity():
+    from datetime import datetime, timezone
+    from zoneinfo import ZoneInfo
+    stamp = datetime(2026, 12, 10, 8, 15)
+    assert resolve_local_start(stamp, timezone.utc) == resolve_local_start(stamp, ZoneInfo('UTC'))
 from channels_dvr.recording_commands import MAX_LEAD, MIN_LEAD, RecordingError
 
 
@@ -17,6 +24,9 @@ class ManualTimerTests(TestCase):
                        public_channels=[{"number": "28.1", "id": "28.1"}],
                        now=self.start - 3600)
         return ManualTimer.build(**(options | overrides))
+
+    def test_relative_preview_fixed_utc_has_no_false_fold(self):
+        _assert_fixed_utc_parity()
 
     def test_gap_and_fold(self):
         zone = ZoneInfo("America/Los_Angeles")
