@@ -8,6 +8,7 @@ from .dvr_catalog import STATUS_MESSAGES
 from .series_manager_worker import SeriesManagerWorker
 from .series_manager_models import ManagerView, RuleRow
 from .ui_menu import command
+from .pass_write_permissions import CREATE, SERIES_WRITES, pass_allowed
 from .ui_text import text
 from .pass_browser import utc
 from .series_manager_presentation import (rule_label, rule_details, episode_label, episode_details,
@@ -29,11 +30,12 @@ class DvrReview:
 class SeriesManagerUI:
     def __init__(self, *, assert_owner, dialog, profile, config, selection, viewer,
                  strings, default_no, source_scope, worker_factory=SeriesManagerWorker,
-                 presentation_scope=lambda: None, status_finished=lambda result: None, timestamp=utc):
+                 presentation_scope=lambda: None, status_finished=lambda result: None, timestamp=utc, write_allowed=None):
         self._owner, self._dialog, self._profile, self._config = assert_owner, dialog, profile, config
         self._selection, self._viewer, self.strings = selection, viewer, strings
         self._timestamp = timestamp
         self._factory = worker_factory
+        self._write_allowed = write_allowed
         self._context = source_scope
         self._scope = None
         self._pending = False
@@ -127,6 +129,11 @@ class SeriesManagerUI:
             self.close()
             return False
         assert self.worker is not None
+        key = SERIES_WRITES.get(operation)
+        if key is not None and not pass_allowed(self._write_allowed, key):
+            self.worker.submit('abort')
+            self._modal(generation, 'ok', self.t('series_manager'), self.t('dvr_operation_disabled'))
+            return False
         if not self.worker.submit(operation, **values):
             self._modal(generation, 'ok', self.t('series_manager'), self.t('pending_operation'))
             return False
@@ -170,7 +177,10 @@ class SeriesManagerUI:
         if generation is None:
             return
         event_at_open = self._selection()
-        entries = (('list', 'series_manager'), ('create', 'series_create'), ('status', 'status_read'))
+        entries = (('list', 'series_manager'),)
+        if pass_allowed(self._write_allowed, CREATE):
+            entries += (('create', 'series_create'),)
+        entries += (('status', 'status_read'),)
         selected = command(entries, self._modal(generation, 'select', self.t('series_manager'),
                                                 [self.t(k) for _, k in entries]))
         if selected == 'list':
@@ -312,6 +322,11 @@ class SeriesManagerUI:
             if not self._preview(generation, result):
                 return
             # Viewer Close/Back is NOT consent. Always a separate default-No YesNo.
+            if not pass_allowed(self._write_allowed, CREATE):
+                self._queue(generation, 'abort')
+                self._modal(generation, 'ok', self.t('series_manager'), self.t('dvr_operation_disabled'))
+                self._event = None
+                return
             answer = self._modal(generation, 'yesno', self.t('series_create'), self.t('series_consent'), defaultbutton=self._default_no)
             self._queue(generation, 'create' if answer is True else 'abort',
                         **dict(token=result.token, confirmed=True) if answer is True else {})
@@ -329,7 +344,8 @@ class SeriesManagerUI:
     def _error_key(error):
         return {'pending': 'dvr_series_pending', 'storage': 'profile_blocked', 'activity': 'series_activity',
                 'capacity': 'series_capacity', 'expired': 'error_expired',
-                'unchanged': 'series_name_unchanged'}.get(error, 'series_stopped')
+                'unchanged': 'series_name_unchanged',
+                'dvr_operation_disabled': 'dvr_operation_disabled'}.get(error, 'series_stopped')
 
     def _dvr_result(self, generation, result, review):
         status = review.row is None and result.operation == 'status'
@@ -370,14 +386,16 @@ class SeriesManagerUI:
         if result.row is None:
             self.close()
             return
-        body = rule_details(result.row, result.provenance, result.actions, self.strings)
+        actions = tuple(action for action in result.actions if action in SERIES_WRITES
+                        and pass_allowed(self._write_allowed, SERIES_WRITES[action]))
+        body = rule_details(result.row, result.provenance, actions, self.strings)
         if result.activity_blocked:
             body += '\n\n' + self.t('series_activity')
         if result.row.supported:
             body = self.t('series_scope', title='', details=body)
         if not self._show(generation, body):
             return
-        entries = tuple((action, ACTION_KEYS[action]) for action in result.actions
+        entries = tuple((action, ACTION_KEYS[action]) for action in actions
                         if action in ACTION_KEYS and action != 'create' and type(result.token) is str)
         entries += (('raw', 'series_raw'),)
         action = None
@@ -387,7 +405,7 @@ class SeriesManagerUI:
                 break
             if not self._show(generation, result.row.raw):
                 return
-        if action is None:
+        if action is None or not pass_allowed(self._write_allowed, SERIES_WRITES[action]):
             self._queue(generation, 'abort')
             return
         values = dict(token=result.token, confirmed=True)

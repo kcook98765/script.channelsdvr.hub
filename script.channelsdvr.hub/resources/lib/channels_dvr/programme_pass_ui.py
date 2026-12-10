@@ -7,6 +7,7 @@ from .programme_pass_history import ProgrammeHistoryResult, ProgrammeHistorySnap
 from .ui_text import FALLBACK, text
 from .ui_operation_errors import error_message, uncertainty
 from .ui_menu import command
+from .pass_write_permissions import CREATE, REMOVE, PROGRAMME_WRITES, pass_allowed
 
 SCOPE = FALLBACK['programme_scope']
 
@@ -28,7 +29,7 @@ def lifecycle_scope(result, strings=FALLBACK):
 
 def friendly_error(code, strings=FALLBACK):
     """Closed local copy only: never display an arbitrary transport/backend string."""
-    return error_message(code, strings)
+    return text(strings, 'dvr_operation_disabled') if code == 'dvr_operation_disabled' else error_message(code, strings)
 
 
 def prepared_scope(result, strings=FALLBACK, *, stamp=utc):
@@ -56,7 +57,7 @@ class SourceScope:
 
 class ProgrammePassUI:
     def __init__(self, *, assert_owner, dialog, profile, config, context, worker_factory=ProgrammePassWorker,
-                 scope_display=None, message_display=None, strings=FALLBACK, presentation_scope=lambda: None, stamp=utc):
+                 scope_display=None, message_display=None, strings=FALLBACK, presentation_scope=lambda: None, stamp=utc, write_allowed=None):
         self._owner, self._dialog, self._profile = assert_owner, dialog, profile
         self._config, self._context, self._factory = config, context, worker_factory
         self._scope_display = scope_display
@@ -69,6 +70,7 @@ class ProgrammePassUI:
         self._presentation = None
         self.strings = strings
         self.stamp = stamp
+        self._write_allowed = write_allowed
 
     def t(self, key, **values):
         return text(self.strings, key, **values)
@@ -98,6 +100,9 @@ class ProgrammePassUI:
         config = self._config()
         scope, event, qualified = self._context()
         operation = 'history' if history else 'prepare' if prepare else 'status'
+        if prepare and not pass_allowed(self._write_allowed, CREATE):
+            self._dialog().ok(self.t('programme'), self.t('dvr_operation_disabled'))
+            return
         if config is None or (prepare and not qualified):
             message = self.t('connect_first' if config is None else 'pass_selection_unavailable')
             self._dialog().ok(self.t('programme'), message)
@@ -129,6 +134,11 @@ class ProgrammePassUI:
     def _queue(self, generation, worker: ProgrammePassWorker | None, operation, **kwargs):
         if not self._valid(generation) or worker is None or self.worker is not worker:
             self.close()
+            return False
+        key = PROGRAMME_WRITES.get(operation)
+        if key is not None and not pass_allowed(self._write_allowed, key):
+            worker.submit('abort')  # revoke a prepared review without sending a mutation
+            self._modal(generation, 'ok', self.t('programme'), self.t('dvr_operation_disabled'))
             return False
         if worker.submit(operation, **kwargs):
             self._presentation = self._presentation_scope()
@@ -200,6 +210,10 @@ class ProgrammePassUI:
                 return
             if not self._show_scope(generation, result):
                 return
+            if not pass_allowed(self._write_allowed, CREATE):
+                self._queue(generation, worker, 'abort')
+                self._modal(generation, 'ok', self.t('programme'), self.t('dvr_operation_disabled'))
+                return
             answer = self._modal(generation, 'yesno', self.t('save_question'), self.t('save_confirm'))
             if self.worker is None:
                 return
@@ -229,12 +243,13 @@ class ProgrammePassUI:
             if choice == 'status' and self.worker is worker:
                 self._queue(generation, worker, 'status')
         elif result.state == 'owned' and result.can_remove and result.error is None:
-            entries = (('remove', self.t('remove_this')), ('status', self.t('status_read')))
+            entries = (('remove', self.t('remove_this')),) if pass_allowed(self._write_allowed, REMOVE) else ()
+            entries += (('status', self.t('status_read')),)
             choice = command(entries, self._modal(generation, 'select',
                 self.t('pass_owned_heading', sequence=result.sequence, count=result.history_count), [label for _, label in entries]))
             if self.worker is None:
                 return
-            if choice == 'remove':
+            if choice == 'remove' and pass_allowed(self._write_allowed, REMOVE):
                 answer = self._modal(generation, 'yesno', self.t('remove_question'), self.t('remove_confirm'))
                 if answer is True and self.worker is worker:
                     self._queue(generation, worker, 'remove', token=result.token, confirmed=True)

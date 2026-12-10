@@ -1207,3 +1207,93 @@ class WorkerTests(unittest.TestCase):
             self.assertEqual(root['history'][-1]['returned_id'], 'rule-A')
             self.assertEqual(root['history'][-1]['state'], 'complete')
             self.assertTrue(root['records'][0]['last']['Paused'])
+
+
+class PassPermissionTests(unittest.TestCase):
+    def setUp(self):
+        # The owning integration adds the localized copy; inject deterministic copy here.
+        override = patch('channels_dvr.ui_text.FALLBACK', dict(FALLBACK, dvr_operation_disabled='DVR writes off'))
+        override.start()
+        self.addCleanup(override.stop)
+
+    def test_programme_transport_rechecks_the_exact_permission_after_final_proof(self):
+        from unittest.mock import Mock
+        from channels_dvr.pass_write_permissions import CREATE, REMOVE
+        from channels_dvr.programme_pass_commands import ProgrammeCommand, ProgrammeError
+        from channels_dvr.programme_pass_http import ProgrammePassClient
+
+        for operation, key, independent in (('create', CREATE, REMOVE), ('remove', REMOVE, CREATE)):
+            with self.subTest(operation=operation):
+                enabled = {CREATE, REMOVE}
+                permit = Mock(side_effect=lambda name: name in enabled)
+                opener = Mock()
+                client = ProgrammePassClient(CONFIG.origin, namespace=CONFIG.namespace,
+                    expected_version=CONFIG.expected_version, opener=opener, write_allowed=permit)
+                client._verified = True
+                command = object.__new__(ProgrammeCommand)
+                command.client, command.identity = client, 'rule-A'
+                command.plan = SimpleNamespace(validate=lambda: None, body=lambda: {})
+                command.admit = Mock(side_effect=lambda *_: enabled.remove(key))
+                with self.assertRaises(ProgrammeError) as error:
+                    client._send(operation, command=command, confirmed=True)
+                self.assertEqual(error.exception.code, 'dvr_operation_disabled')
+                self.assertIn(independent, enabled)
+                command.admit.assert_called_once()
+                permit.assert_called_once_with(key)
+                opener.open.assert_not_called()
+
+    def test_programme_read_only_preview_and_status_remain_with_writes_denied(self):
+        from unittest.mock import Mock
+        from channels_dvr.programme_pass_ui import ProgrammePassUI
+
+        dialog = Mock()
+        worker = Mock()
+        config, scope, event = object(), object(), object()
+        ui = ProgrammePassUI(assert_owner=lambda: None, dialog=lambda: dialog, profile=lambda: 'profile',
+                              config=lambda: config, context=lambda: (scope, event, True),
+                              worker_factory=lambda *_: worker, write_allowed=lambda key: False,
+                              strings=dict(FALLBACK, dvr_operation_disabled='DVR writes off'))
+        ui.request(prepare=True)
+        dialog.ok.assert_called_once_with(FALLBACK['programme'], 'DVR writes off')
+        worker.submit.assert_not_called()
+        ui.request(prepare=False)
+        worker.submit.assert_called_once_with('status', event=None)
+
+    def test_series_worker_has_independent_create_change_and_remove_gates(self):
+        from channels_dvr.pass_write_permissions import CHANGE, CREATE, REMOVE
+        enabled = {CHANGE}
+        worker = SeriesManagerWorker(CONFIG, '/unused', write_allowed=lambda key: key in enabled)
+        for operation, permitted in [('create', False), ('rename', True), ('pause', True),
+                                     ('resume', True), ('remove', False), ('adopt', True),
+                                     ('refresh_consent', True)]:
+            self.assertIs(worker._admit_dispatch(operation), permitted)
+        self.assertFalse(worker.submit('create', confirmed=True))
+        self.assertFalse(worker.submit('remove', confirmed=True))
+        enabled.clear()
+        self.assertFalse(worker._admit_dispatch('rename'))
+        enabled.update({CREATE, REMOVE})
+        self.assertTrue(worker._admit_dispatch('remove'))
+        self.assertFalse(worker._admit_dispatch('pause'))
+        worker.close()
+        self.assertFalse(worker._admit_dispatch('create'))
+
+    def test_series_ui_rechecks_removal_after_final_yes(self):
+        from unittest.mock import Mock
+        from channels_dvr.pass_write_permissions import CHANGE, REMOVE
+        enabled = {CHANGE, REMOVE}
+        row = rule_rows([full()])[0]
+        worker = Mock()
+        worker.poll.side_effect = [ManagerView('details', row=row, token='a'*64, actions=('remove', 'pause'))]
+        dialog = Mock()
+        dialog.select.return_value = 0  # Remove
+        dialog.yesno.side_effect = lambda *a, **kw: (enabled.remove(REMOVE), True)[1]
+        ui = SeriesManagerUI(assert_owner=lambda: None, dialog=lambda: dialog, profile=lambda: '/p',
+                             config=lambda: CONFIG, selection=lambda: None, viewer=lambda *args: True,
+                             strings=dict(FALLBACK, dvr_operation_disabled='DVR writes off'), default_no=10,
+                             source_scope=lambda: None, worker_factory=lambda *args: worker,
+                             write_allowed=lambda key: key in enabled)
+        self.assertTrue(ui.request_dvr(row, lambda: True, lambda _: None, source_current=lambda: True))
+        ui.poll()
+        self.assertEqual([c.args[0] for c in worker.submit.call_args_list], ['details', 'abort'])
+        self.assertIn(CHANGE, enabled)
+        dialog.ok.assert_called_once_with(FALLBACK['series_manager'], 'DVR writes off')

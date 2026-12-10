@@ -208,6 +208,7 @@ class SeriesManagerCommands:
         need(0 <= self._clock() - review.at <= TTL, 'expired')
         if operation in {'adopt', 'refresh_consent'}:
             # Local consent is not Created and sends no mutation to the server.
+            need(self._admit_dispatch is None or self._admit_dispatch(), 'dvr_operation_disabled')
             self.store.intent('adopt', token, before, None, actual)
             self.store.finish(before, 'adopted' if operation == 'adopt' else None)
             return ManagerView(operation)

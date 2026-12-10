@@ -15,6 +15,7 @@ from .ui_text import FALLBACK, text
 from .ui_operation_errors import error_message
 from .ui_modal import dialog_for
 from .ui_routes import presentation_scope
+from .pass_write_permissions import CREATE, pass_allowed
 
 _SAVED_SCOPE_WARNING = FALLBACK['saved_scope_warning']
 
@@ -94,7 +95,10 @@ class PassPreviewUI:
         strings = getattr(self.window, 'strings', FALLBACK)
         time_display = getattr(self.window, 'time_display', None)
         time_opts = {'time_display': time_display} if time_display else {}
-        selected = select(self._dialog(), strings, 'programme_tools', PROGRAMME)
+        owner_permit = getattr(self.window, 'dvr_write_allowed', None)
+        entries = tuple(row for row in PROGRAMME if row[0] != 'programme.prepare'
+                        or pass_allowed(owner_permit, CREATE))
+        selected = select(self._dialog(), strings, 'programme_tools', entries)
         choice = {'programme.preview': 0, 'programme.saved': 1, 'programme.prepare': 2,
                   'programme.status': 3, 'programme.history': 4}.get(selected)
         if choice in (2, 3, 4):
@@ -107,12 +111,15 @@ class PassPreviewUI:
                 self.close()
                 return
             if self.controls is None:
+                worker_permit = getattr(getattr(self.window, '_dvr_write_policy', None), 'allows', None)
                 self.controls = ProgrammePassUI(assert_owner=self.window._dispatcher.assert_owner,
                     dialog=self._dialog, profile=self.recording_ui._programme_profile,
                     config=self.recording_ui._current_config, context=self._control_context,
-                    worker_factory=lambda config, profile: ProgrammePassWorker(config, profile, strings=strings, **time_opts),
+                    worker_factory=lambda config, profile: ProgrammePassWorker(
+                        config, profile, strings=strings, write_allowed=worker_permit, **time_opts),
                     scope_display=self._show_scope, message_display=self._show_scope,
-                    strings=strings, presentation_scope=lambda: presentation_scope(self.window), stamp=self._stamp)
+                    strings=strings, presentation_scope=lambda: presentation_scope(self.window), stamp=self._stamp,
+                    write_allowed=owner_permit)
             self._read_close()
             if choice == 4:
                 self.controls.request_history()

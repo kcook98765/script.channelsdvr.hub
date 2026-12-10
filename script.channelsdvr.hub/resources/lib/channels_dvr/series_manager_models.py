@@ -18,7 +18,8 @@ TTL = 60
 class ManagerError(Exception):
     def __init__(self, code='schema'):
         self.code = code if code in {'schema', 'source', 'stale', 'consent', 'capacity',
-            'activity', 'storage', 'pending', 'unsupported', 'network', 'closed', 'expired', 'unchanged'} else 'schema'
+            'activity', 'storage', 'pending', 'unsupported', 'network', 'closed', 'expired', 'unchanged',
+            'dvr_operation_disabled'} else 'schema'
         super().__init__(self.code)
 
 
