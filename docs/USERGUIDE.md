@@ -154,6 +154,21 @@ channel action, not playback of the selected airing. Confirmation defaults to No
 
 ## Scheduling and passes
 
+**DVR writes are off by default.** Open **Settings → Kodi add-on preferences →
+DVR permissions** and enable only what you want Hub to do:
+
+- **Allow scheduling recordings** and **Allow cancelling scheduled recordings**
+  are separate. Cancellation covers eligible future jobs owned by Hub, not
+  recorded media.
+- **Allow creating passes**, **Allow changing passes** (supported edits and
+  pause/resume), and **Allow removing passes** are separate.
+
+Calendar, pass status and preview remain available with every permission off.
+Enabling a permission does not waive review, confirmation or ownership checks.
+Hub currently schedules Guide airings. It does not offer a fixed-duration timer
+unrelated to a Guide airing, arbitrary recording edits or media-file deletion.
+
+
 Preparing a future recording or previewing a pass is separate from confirming a
 save. Review the selected programme, time, scope and preview before confirmation.
 Preview matches do not guarantee future coverage, and saved backend rules remain

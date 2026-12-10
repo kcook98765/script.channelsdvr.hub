@@ -2662,3 +2662,35 @@ msgstr ""
 msgctxt "#31171"
 msgid "Could not save the theme. Your preview was not applied."
 msgstr ""
+
+msgctxt "#31172"
+msgid "DVR permissions"
+msgstr ""
+
+msgctxt "#31173"
+msgid "Allow scheduling recordings"
+msgstr ""
+
+msgctxt "#31174"
+msgid "Allow cancelling scheduled recordings"
+msgstr ""
+
+msgctxt "#31175"
+msgid "Allow creating passes"
+msgstr ""
+
+msgctxt "#31176"
+msgid "Allow changing passes"
+msgstr ""
+
+msgctxt "#31177"
+msgid "Allow removing passes"
+msgstr ""
+
+msgctxt "#31178"
+msgid "Off by default. Enabling an action still requires confirmation for each DVR change."
+msgstr ""
+
+msgctxt "#31179"
+msgid "This action is off. Enable it under Add-on settings → DVR permissions."
+msgstr ""

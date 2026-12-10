@@ -21,6 +21,14 @@ from .dvr_catalog import ROWS as DVR_ROWS
 from .recordings_catalog import ROWS as RECORDINGS_ROWS
 
 _ROWS = (
+    ('dvr_write_settings', 31172, 'DVR permissions'),
+    ('dvr_allow_record_create', 31173, 'Allow scheduling recordings'),
+    ('dvr_allow_record_cancel', 31174, 'Allow cancelling scheduled recordings'),
+    ('dvr_allow_pass_create', 31175, 'Allow creating passes'),
+    ('dvr_allow_pass_changes', 31176, 'Allow changing passes'),
+    ('dvr_allow_pass_remove', 31177, 'Allow removing passes'),
+    ('dvr_write_help', 31178, 'Off by default. Enabling an action still requires confirmation for each DVR change.'),
+    ('dvr_operation_disabled', 31179, 'This action is off. Enable it under Add-on settings → DVR permissions.'),
     ('appearance', 31120, 'Appearance'),
     ('guide_local_library_match', 31141, 'Guide: check Kodi library'),
     ('guide_local_library_help', 31142, 'After you pause on a listing, check the current Kodi video library for a title match. Does not contact Channels or open media.'),

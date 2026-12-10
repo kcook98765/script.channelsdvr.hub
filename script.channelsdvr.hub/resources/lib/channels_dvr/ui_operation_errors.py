@@ -2,6 +2,7 @@
 from .ui_text import FALLBACK, text
 
 _COMMON = {
+    'write_disabled': 'dvr_operation_disabled',
     'checkpoint_failed': 'write_storage', 'binding_mismatch': 'error_binding',
     'confirmation_required': 'error_confirmation', 'expired': 'error_expired',
     'closed': 'error_closed', 'operation_in_progress': 'pending_operation',

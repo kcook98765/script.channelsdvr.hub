@@ -2844,6 +2844,15 @@ class NavigationTests(unittest.TestCase):
         w.utc_now = lambda: event.start - 3600
         w._recording_ui.request = Mock()
         w._series_manager_request = Mock()
+        w._addon.getSettingBool = lambda key: not key.startswith('dvr_allow_')
+        self.assertFalse(w.dvr_write_allowed('dvr_allow_record_create'))
+        w.render()
+        self.assertIsNone(command_label(w, 'recording.schedule'))
+        self.assertIsNotNone(command_label(w, 'recording.status'))
+        saved = w._addon.getSettingBool
+        w._addon.getSettingBool = lambda key: key == 'dvr_allow_record_create' or saved(key)
+        self.assertTrue(w.dvr_write_allowed('dvr_allow_record_create'))
+        self.assertFalse(w.dvr_write_allowed('dvr_allow_record_cancel'))
         w.render()
         self.assertIs(w.selected_indexed_event(), event)
         self.dialog.select.side_effect = lambda _, labels: labels.index(w.t('schedule_short'))

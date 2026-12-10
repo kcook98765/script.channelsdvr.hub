@@ -5,6 +5,7 @@ from types import MappingProxyType
 from .dvr_ui import DVR_LABELS, DVR_MORE
 from .guide_screen import choose_group, choose_time
 from .ui_menu import CONNECTION, DEVELOPER, SETTINGS, command, select
+from .dvr_write_controls import RECORD_CREATE
 from .ui_modal import ModalGui, dialog_for, modal_call
 from . import channel_preferences_ui, sources_ui, ui_recordings, ui_search
 from .ui_routes import VIEW_KEYS, back, enter, route_fence
@@ -152,7 +153,8 @@ def command_label(w, code):
                 return None
             return 'watch_short' if view in ('Guide', 'Search') else label
         if code == 'recording.schedule':
-            if view != 'Guide' or w._live_session is None or w.demo_allowed():
+            if (view != 'Guide' or w._live_session is None or w.demo_allowed()
+                    or not w._dvr_write_policy.allows(RECORD_CREATE)):
                 return None
             data, event = w._current_data(), w.selected_indexed_event()
             return 'schedule_short' if (data.can_browse and not data.loading and event is not None

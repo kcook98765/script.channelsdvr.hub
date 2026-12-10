@@ -21,6 +21,7 @@ from .recording_commands import (
 from .recording_http import ChannelsRecordingClient
 from .recording_journal import MAX_HISTORY, PrivateJournal, journal_state
 from .control_lifetime import ControlWorkerTicket
+from .dvr_write_controls import RECORD_CREATE, RECORD_CANCEL
 
 
 def selected_plan(channels_payload, guide_payload, namespace: str, selected: Event,
@@ -100,6 +101,7 @@ class _SessionClient:
 
     def create_job(self, plan, *, confirmed):
         self.worker._check_open()  # admission boundary, no condition held over I/O
+        self.worker._require_write(RECORD_CREATE)
         return self.client.create_job(plan, confirmed=confirmed)
 
     def cancel_job(self, job_id, *, expected_start, confirmed):
@@ -115,16 +117,18 @@ class _SessionClient:
                 or active["command"]["expected_start"] != expected_start
                 or job_id in active["command"]["baseline_ids"]):
             raise RecordingError("ownership_unverified")
+        self.worker._require_write(RECORD_CANCEL)
         return self.client.cancel_job(job_id, expected_start=expected_start, confirmed=confirmed)
 
 
 class RecordingWorker:
     def __init__(self, config: DevelopmentConfig, profile: str, *,
                  metadata_factory=_default_client, recording_factory=_recording_client,
-                 journal_factory=PrivateJournal, clock=time.time) -> None:
+                 journal_factory=PrivateJournal, clock=time.time, write_allowed=lambda key: True) -> None:
         self.config, self._profile = config, profile
         self._metadata_factory, self._recording_factory = metadata_factory, recording_factory
         self._journal_factory, self._clock = journal_factory, clock
+        self._write_allowed = write_allowed
         self._condition = Condition()
         self._closed = False
         self._intent: tuple[str, Event | None, int, bool] | None = None
@@ -268,8 +272,14 @@ class RecordingWorker:
         self._command = RecordingCommand.resume_for_reconciliation(
             self._client, self._plan, restored, clock=self._clock, checkpoint=self._checkpoint())
 
+    def _require_write(self, key):
+        if self._write_allowed(key) is not True:
+            raise RecordingError('write_disabled')
+
     def _execute(self, operation, event, token, confirmed) -> RecordingResult:
         self._check_open()
+        if operation in ('schedule', 'cancel'):
+            self._require_write(RECORD_CREATE if operation == 'schedule' else RECORD_CANCEL)
         if operation == "rollover" and (confirmed is not True or self._rollover_token is None
                                         or token != self._rollover_token):
             raise RecordingError("confirmation_required")  # no disk/network I/O

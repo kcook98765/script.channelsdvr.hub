@@ -65,6 +65,25 @@
         </setting>
       </group>
     </category>
+    <category id="dvr_permissions" label="31172">
+      <group id="1">
+        <setting id="dvr_allow_record_create" type="boolean" label="31173" help="31178">
+          <level>0</level><default>false</default><control type="toggle"/>
+        </setting>
+        <setting id="dvr_allow_record_cancel" type="boolean" label="31174" help="31178">
+          <level>0</level><default>false</default><control type="toggle"/>
+        </setting>
+        <setting id="dvr_allow_pass_create" type="boolean" label="31175" help="31178">
+          <level>0</level><default>false</default><control type="toggle"/>
+        </setting>
+        <setting id="dvr_allow_pass_changes" type="boolean" label="31176" help="31178">
+          <level>0</level><default>false</default><control type="toggle"/>
+        </setting>
+        <setting id="dvr_allow_pass_remove" type="boolean" label="31177" help="31178">
+          <level>0</level><default>false</default><control type="toggle"/>
+        </setting>
+      </group>
+    </category>
     <category id="appearance" label="31120">
       <group id="1">
         <setting id="hub_theme" type="string" label="31121" help="31124">

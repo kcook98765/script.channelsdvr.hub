@@ -14,6 +14,7 @@ import xbmcgui
 
 from .browser import Row, scheduled_rows
 from .dvr_ui import DvrUI, PassRows
+from .dvr_write_controls import WRITE_KEYS, DvrWritePolicy
 from .event_details_ui import show_event_details
 from .guide import GuideController, Selection
 from .guide_runtime import GuideRuntime, display_repository
@@ -127,6 +128,8 @@ class ChannelsWindow(xbmcgui.WindowXML):
         self._search_snapshot: tuple[Event, ...] | None = None
         self._search_channels: tuple[Channel, ...] | None = None
         self._search_ui = SearchUI(self)
+        self._dvr_write_policy = DvrWritePolicy()
+        self._dvr_permissions_tick = 0.0
         self._recording_ui = RecordingUI(self)
         self._storage_ui = StorageUI(self)
         self._series_ui = None
@@ -188,6 +191,8 @@ class ChannelsWindow(xbmcgui.WindowXML):
         self._dispatcher.assert_owner()
         if self._closed or self._dispatcher.modal_active:
             return
+        if monotonic() >= self._dvr_permissions_tick:
+            self._refresh_dvr_permissions()
         self._revoke_demo()
         for kind, value in self._dispatcher.dispatch():
             if self._closed:
@@ -246,6 +251,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
             self._series_ui.close()  # Revoke Series admission before other teardown.
         self._hub_session.close()
         self._closed = True
+        self._dvr_write_policy.revoke()
         self._dashboard_ui.close()
         self._playback_ui.close()
         self._artwork_ui.close()
@@ -328,7 +334,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
 
     def get_setting(self, key: str) -> str | bool:
         toggles = ('development_metadata_enabled', 'ShowDeveloperTools',
-                   'playback_start_windowed', 'guide_ok_watch_live', 'guide_local_library_match')
+                   'playback_start_windowed', 'guide_ok_watch_live', 'guide_local_library_match', *WRITE_KEYS)
         if key not in (*toggles, 'server_origin', 'server_expected_version',
                        'dashboard_refresh_minutes', 'hub_startup_view', 'hub_guide_ok', 'hub_channel_preferences',
                        'hub_theme'):
@@ -338,6 +344,16 @@ class ChannelsWindow(xbmcgui.WindowXML):
         if key in toggles:
             return self._addon.getSettingBool(key)
         return self._addon.getSettingString(key)
+
+    def _refresh_dvr_permissions(self):
+        self._dispatcher.assert_owner()
+        self._dvr_permissions_tick = monotonic() + 0.5
+        if not self._closed and self._dvr_write_policy.refresh(self.get_setting):
+            self._paint_pending = True
+
+    def dvr_write_allowed(self, key):
+        self._refresh_dvr_permissions()  # Recheck on owner, including after every consent dialog.
+        return not self._closed and self._dvr_write_policy.allows(key)
 
     def save_theme(self, value):
         from .hub_theme import THEME_CHOICES

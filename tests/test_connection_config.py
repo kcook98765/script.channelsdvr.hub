@@ -10,6 +10,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
+from channels_dvr.dvr_write_controls import WRITE_KEYS
 from channels_dvr.live_loader import DevelopmentConfig
 from channels_dvr.metadata_http import MetadataError
 from channels_dvr.newbuild_compatibility import BASE_MINIMUM_DVR_BUILD
@@ -77,7 +78,7 @@ def adapter(dialog):
     body = ast.ClassDef(name="Adapter", bases=[], keywords=[], body=methods,
                         decorator_list=[])
     module = ast.fix_missing_locations(ast.Module(body=[body], type_ignores=[]))
-    namespace = {"DevelopmentConfig": DevelopmentConfig,
+    namespace = {"DevelopmentConfig": DevelopmentConfig, "WRITE_KEYS": WRITE_KEYS,
                  "MetadataError": MetadataError,
                  "BASE_MINIMUM_DVR_BUILD": BASE_MINIMUM_DVR_BUILD,
                  "dialog_for": dialog_for,
