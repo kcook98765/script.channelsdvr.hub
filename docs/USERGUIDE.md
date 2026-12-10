@@ -179,8 +179,11 @@ DVR permissions** and enable only what you want Hub to do:
 
 Calendar, pass status and preview remain available with every permission off.
 Enabling a permission does not waive review, confirmation or ownership checks.
-Hub currently schedules Guide airings. It does not offer a fixed-duration timer
-unrelated to a Guide airing, arbitrary recording edits or media-file deletion.
+Hub currently schedules Guide airings. **Guide → Programme actions → Draft a
+timed recording** shows a channel, start and duration independently of an
+airing, but does not schedule it. **Draft pass options** in Settings or within
+Series details lets you try web-style conditions without saving to Channels.
+Arbitrary recording edits and media-file deletion are not offered.
 
 
 Preparing a future recording or previewing a pass is separate from confirming a
