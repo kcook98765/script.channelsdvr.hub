@@ -123,13 +123,15 @@ def validate_padding_payload(before, planned):
 
 
 def scope_payload(before, new_only, channel):
-    from .series_models import channel_number, simple_series
+    from .series_models import channel_number, pass_family
     require(type(before) is RuleSnapshot and type(new_only) is bool
             and type(channel) is str and (channel == '' or channel_number(channel)), 'shape')
     payload = before.payload()
-    require(simple_series(payload), 'shape')
+    family = pass_family(payload)
+    require(family in {'series','team'}, 'shape')
     old = payload['EQ']
-    eq = {'SeriesID': old['SeriesID']}
+    key = 'SeriesID' if family == 'series' else 'TeamIDs'
+    eq = {key: old[key]}
     if new_only:
         eq['Tags'] = 'New'
     if channel:
@@ -139,9 +141,24 @@ def scope_payload(before, new_only, channel):
     return payload
 
 
+def title_scope_payload(before, title):
+    from .series_models import pass_family
+    require(type(before) is RuleSnapshot, 'shape')
+    payload = before.payload()
+    require(pass_family(payload) == 'advanced' and type(title) is str and title.isprintable()
+            and title == title.strip() and 0 < len(title) <= 128 and title != payload['EQ']['Title'], 'shape')
+    payload['EQ']['Title'] = title
+    return payload
+
+
 def validate_scope_payload(before, planned):
     require(type(planned) is dict and type(planned.get('EQ')) is dict, 'shape')
     eq = planned['EQ']
-    expected = scope_payload(before, eq.get('Tags') == 'New', eq.get('Channel', ''))
+    from .series_models import pass_family
+    initial = before.payload()
+    family = pass_family(initial)
+    require(family == 'series' or (initial['KeepOnly'] == '' and initial['KeepNum'] == 0), 'shape')
+    expected = (title_scope_payload(before, eq.get('Title')) if family == 'advanced'
+                else scope_payload(before, eq.get('Tags') == 'New', eq.get('Channel', '')))
     require(canonical(planned) == canonical(expected), 'shape')
     return expected

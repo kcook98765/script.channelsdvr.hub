@@ -85,14 +85,38 @@ def simple_series(value):
             and all(value[key] is None for key in MAPS[1:]))
 
 
+def pass_family(value):
+    """Identify known condition forms without coercing arbitrary or mixed rules."""
+    if simple_series(value):
+        return 'series'
+    eq = value['EQ']
+    if not all(value[key] is None for key in MAPS[1:]):
+        return None
+    if ('Tags' in eq and eq['Tags'] != 'New'
+            or 'Channel' in eq and not channel_number(eq['Channel'])):
+        return None
+    if set(eq) <= {'TeamIDs', 'Channel', 'Tags'}:
+        team = eq.get('TeamIDs')
+        if type(team) is str and re.fullmatch(r'[A-Za-z0-9_.:-]{1,128}', team):
+            return 'team'
+    if set(eq) <= {'Title', 'Channel', 'Tags'}:
+        title = eq.get('Title')
+        if type(title) is str and title == title.strip() and title.isprintable() and 0 < len(title) <= 128:
+            return 'advanced'
+    return None
+
+
 def body_fields(value):
     require(type(value) is dict, 'shape')
     text(value.get('Name'), 4096)
     for key in MAPS:
         require(key in value and (value[key] is None or type(value[key]) is dict), 'shape')
     eq = value['EQ']
-    require(type(eq) is dict and 'SeriesID' in eq, 'shape')
-    text(eq['SeriesID'], 512)
+    require(type(eq) is dict, 'shape')
+    if 'SeriesID' in eq:
+        text(eq['SeriesID'], 512)
+    else:
+        require(pass_family(value) in {'advanced','team'}, 'shape')
     if 'Title' in eq: text(eq['Title'], 4096)
     for key in ('PaddingStart', 'PaddingEnd'):
         padding = value.get(key)

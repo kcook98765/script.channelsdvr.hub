@@ -1820,19 +1820,19 @@ msgid "Accept external changes"
 msgstr ""
 
 msgctxt "#30648"
-msgid "Persistent Series pass: all seasons, no end date. The DVR chooses channels and may use another source. Preview is a current sample, not complete future coverage. Future jobs may be created indefinitely.\n\n{title}\n{details}"
+msgid "Persistent Series pass: all seasons, no end date. The DVR may use another source. The preview is a current sample; future jobs may be created indefinitely.\n\n{title}\n{details}"
 msgstr ""
 
 msgctxt "#30649"
-msgid "Confirm this exact pass and displayed scope? Managing an existing pass saves local consent, not proof that Kodi created it. Pause does not stop active recordings. Remove deletes only the pass, not recordings. Unknown or active linked jobs block changes. No automatic retries."
+msgid "Confirm this pass and scope? Manage saves consent only in Kodi. Pause does not stop recordings underway. Remove deletes the pass, not recordings. Active or unknown jobs block changes."
 msgstr ""
 
 msgctxt "#30650"
-msgid "Read only: unsupported rule, pending operation, or management consent required. Supported Series actions include Name, Padding, Episodes and channel, Pause, Resume and Remove. Retention is not changed here."
+msgid "Read only until the rule is supported and approved for management. Pending changes can block edits. Retention is never changed here."
 msgstr ""
 
 msgctxt "#30651"
-msgid "Series stopped. Refresh details and reconfirm external changes. Unknown outcomes stay read only. Review storage/capacity failures; history is never evicted."
+msgid "Pass action stopped. Refresh and confirm external changes. Unknown outcomes stay read only. History is never evicted."
 msgstr ""
 
 msgctxt "#30652"
@@ -3005,4 +3005,12 @@ msgstr ""
 
 msgctxt "#30672"
 msgid "Episodes: {old_mode} → {new_mode}\nChannel: {old_channel} → {new_channel}\nUpcoming matches: {count}\n\nSave this change? It can add or remove future scheduled jobs."
+msgstr ""
+
+msgctxt "#30673"
+msgid "Edit exact title condition"
+msgstr ""
+
+msgctxt "#30674"
+msgid "Title: {before} → {after}\nUpcoming matches: {count}\n\nSave this title change? It can add or remove future scheduled jobs."
 msgstr ""

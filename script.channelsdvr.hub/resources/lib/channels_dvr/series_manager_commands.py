@@ -5,7 +5,7 @@ import secrets
 import time
 
 from . import series_contracts as contracts
-from .series_models import RuleSnapshot, RuleRef, SparseMutationReply, SeriesContractError, canonical, text
+from .series_models import RuleSnapshot, RuleRef, SparseMutationReply, SeriesContractError, canonical, text, pass_family
 from .series_manager_models import (GeneralSeriesPlan, ManagerView, ManagerError, TTL,
     rule_rows, associated_inactive, digest, need, EpisodePreview)
 from .pass_preview import selected_series
@@ -98,8 +98,10 @@ class SeriesManagerCommands:
         activity_blocked = False
         blocked = (self.store.root['pending'] is not None or self.store.root['blocked']
                    or self.store.store.pending_reconciliation)
-        if row.supported and not blocked:
-            snap = RuleSnapshot.parse(row.payload())
+        raw = row.payload()
+        family = pass_family(raw) if row.supported else None
+        if self._family_available(family, raw, actual) and not blocked:
+            snap = RuleSnapshot.parse(raw)
             drift = record is not None and canonical(record['last']) != row.raw
             if record is None:
                 actions = ('adopt',)
@@ -115,9 +117,12 @@ class SeriesManagerCommands:
                         activity_blocked = True
                     need(self._status(client) == actual, 'source')
                     if not activity_blocked:
-                        actions = ('rename', 'padding', 'resume' if snap.payload()['Paused'] else 'pause', 'remove')
-                        if actual == SCOPE_BUILD:
-                            actions += ('scope',)
+                        if family == 'series':
+                            actions = ('rename', 'padding', 'resume' if raw['Paused'] else 'pause', 'remove')
+                            if actual == SCOPE_BUILD:
+                                actions += ('scope',)
+                        else:
+                            actions = ('scope',)
             if actions:
                 token = secrets.token_hex(32)
                 self._review = Review(token, self._clock(), actual, 'details', snapshot=snap, drift=drift)
@@ -148,6 +153,10 @@ class SeriesManagerCommands:
         return ManagerView('prepare', token=token, plan=plan, preview=preview_json, actions=('create',),
                            matches=tuple(EpisodePreview(i, canonical(row)) for i, row in enumerate(preview)), observed_at=int(self._clock()))
 
+    def _family_available(self, family, raw, actual):
+        return family == 'series' or (family in {'team','advanced'} and actual == SCOPE_BUILD
+                                      and raw['KeepOnly'] == '' and raw['KeepNum'] == 0)
+
     def _scope_channel(self, client, number):
         if number:
             channels = client.public_channels()
@@ -155,7 +164,7 @@ class SeriesManagerCommands:
             matched = [row for row in channels if row.get('number') == number]
             need(len(matched) == 1 and matched[0].get('hidden', False) is False, 'unsupported')
 
-    def scope_preview(self, *, token, new_only, channel):
+    def scope_preview(self, *, token, new_only=None, channel=None, title=None):
         previous, self._review = self._review, None
         need(previous is not None and previous.operation == 'details' and previous.token == token
              and previous.snapshot is not None and not previous.drift, 'stale')
@@ -168,20 +177,30 @@ class SeriesManagerCommands:
         record = self.store.record(identifier)
         need(row.supported and row.raw == previous.snapshot._json and record is not None
              and not record['removed'] and canonical(record['last']) == row.raw, 'stale')
-        old = previous.snapshot.payload()['EQ']
-        need((new_only, channel) != (old.get('Tags') == 'New', old.get('Channel', '')), 'unchanged')
-        body = contracts.scope_payload(previous.snapshot, new_only, channel)
-        self._scope_channel(client, channel)
+        original = previous.snapshot.payload()
+        family = pass_family(original)
+        old = original['EQ']
+        need(self._family_available(family, original, actual), 'unsupported')
+        if family == 'advanced':
+            need(new_only is None and channel is None and title != old['Title'], 'unsupported')
+            body = contracts.title_scope_payload(previous.snapshot, title)
+        else:
+            need(title is None, 'unsupported')
+            need((new_only, channel) != (old.get('Tags') == 'New', old.get('Channel', '')), 'unchanged')
+            body = contracts.scope_payload(previous.snapshot, new_only, channel)
+        self._scope_channel(client, body['EQ'].get('Channel', ''))
         matches = client.preview_scope(body)
         need(type(matches) is list and len(matches) <= 10000, 'schema')
         for match in matches:
-            need(type(match) is dict and ('SeriesID' not in match or match['SeriesID'] == old['SeriesID']), 'schema')
+            need(type(match) is dict and ('SeriesID' not in old or 'SeriesID' not in match
+                 or match['SeriesID'] == old['SeriesID']), 'schema')
             canonical(match)
         need(self._status(client) == actual, 'source')
         approved = secrets.token_hex(32)
         self._review = Review(approved, self._clock(), actual, 'scope_preview', snapshot=previous.snapshot,
                               proposed=canonical(body))
-        return ManagerView('scope_preview', row=row, token=approved, scope=(new_only, channel, len(matches)))
+        result = (title, len(matches)) if family == 'advanced' else (new_only, channel, len(matches))
+        return ManagerView('scope_preview', row=row, token=approved, scope=result)
 
     def abort(self):
         self._review = None
@@ -231,7 +250,11 @@ class SeriesManagerCommands:
             assert review.snapshot is not None
             row = self._fresh(client, review.snapshot.payload()['ID'])
             need(row.supported, 'unsupported')
-            before = RuleSnapshot.parse(row.payload())
+            raw = row.payload()
+            family = pass_family(raw)
+            need(self._family_available(family, raw, actual)
+                 and (family == 'series' or operation in {'adopt','refresh_consent','scope'}), 'unsupported')
+            before = RuleSnapshot.parse(raw)
             contracts.assert_fresh(RuleRef.from_snapshot(review.snapshot, client.binding), before, client.binding)
             record = self.store.record(row.key)
             if operation == 'adopt':

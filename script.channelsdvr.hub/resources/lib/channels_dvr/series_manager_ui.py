@@ -8,10 +8,11 @@ from collections.abc import Callable
 from .dvr_catalog import STATUS_MESSAGES
 from .series_manager_worker import SeriesManagerWorker
 from .series_manager_models import ManagerView, RuleRow
+from .series_models import pass_family
 from .ui_menu import command
 from .pass_write_permissions import CREATE, SERIES_WRITES, pass_allowed
 from .ui_text import text
-from .pass_browser import utc
+from .pass_browser import utc, display_text
 from .series_manager_presentation import (rule_label, rule_details, episode_label, episode_details,
                                         text_pages, RowPages, MAX_READER_BYTES)
 
@@ -395,14 +396,21 @@ class SeriesManagerUI:
         if result.scope is None or result.row is None:
             self.close()
             return
-        new_only, channel, count = result.scope
-        names = {True: self.t('pass_draft_new'), False: self.t('series_scope_all')}
         before = result.row.payload()['EQ']
-        any_channel = self.t('series_scope_any')
-        message = self.t('series_scope_confirm', old_mode=names[before.get('Tags') == 'New'],
-            new_mode=names[new_only], old_channel=before.get('Channel') or any_channel,
-            new_channel=channel or any_channel, count=count)
-        answer = self._modal(generation, 'yesno', self.t('series_scope_edit'), message,
+        heading = self.t('series_scope_edit')
+        if len(result.scope) == 2:
+            title, count = result.scope
+            heading = self.t('series_scope_title')
+            message = self.t('series_title_confirm', before=display_text(before['Title'], 128, self.strings),
+                             after=display_text(title, 128, self.strings), count=count)
+        else:
+            new_only, channel, count = result.scope
+            names = {True: self.t('pass_draft_new'), False: self.t('series_scope_all')}
+            any_channel = self.t('series_scope_any')
+            message = self.t('series_scope_confirm', old_mode=names[before.get('Tags') == 'New'],
+                new_mode=names[new_only], old_channel=before.get('Channel') or any_channel,
+                new_channel=channel or any_channel, count=count)
+        answer = self._modal(generation, 'yesno', heading, message,
                              defaultbutton=self._default_no)
         if answer is True:
             self._queue(generation, 'scope', token=result.token, confirmed=True)
@@ -418,11 +426,13 @@ class SeriesManagerUI:
         body = rule_details(result.row, result.provenance, actions, self.strings)
         if result.activity_blocked:
             body += '\n\n' + self.t('series_activity')
-        if result.row.supported:
+        raw = result.row.payload()
+        family = pass_family(raw) if result.row.supported else None
+        if family == 'series':
             body = self.t('series_scope', title='', details=body)
         if not self._show(generation, body):
             return
-        entries = tuple((action, ACTION_KEYS[action]) for action in actions
+        entries = tuple((action, 'series_scope_title' if action == 'scope' and family == 'advanced' else ACTION_KEYS[action]) for action in actions
                         if action in ACTION_KEYS and action != 'create' and type(result.token) is str)
         entries += (('raw', 'series_raw'), ('draft', 'pass_draft'))
         action = None
@@ -449,7 +459,15 @@ class SeriesManagerUI:
             return
         values = dict(token=result.token, confirmed=True)
         if action == 'scope':
-            eq = result.row.payload()['EQ']
+            eq = raw['EQ']
+            if family == 'advanced':
+                candidate = self._modal(generation, 'input', self.t('series_scope_title'), defaultt=eq['Title'])
+                if (type(candidate) is not str or not candidate.isprintable() or len(candidate.strip()) == 0
+                        or len(candidate.strip()) > 128 or candidate.strip() == eq['Title']):
+                    self._queue(generation, 'abort')
+                else:
+                    self._queue(generation, 'scope_preview', token=result.token, title=candidate.strip())
+                return
             mode = self._modal(generation, 'select', self.t('series_scope_edit'),
                 [self.t('pass_draft_new'), self.t('series_scope_all')],
                 preselect=0 if eq.get('Tags') == 'New' else 1)

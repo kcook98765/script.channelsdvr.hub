@@ -4,7 +4,7 @@ from typing import Literal
 import hashlib
 import json
 
-from .series_models import RuleSnapshot, MAPS, Provenance, canonical, identity, text, simple_series
+from .series_models import RuleSnapshot, MAPS, Provenance, canonical, identity, text, pass_family
 from .pass_http import conditions, series_text
 from .programme_pass_commands import FLAGS, inactive, owner_reference
 from .recording_commands import internal_jobs, public_jobs
@@ -121,7 +121,7 @@ def rule_rows(payload):
         supported = False
         try:
             RuleSnapshot.parse(row)
-            supported = simple_series(row)
+            supported = pass_family(row) is not None
         except Exception:
             pass  # Optional/advanced schema affects this row, never empties the DVR.
         name = row.get('Name')
@@ -249,7 +249,7 @@ class ManagerView:
     token: str | None = field(default=None, repr=False)
     actions: tuple[str, ...] = ()
     preview: str | None = field(default=None, repr=False)
-    scope: tuple[bool, str, int] | None = field(default=None, repr=False, kw_only=True)
+    scope: tuple[bool, str, int] | tuple[str, int] | None = field(default=None, repr=False, kw_only=True)
     plan: GeneralSeriesPlan | None = field(default=None, repr=False)
     provenance: str | None = None
     error: str | None = None

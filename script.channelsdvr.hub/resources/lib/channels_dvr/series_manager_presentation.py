@@ -112,6 +112,10 @@ def rule_details(row, kind, actions, strings):
         ('KeepOnly', 'option_keep_only'), ('KeepNum', 'option_keep_num'), ('Rerecord', 'option_rerecord'),
         ('Limit', 'option_limit'), ('Priority', 'option_priority'), ('UpdatedAt', 'option_updated_at')):
         result += '\n' + text(strings, 'field_value', label=text(strings, label), value=value(body.get(key), strings))
+    if type(eq) is dict and ('TeamIDs' in eq or 'Title' in eq):
+        key = 'TeamIDs' if 'TeamIDs' in eq else 'Title'
+        label = 'pass_draft_team_id' if key == 'TeamIDs' else 'series_scope_title'
+        result += '\n' + text(strings, 'field_value', label=text(strings, label), value=value(eq[key], strings))
     if not actions:
         result += '\n\n' + text(strings, 'series_readonly')
     return display_text(result)

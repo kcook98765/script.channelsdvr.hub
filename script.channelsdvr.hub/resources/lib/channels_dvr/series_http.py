@@ -161,8 +161,8 @@ class SeriesHTTP:
         return self._request('preview', body=plan.conditions())
 
     def preview_scope(self, body):
-        from .series_models import MAPS, simple_series
-        need(simple_series(body), 'schema')
+        from .series_models import MAPS, pass_family
+        need(pass_family(body) is not None, 'schema')
         return self._request('scope_preview', body={key: body[key] for key in MAPS})
 
     def manager_snapshot(self, request):
@@ -282,10 +282,11 @@ class SeriesHTTP:
         else:
             need(proof is None and capture is None)
             if operation == 'scope_preview':
-                from .series_models import MAPS, simple_series
+                from .series_models import MAPS, pass_family
                 need(suffix == '' and type(body) is dict and set(body) == set(MAPS)
-                     and type(body['EQ']) is dict and simple_series(body))
-                conditions(body['EQ']['SeriesID'])
+                     and type(body['EQ']) is dict and pass_family(body) is not None)
+                if 'SeriesID' in body['EQ']:
+                    conditions(body['EQ']['SeriesID'])
             elif operation == 'preview':
                 need(type(body) is dict and type(body.get('EQ')) is dict)
                 need(suffix == '' and canonical(body) == canonical(conditions(body['EQ'].get('SeriesID'))))

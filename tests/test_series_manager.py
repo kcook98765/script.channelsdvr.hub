@@ -261,6 +261,54 @@ class ManagerTests(unittest.TestCase):
         self.assertIsNone(self.store.root['pending'])
         self.assertIn('scope', self.commands.details('rule-A').actions)
 
+    def test_team_scope_preserves_team_identity_and_does_not_offer_other_writes(self):
+        self.backend.rows[0]['EQ'] = {'TeamIDs': 'team-123', 'Tags':'New'}
+        self.backend.lineup = [{'number': '28.1'}]
+        self.adopt()
+        before = deepcopy(self.backend.rows[0])
+        details = self.commands.details('rule-A')
+        self.assertEqual(details.actions, ('scope',))
+        preview = self.commands.scope_preview(token=details.token, new_only=False, channel='28.1')
+        self.assertEqual(preview.scope, (False,'28.1',0))
+        self.assertEqual(self.backend.writes, [])
+        self.commands.execute('scope', token=preview.token, confirmed=True)
+        self.assertEqual(self.backend.rows[0], dict(before, UpdatedAt=2,
+            EQ={'TeamIDs':'team-123','Channel':'28.1'}))
+        view = self.commands.details('rule-A')
+        with self.assertRaises(ManagerError):
+            self.commands.execute('remove', token=view.token, confirmed=True)
+        self.assertEqual(self.backend.writes, ['scope'])
+
+    def test_advanced_title_update_preserves_channel_tags_and_all_other_settings(self):
+        self.backend.rows[0]['EQ'] = {'Title':'Test A','Channel':'28.1','Tags':'New'}
+        self.backend.lineup = [{'number': '28.1'}]
+        self.adopt()
+        before = deepcopy(self.backend.rows[0])
+        details = self.commands.details('rule-A')
+        preview = self.commands.scope_preview(token=details.token, title='Test B')
+        self.assertEqual(preview.scope, ('Test B',0))
+        self.commands.abort()
+        with self.assertRaises(ManagerError):
+            self.commands.execute('scope', token=preview.token, confirmed=True)
+        self.assertEqual(self.backend.writes, [])
+        details = self.commands.details('rule-A')
+        preview = self.commands.scope_preview(token=details.token, title='Test B')
+        self.commands.execute('scope', token=preview.token, confirmed=True)
+        self.assertEqual(self.backend.rows[0], dict(before, UpdatedAt=2, EQ=before['EQ']|{'Title':'Test B'}))
+        self.assertEqual(self.backend.writes, ['scope'])
+
+    def test_team_and_advanced_edits_stay_closed_with_retention_or_unqualified_build(self):
+        for condition in ({'TeamIDs':'team-123'},{'Title':'Test A'}):
+            row = full()
+            row.update(EQ=condition, KeepOnly='last', KeepNum=3)
+            self.backend.rows = [row]
+            self.assertEqual(self.commands.details('rule-A').actions, ())
+            row.update(KeepOnly='',KeepNum=0)
+            self.backend.actual = '2026.11.01.0000'
+            self.assertEqual(self.commands.details('rule-A').actions, ())
+            self.backend.actual = '2026.10.24.0621'
+        self.assertEqual(self.backend.writes, [])
+
     def test_scope_blocks_ambiguous_channel_and_drift_between_preview_and_save(self):
         self.adopt()
         initial = self.commands.details('rule-A')
@@ -317,7 +365,7 @@ class ManagerTests(unittest.TestCase):
         self.assertEqual(self.commands.details('rule-A').actions, ())
 
     def test_advanced_nonseries_conditions_readonly(self):
-        for changed in ({'EQ': {'Title': 'same name'}}, {'GT': {'Time': NOW}},
+        for changed in ({'EQ': {'Title': 'same name', 'Genres':'Drama'}}, {'GT': {'Time': NOW}},
                         {'EQ': {'SeriesID': 'SH000001', 'ProgramID': 'specific'}}):
             row = full(); row.update(changed)
             self.backend.rows = [row]
