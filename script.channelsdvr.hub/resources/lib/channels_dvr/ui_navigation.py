@@ -6,7 +6,7 @@ from .dvr_ui import DVR_LABELS, DVR_MORE
 from .guide_screen import choose_group, choose_time
 from .ui_menu import CONNECTION, DEVELOPER, SETTINGS, command, select
 from .ui_modal import ModalGui, dialog_for, modal_call
-from . import ui_recordings, ui_search
+from . import sources_ui, ui_recordings, ui_search
 from .ui_routes import VIEW_KEYS, back, enter, route_fence
 
 DESTINATIONS = MappingProxyType({'view.' + view.lower(): view for view in VIEW_KEYS})
@@ -32,11 +32,11 @@ MORE_COMMANDS = {
     'Dashboard': ('connection.status', 'developer.menu'),
     'Guide': ('guide.controls', 'search.programmes', 'view.search', 'view.settings',
               'guide.previous', 'guide.next', 'playback.play', 'recording.schedule',
-              'recording.status', 'programme.tools', 'series.manager', 'developer.menu'),
+              'recording.status', 'programme.tools', 'series.manager', 'sources.inspect', 'developer.menu'),
     'Recordings': ('playback.resume', 'search.context'),
     'DVR': ('search.context', *DVR_MORE),
     'Search': (),
-    'Settings': ('connection.storage', 'connection.diagnostics', 'developer.menu'),
+    'Settings': ('sources.inspect', 'connection.storage', 'connection.diagnostics', 'developer.menu'),
 }
 
 SELECTION_COMMANDS = frozenset(('selection.activate', 'selection.open', 'selection.info', 'window.actions',
@@ -77,6 +77,9 @@ def command_label(w, code):
         return label if w._dvr.config() is not None else None
     if code == 'connection.refresh' and view == 'DVR' and (w._dvr.passes or w._dvr.child):
         return None
+    if code == 'sources.inspect':
+        return label if view == 'Settings' or (view == 'Guide' and w._live_session is not None
+                                               and w._development_blocked is None) else None
     if code == 'series.manager' and view != 'Guide':
         return None
     if code == 'window.actions':
@@ -243,6 +246,8 @@ def _execute_workflow(w, gui, selected, origin, *, guide_ok=False):
             title = w.t('header', view=w.t(VIEW_KEYS[view]))
             result = w.add_kodi_favourite(view, title)
             dialog.ok(w.t('favourite_menu'), w.t(result))
+    elif selected == 'sources.inspect':
+        sources_ui.show(w, gui)
     elif selected == 'connection.diagnostics':
         from .build_status_ui import status_text
         body = '\n\n'.join((status_text(w), w._artwork_ui.diagnostic_text(), w._playback_ui.diagnostic_text()))

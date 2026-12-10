@@ -21,6 +21,22 @@ from .dvr_catalog import ROWS as DVR_ROWS
 from .recordings_catalog import ROWS as RECORDINGS_ROWS
 
 _ROWS = (
+    ('sources_channels', 31040, 'Sources & channels'),
+    ('sources_unavailable', 31041, 'No DVR channel list is available. Connect or refresh listings first.'),
+    ('sources_counts', 31042, 'Sources represented: {sources} | Listed channels: {channels} | Hidden reported: {hidden}'),
+    ('sources_retained', 31043, 'Last loaded channel list; it may be out of date.'),
+    ('sources_loaded', 31044, 'From the last completed channel listing read.'),
+    ('sources_scope', 31045, 'Read-only. Hidden channels are counted, not listed. Sources without listed channels may not appear. This list does not establish tuner availability.'),
+    ('sources_empty', 31046, 'No channels are listed.'),
+    ('sources_overview', 31047, 'Overview and coverage'),
+    ('sources_row', 31048, '{source} | {count} listed'),
+    ('sources_limit', 31049, 'Showing up to {count} sources.'),
+    ('sources_changed', 31050, 'The channel list changed. Reopen Sources & channels to see the current list.'),
+    ('sources_guide_mapped', 31051, 'Guide station assigned'),
+    ('sources_guide_missing', 31052, 'No guide station assigned'),
+    ('sources_guide_unknown', 31053, 'Guide station unknown'),
+    ('sources_channel_row', 31054, '{number}  {name}  ·  {mapping}'),
+    ('sources_channel_limit', 31055, 'Showing {count} of {total} channels from this source.'),
     ('guide_quality_rating', 31026, 'Quality: {rating}'),
     ('favourite_menu', 31020, 'Add shortcut to Kodi Favourites'),
     ('favourite_exists', 31021, 'This shortcut is already in Kodi Favourites.'),

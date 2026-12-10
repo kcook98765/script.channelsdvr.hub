@@ -2346,3 +2346,67 @@ msgstr ""
 msgctxt "#31026"
 msgid "Quality: {rating}"
 msgstr ""
+
+msgctxt "#31040"
+msgid "Sources & channels"
+msgstr ""
+
+msgctxt "#31041"
+msgid "No DVR channel list is available. Connect or refresh listings first."
+msgstr ""
+
+msgctxt "#31042"
+msgid "Sources represented: {sources} | Listed channels: {channels} | Hidden reported: {hidden}"
+msgstr ""
+
+msgctxt "#31043"
+msgid "Last loaded channel list; it may be out of date."
+msgstr ""
+
+msgctxt "#31044"
+msgid "From the last completed channel listing read."
+msgstr ""
+
+msgctxt "#31045"
+msgid "Read-only. Hidden channels are counted, not listed. Sources without listed channels may not appear. This list does not establish tuner availability."
+msgstr ""
+
+msgctxt "#31046"
+msgid "No channels are listed."
+msgstr ""
+
+msgctxt "#31047"
+msgid "Overview and coverage"
+msgstr ""
+
+msgctxt "#31048"
+msgid "{source} | {count} listed"
+msgstr ""
+
+msgctxt "#31049"
+msgid "Showing up to {count} sources."
+msgstr ""
+
+msgctxt "#31050"
+msgid "The channel list changed. Reopen Sources & channels to see the current list."
+msgstr ""
+
+msgctxt "#31051"
+msgid "Guide station assigned"
+msgstr ""
+
+msgctxt "#31052"
+msgid "No guide station assigned"
+msgstr ""
+
+msgctxt "#31053"
+msgid "Guide station unknown"
+msgstr ""
+
+msgctxt "#31054"
+msgid "{number}  {name}  ·  {mapping}"
+msgstr ""
+
+msgctxt "#31055"
+msgid "Showing {count} of {total} channels from this source."
+msgstr ""

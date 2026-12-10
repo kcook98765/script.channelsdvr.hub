@@ -390,6 +390,20 @@ class LiveDataSession:
         view = cache.get(query, now=now)
         return view.items if view is not None and view.updated_at is not None else ()
 
+    def channel_inventory(self) -> tuple[tuple[Channel, ...], int | None, bool] | None:
+        """Current listing scope only. Read without renewing TTL or refreshing."""
+        if self._closed or self._version_blocked or self._version is None:
+            return None
+        view = self._channels.get(self._channels_query, now=self._clock())
+        if view is None or view.updated_at is None:
+            return None
+        summary = self.summaries.get('channels')
+        hidden = (dict(summary.counts).get('hidden') if summary is not None
+                  and summary.version == self._version and summary.namespace == self._namespace
+                  and summary.fetched_at == view.updated_at else None)
+        hidden = hidden if type(hidden) is int and hidden >= 0 else None
+        return view.items, hidden, (self._loading or view.stale or view.state not in _SUCCESS)
+
     def summary_health(self, name: str) -> tuple[bool, bool]:
         """Read-only (stale, failed) sidecar for independently loaded summaries.
 

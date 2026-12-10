@@ -2753,7 +2753,7 @@ class NavigationTests(unittest.TestCase):
         self.enter('Settings')
         self.assertEqual([row.id for row in w._rows()], [
             'connection.configure', 'connection.connect', 'connection.refresh', 'connection.status',
-            'connection.disconnect', 'connection.settings', 'connection.storage', 'connection.diagnostics',
+            'connection.disconnect', 'connection.settings', 'sources.inspect', 'connection.storage', 'connection.diagnostics',
             'kodi.favourites',
         ])
         self.assertEqual(w.controls[113].properties['setLabel'], (w.t('connection_prompt'),))
@@ -3179,3 +3179,53 @@ class HubBookmarkTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+class SourcesInspectTests(unittest.TestCase):
+    def setUp(self):
+        from channels_dvr.ui_text import FALLBACK, text
+        from channels_dvr.models import Channel, ChannelKey
+        self.config = object()
+        self.rows = (
+            Channel(ChannelKey('s','a','0'), '10.1', '[B]One[/B]', ('Guide station present',)),
+            Channel(ChannelKey('s','b','0'), '10.1', 'Two', ('Guide station missing',)),
+            Channel(ChannelKey('s','b','1'), '22.1', 'Three', ('Guide station unqualified',)),
+        )
+        session = SimpleNamespace(channel_inventory=Mock(return_value=(self.rows, 4, True)))
+        self.window = SimpleNamespace(_dispatcher=SimpleNamespace(assert_owner=Mock()),
+            _live_session=session, _closed=False, transient_demo_mode=False,
+            _development_blocked=None, _development_config=self.config,
+            _saved_config=lambda: self.config, get_setting=lambda key: key=='development_metadata_enabled',
+            strings=FALLBACK, t=lambda key, **kwargs: text(FALLBACK, key, **kwargs))
+        self.dialog = Mock()
+        self.gui = SimpleNamespace(Dialog=lambda: self.dialog)
+
+    def test_inventory_preserves_visibility_and_reported_station_status_without_exposing_ids(self):
+        from channels_dvr.sources_ui import show
+        self.dialog.select.return_value = 2
+        show(self.window, self.gui)
+        self.assertEqual(self.dialog.select.call_args.args[1],
+                         ['Overview and coverage', 'Source 1 | 1 listed', 'Source 2 | 2 listed'])
+        title, body = self.dialog.textviewer.call_args.args
+        self.assertEqual(title, 'Source 2 | 2 listed')
+        self.assertIn('Hidden reported: 4', body)
+        self.assertIn('may be out of date', body)
+        self.assertIn('No guide station assigned', body)
+        self.assertIn('Guide station unknown', body)
+        self.assertNotIn('One', body)
+        self.dialog.select.return_value = 1
+        show(self.window, self.gui)
+        self.assertIn('［B］One［/B］', self.dialog.textviewer.call_args.args[1])
+        self.assertNotIn('[B]', self.dialog.textviewer.call_args.args[1])
+        self.dialog.yesno.assert_not_called()
+
+    def test_snapshot_change_and_different_config_abort_browsing(self):
+        from channels_dvr.sources_ui import show
+        self.dialog.select.return_value = 1
+        self.window._live_session.channel_inventory.side_effect = [
+            (self.rows, 4, False), (self.rows[1:], 4, False)]
+        show(self.window, self.gui)
+        self.dialog.textviewer.assert_not_called()
+        self.assertIn('channel list changed', self.dialog.ok.call_args.args[1])
+        self.window._saved_config = lambda: object()
+        show(self.window, self.gui)
+        self.assertIn('No DVR channel list', self.dialog.ok.call_args.args[1])
