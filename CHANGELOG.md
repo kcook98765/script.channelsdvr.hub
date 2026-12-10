@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.1 ALPHA for Kodi 21 Omega
+
+- Reshaped dashboard cards so long statistics and Guide timestamps fit at 720p.
+- Added active-screen indicators separate from the remote focus highlight.
+- Kept directional focus at the correct edges and restored the originating
+  Dashboard shortcut when backing out of a main screen.
+- Shortened the Recordings **Source** button label.
+
+The navigation candidate was tested on native Kodi 21.3. Synthetic recording
+playback, seek and Stop passed. Live tuning, real DVR playback and populated
+scheduling remain outside this release’s new qualification.
+
 ## 0.2.0 ALPHA for Kodi 21 Omega
 
 - Shared Dashboard, Guide, Recordings, DVR, Search and Settings navigation with

@@ -41,6 +41,7 @@ class WindowChrome:
         self.layout = object()
         self.hits = ContentHits(window)
         self.selection: ButtonActivation | None = None
+        self.dashboard_rail_origin = None
 
     def reset(self):
         self.memo.reset()
@@ -48,6 +49,7 @@ class WindowChrome:
         self.selection = None
         self.layout = object()
         self.hits.clear()
+        self.dashboard_rail_origin = None
 
     def capture(self, ident):
         # Callbacks read already-published immutable values, never model/SDK state.
@@ -213,7 +215,7 @@ class WindowChrome:
         visible.update({ident: (code, label) for ident, code in tabs.items()
                         if (label := command_label(w, code)) is not None})
         slots = {
-            'Dashboard': (304, 305, 308, 309, 310),
+            'Dashboard': (308, 309, 310, 304, 305),
             'Guide': (306, 307, 308, 300, 304, 305),
             'Recordings': RECORDINGS_ACTIONS,
             'DVR': (300, 303, 306, 304, 305),
@@ -262,6 +264,17 @@ class WindowChrome:
                 if shown:
                     self.memo.best_effort(control, 'setEnabled', False)
                     self.memo.best_effort(control, 'setVisible', False)
+        current_nav = next((ident for ident, code in NAV.items()
+                            if ident in available and DESTINATIONS[code] == w.view), None)
+        # Kodi's XML image controls keep their original layout coordinates.
+        # Use fixed positions and toggle only visibility for the active route.
+        for nav_id in NAV:
+            marker = self.control(206 + nav_id - 200)
+            if marker is not None:
+                self.memo.best_effort(marker, 'setVisible', nav_id == current_nav)
+        dashboard_cards = self.control(420)
+        if dashboard_cards is not None:
+            self.memo.best_effort(dashboard_cards, 'setVisible', w.view == 'Dashboard')
         for ident in range(400, 406):
             control = self.control(ident)
             if control is not None:
@@ -343,13 +356,22 @@ class WindowChrome:
         nav = tuple(i for i in self.presented if i in NAV)
         tabs = tuple(i for i in self.presented if i in TABS)
         rail = tuple(i for i in self.presented if i in ACTIONS)
+        # Don't reverse direction at the top or bottom of the shared layout.
+        # Guide content still owns its own time/channel movement and viewport.
+        if (focus in nav and action == UP) or (focus in rail and action == DOWN):
+            return True
         active = next((i for i in nav if DESTINATIONS[NAV[i]] == self.w.view), CONTENT)
         category = self._active_tab() if tabs else active
         if category not in tabs:
             category = tabs[0] if tabs else active
         if focus in nav or focus in tabs or focus in rail:
             siblings = nav if focus in nav else tabs if focus in tabs else rail
-            if action in (LEFT, RIGHT):
+            if self.w.view == 'Dashboard' and action == DOWN and focus in nav and rail:
+                self.dashboard_rail_origin = focus
+                target = rail[0]
+            elif self.w.view == 'Dashboard' and action == UP and focus in rail and nav:
+                target = self.dashboard_rail_origin if self.dashboard_rail_origin in nav else active
+            elif action in (LEFT, RIGHT):
                 target = siblings[(siblings.index(focus) + (-1 if action == LEFT else 1)) % len(siblings)]
             else:
                 if focus in nav and tabs and action == DOWN:
@@ -358,10 +380,8 @@ class WindowChrome:
                     target = CONTENT if CONTENT in self.presented else rail[0] if rail and action == DOWN else focus
                 elif focus in tabs:
                     target = active if action == UP else CONTENT if CONTENT in self.presented else rail[0] if rail else focus
-                elif self.w.view == 'DVR' and action == DOWN:
-                    target = active
                 else:
-                    target = CONTENT if action == UP and CONTENT in self.presented else category if nav else focus
+                    target = CONTENT if CONTENT in self.presented else category if nav else focus
         elif tabs and action in (LEFT, RIGHT):
             # Reach tabs and local selectors from any page without traversing
             # a large catalogue or changing the content cursor behind focus.

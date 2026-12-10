@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<addon id="script.channelsdvr.hub" name="Channels DVR Hub" version="0.2.0" provider-name="Local development">
+<addon id="script.channelsdvr.hub" name="Channels DVR Hub" version="0.2.1" provider-name="Local development">
   <requires>
     <import addon="xbmc.python" version="3.0.1"/>
   </requires>
@@ -14,6 +14,6 @@
     <assets>
       <icon>resources/icon.png</icon>
     </assets>
-    <news>0.2.0 ALPHA owner-review candidate: Modernized Hub navigation, full-screen Guide, recording categories, unified DVR and Search, startup and browsing preferences, and native playback presentation options. Real live TV acceptance and compact Now Playing controls remain pending.</news>
+    <news>0.2.1 ALPHA: Readable dashboard cards at 720p, separate active-screen and remote-focus indicators, predictable vertical boundaries and Back restoring the selected dashboard shortcut. Real live TV and compact Now Playing controls remain unqualified.</news>
   </extension>
 </addon>

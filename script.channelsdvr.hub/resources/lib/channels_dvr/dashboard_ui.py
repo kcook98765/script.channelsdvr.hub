@@ -299,6 +299,9 @@ class DashboardUI:
         for ident in (112, 113, 114, *range(120, 126), *range(140, 144)):
             w._label(ident, '')
         for ident, body in enumerate(self.cards(), 400):
+            # The skin now supplies the card title; don't render it twice.
+            if ident in (400, 404, 405) and '\n' in body:
+                body = body.partition('\n')[2]
             memo = w._chrome.memo
             control = w._chrome.control(ident)
             if control is None:

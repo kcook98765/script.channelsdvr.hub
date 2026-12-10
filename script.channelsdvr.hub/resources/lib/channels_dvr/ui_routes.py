@@ -83,7 +83,11 @@ def enter(w, target, *, guide_return=None, dvr_return=None, search_return=None,
             w._intended_anchor = None
         if old.parent == 'Search' and w._dvr_return is not None:
             w._dvr.restore_bookmark(w._dvr_return)
-        preferred = None
+        # Return to the destination the user just left, rather than restarting
+        # at the left edge of the Dashboard nav. No bookmark is persisted.
+        preferred = (200 + PRIMARY.index(old.view)
+                     if returning and route.view == 'Dashboard' and old.parent is None
+                     else None)
         if from_result and w._search_return is not None:
             bookmark = w._search_return
             w._search_ui.category = bookmark.category

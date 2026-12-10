@@ -18,6 +18,13 @@
     <control type="button" id="203"><left>968</left><top>110</top><width>280</width><height>56</height><label></label><texturefocus>selected.png</texturefocus><texturenofocus>cell.png</texturenofocus><onleft>203</onleft><onright>203</onright><onup>203</onup><ondown>203</ondown></control>
     <control type="button" id="204"><left>1264</left><top>110</top><width>280</width><height>56</height><label></label><texturefocus>selected.png</texturefocus><texturenofocus>cell.png</texturenofocus><onleft>204</onleft><onright>204</onright><onup>204</onup><ondown>204</ondown></control>
     <control type="button" id="205"><left>1560</left><top>110</top><width>280</width><height>56</height><label></label><texturefocus>selected.png</texturefocus><texturenofocus>cell.png</texturenofocus><onleft>205</onleft><onright>205</onright><onup>205</onup><ondown>205</ondown></control>
+    <!-- Non-interactive route marker remains visible when focus moves to actions. -->
+    <control type="image" id="206"><left>80</left><top>166</top><width>280</width><height>4</height><texture>selected.png</texture></control>
+    <control type="image" id="207"><left>376</left><top>166</top><width>280</width><height>4</height><texture>selected.png</texture></control>
+    <control type="image" id="208"><left>672</left><top>166</top><width>280</width><height>4</height><texture>selected.png</texture></control>
+    <control type="image" id="209"><left>968</left><top>166</top><width>280</width><height>4</height><texture>selected.png</texture></control>
+    <control type="image" id="210"><left>1264</left><top>166</top><width>280</width><height>4</height><texture>selected.png</texture></control>
+    <control type="image" id="211"><left>1560</left><top>166</top><width>280</width><height>4</height><texture>selected.png</texture></control>
     <!-- Recordings-only category rail; IDs stay bound to one category. -->
     <control type="button" id="220"><left>80</left><top>242</top><width>336</width><height>56</height><label></label><texturefocus>selected.png</texturefocus><texturenofocus>cell.png</texturenofocus><onleft>220</onleft><onright>220</onright><onup>220</onup><ondown>220</ondown></control>
     <control type="button" id="221"><left>436</left><top>242</top><width>336</width><height>56</height><label></label><texturefocus>selected.png</texturefocus><texturenofocus>cell.png</texturenofocus><onleft>221</onleft><onright>221</onright><onup>221</onup><ondown>221</ondown></control>
@@ -38,12 +45,33 @@
     <control type="button" id="320"><left>80</left><top>1000</top><width>280</width><height>50</height><label></label><texturefocus>selected.png</texturefocus><texturenofocus>cell.png</texturenofocus><onleft>320</onleft><onright>320</onright><onup>320</onup><ondown>320</ondown></control>
     <control type="button" id="321"><left>80</left><top>1000</top><width>280</width><height>50</height><label></label><texturefocus>selected.png</texturefocus><texturenofocus>cell.png</texturenofocus><onleft>321</onleft><onright>321</onright><onup>321</onup><ondown>321</ondown></control>
     <control type="button" id="322"><left>80</left><top>1000</top><width>280</width><height>50</height><label></label><texturefocus>selected.png</texturefocus><texturenofocus>cell.png</texturenofocus><onleft>322</onleft><onright>322</onright><onup>322</onup><ondown>322</ondown></control>
-    <control type="textbox" id="400"><left>80</left><top>235</top><width>850</width><height>230</height><font>font13</font><textcolor>FFFFFFFF</textcolor></control>
-    <control type="textbox" id="401"><left>990</left><top>235</top><width>850</width><height>230</height><font>font13</font><textcolor>FFFFFFFF</textcolor></control>
-    <control type="textbox" id="402"><left>80</left><top>470</top><width>850</width><height>230</height><font>font13</font><textcolor>FFFFFFFF</textcolor></control>
-    <control type="textbox" id="403"><left>990</left><top>470</top><width>850</width><height>230</height><font>font13</font><textcolor>FFFFFFFF</textcolor></control>
-    <control type="textbox" id="404"><left>80</left><top>705</top><width>850</width><height>230</height><font>font13</font><textcolor>FFFFFFFF</textcolor></control>
-    <control type="textbox" id="405"><left>990</left><top>705</top><width>850</width><height>230</height><font>font13</font><textcolor>FFFFFFFF</textcolor></control>
+    <!-- Dashboard-only card chrome. This group never owns pointer or remote focus. -->
+    <control type="group" id="420">
+      <control type="image"><left>80</left><top>250</top><width>870</width><height>211</height><texture>gap.png</texture></control>
+      <control type="image"><left>104</left><top>268</top><width>4</width><height>31</height><texture>selected.png</texture></control>
+      <control type="label"><left>120</left><top>261</top><width>802</width><height>45</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label>$ADDON[script.channelsdvr.hub 30950]</label></control>
+      <control type="image"><left>970</left><top>250</top><width>870</width><height>211</height><texture>gap.png</texture></control>
+      <control type="image"><left>994</left><top>268</top><width>4</width><height>31</height><texture>selected.png</texture></control>
+      <control type="label"><left>1010</left><top>261</top><width>802</width><height>45</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label>$ADDON[script.channelsdvr.hub 30951]</label></control>
+      <control type="image"><left>80</left><top>481</top><width>870</width><height>211</height><texture>gap.png</texture></control>
+      <control type="image"><left>104</left><top>499</top><width>4</width><height>31</height><texture>selected.png</texture></control>
+      <control type="label"><left>120</left><top>492</top><width>802</width><height>45</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label>$ADDON[script.channelsdvr.hub 30952]</label></control>
+      <control type="image"><left>970</left><top>481</top><width>870</width><height>211</height><texture>gap.png</texture></control>
+      <control type="image"><left>994</left><top>499</top><width>4</width><height>31</height><texture>selected.png</texture></control>
+      <control type="label"><left>1010</left><top>492</top><width>802</width><height>45</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label>$ADDON[script.channelsdvr.hub 30953]</label></control>
+      <control type="image"><left>80</left><top>712</top><width>870</width><height>211</height><texture>gap.png</texture></control>
+      <control type="image"><left>104</left><top>730</top><width>4</width><height>31</height><texture>selected.png</texture></control>
+      <control type="label"><left>120</left><top>723</top><width>802</width><height>45</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label>$ADDON[script.channelsdvr.hub 30954]</label></control>
+      <control type="image"><left>970</left><top>712</top><width>870</width><height>211</height><texture>gap.png</texture></control>
+      <control type="image"><left>994</left><top>730</top><width>4</width><height>31</height><texture>selected.png</texture></control>
+      <control type="label"><left>1010</left><top>723</top><width>802</width><height>45</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label>$ADDON[script.channelsdvr.hub 30955]</label></control>
+    </control>
+    <control type="textbox" id="400"><left>120</left><top>309</top><width>802</width><height>150</height><font>font12</font><textcolor>FFD7E4F2</textcolor></control>
+    <control type="textbox" id="401"><left>1010</left><top>309</top><width>802</width><height>150</height><font>font12</font><textcolor>FFD7E4F2</textcolor></control>
+    <control type="textbox" id="402"><left>120</left><top>540</top><width>802</width><height>150</height><font>font12</font><textcolor>FFD7E4F2</textcolor></control>
+    <control type="textbox" id="403"><left>1010</left><top>540</top><width>802</width><height>150</height><font>font12</font><textcolor>FFD7E4F2</textcolor></control>
+    <control type="textbox" id="404"><left>120</left><top>771</top><width>802</width><height>150</height><font>font12</font><textcolor>FFD7E4F2</textcolor></control>
+    <control type="textbox" id="405"><left>1010</left><top>771</top><width>802</width><height>150</height><font>font12</font><textcolor>FFD7E4F2</textcolor></control>
     <control type="label" id="112"><left>80</left><top>175</top><width>1760</width><height>40</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label></label></control>
     <!-- DVR-only tabs; directions and visibility are owned by WindowChrome. -->
     <control type="button" id="230"><left>80</left><top>178</top><width>280</width><height>56</height><label></label><texturefocus>selected.png</texturefocus><texturenofocus>cell.png</texturenofocus><onleft>230</onleft><onright>230</onright><onup>230</onup><ondown>230</ondown></control>

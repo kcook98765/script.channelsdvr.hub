@@ -77,7 +77,7 @@ ROWS = (
     ('search_recordings', 30476, 'Search recordings'),
     ('recording_search_enter', 30477, 'Enter recording search text…'),
     ('recording_search_input', 30478, 'Search recordings (up to 128 characters)'),
-    ('recording_source', 30479, 'Recording source'),
+    ('recording_source', 30479, 'Source'),
     ('all_sources', 30480, 'All sources'),
     ('dvr_recordings', 30481, 'DVR recordings'),
     ('imported_media', 30482, 'Imported media'),

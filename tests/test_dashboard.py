@@ -171,6 +171,31 @@ class DashboardFixture(unittest.TestCase):
 
 
 class DashboardRenderTests(DashboardFixture):
+    def test_dashboard_cache_count_is_before_long_window_lines(self):
+        # A 640px TV viewport may wrap a datetime, but the count always
+        # appears before the horizon. There is no auto-scroll to chase.
+        lines = self.ui.cards()[4].splitlines()
+        self.assertTrue(lines[1].startswith('Recordings (complete scan):'))
+        self.assertTrue(lines[3].startswith('Guide starts:'))
+        self.assertTrue(lines[4].startswith('Guide ends:'))
+        rendered = self.w.controls[404].calls
+        body = next(args[0] for op, args in rendered if op == 'setText')
+        self.assertTrue(body.startswith('Recordings (complete scan):'))
+        self.assertNotIn('Independently loaded listings', body)
+
+    def test_dashboard_action_rail_prioritizes_refresh_and_preserves_nav_origin(self):
+        w = self.w
+        self.assertEqual(w._chrome.capture(310).command, 'dashboard.refresh')
+        w.focus = 203
+        # The connected fixture uses the existing eligibility; refresh is
+        # the first primary tool after connection-specific actions, if any.
+        w._chrome.action(4)
+        first = next(i for i in w._chrome.presented if 300 <= i <= 310)
+        self.assertEqual(w.focus_calls[-1], first)
+        w.focus = first
+        w._chrome.action(3)
+        self.assertEqual(w.focus_calls[-1], 203)
+
     def test_idle_second_does_not_force_repaint(self):
         self.now += 2
         self.wall += 2

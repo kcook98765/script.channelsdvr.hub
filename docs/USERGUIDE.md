@@ -31,6 +31,16 @@ Dashboard cards are read-only summaries. Reported totals and accepted loaded
 listings can differ. Unknown / unavailable is not zero or No, and a reported tuner
 count is not a count of free tuners.
 
+### Remote navigation
+
+Use **Left** and **Right** to move through the top destinations or the bottom
+actions. The underline marks the screen that is open; the filled highlight
+shows what **OK** will activate. **Down** moves into the current screen or its
+actions, and **Up** moves back toward the top. Pressing Up at the top or Down
+at the bottom stays at that edge. In the Guide grid, Left and Right move in time
+and Up and Down move between stations. **Back** from a top-level screen returns
+to its Dashboard shortcut; Back from an item or dialog returns to its parent.
+
 ### Dashboard statistics
 
 Statistics are read immediately when Dashboard first becomes eligible on the

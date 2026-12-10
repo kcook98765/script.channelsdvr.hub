@@ -1407,7 +1407,7 @@ msgid "Search recordings (up to 128 characters)"
 msgstr ""
 
 msgctxt "#30479"
-msgid "Recording source"
+msgid "Source"
 msgstr ""
 
 msgctxt "#30480"
@@ -1960,7 +1960,7 @@ msgid "Pass list: {total}\nPaused: {paused} · Active: {active}\nPause state unk
 msgstr ""
 
 msgctxt "#30907"
-msgid "Independently loaded listings (cache)\nChannels: {channels} · Hidden: {hidden}\nGuide programmes: {events}\nWindow: {start} — {end}\nRecordings (complete scan): {recordings}"
+msgid "Independently loaded listings (cache)\nRecordings (complete scan): {recordings}\nChannels: {channels} · Hidden: {hidden} · Programmes: {events}\nGuide starts: {start}\nGuide ends: {end}"
 msgstr ""
 
 msgctxt "#30908"
@@ -2285,4 +2285,28 @@ msgstr ""
 
 msgctxt "#30998"
 msgid "Guide OK action"
+msgstr ""
+
+msgctxt "#30950"
+msgid "Server"
+msgstr ""
+
+msgctxt "#30951"
+msgid "DVR inventory"
+msgstr ""
+
+msgctxt "#30952"
+msgid "Sources & tuners"
+msgstr ""
+
+msgctxt "#30953"
+msgid "Passes"
+msgstr ""
+
+msgctxt "#30954"
+msgid "Listings cache"
+msgstr ""
+
+msgctxt "#30955"
+msgid "Reported activity"
 msgstr ""
