@@ -23,7 +23,7 @@ CONTRAST = {
     'background': (5, 6, 8),
     'cell': (28, 31, 37),
     'gap': (14, 16, 20),
-    'selected': (20, 52, 105),
+    'selected': (18, 104, 205),
     'nav-surface': (9, 11, 17),
     'nav-focus': (50, 38, 9),
     'nav-active': (145, 218, 255),
@@ -86,7 +86,7 @@ def contrast_layout(primary):
     # Same geometry, actions, text labels and focus IDs as the primary XML.
     # Match only literal owned textures; do not change any arbitrary XML node.
     text = primary.decode('utf-8')
-    names = '|'.join(CONTRAST.keys() - {'now'})
+    names = '|'.join(sorted(CONTRAST.keys() - {'now'}))
     pattern = rf'<(texture|texturefocus|texturenofocus)>(?P<name>{names})\.png</\1>'
     def transform(match):
         tag, name = match.group(1, 'name')
