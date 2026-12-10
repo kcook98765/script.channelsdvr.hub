@@ -15,7 +15,7 @@ from .pass_browser import utc
 from .series_manager_presentation import (rule_label, rule_details, episode_label, episode_details,
                                         text_pages, RowPages, MAX_READER_BYTES)
 
-ACTION_KEYS = {'create': 'series_create', 'adopt': 'series_adopt', 'rename': 'series_rename', 'padding': 'pass_draft_padding',
+ACTION_KEYS = {'create': 'series_create', 'adopt': 'series_adopt', 'rename': 'series_rename', 'padding': 'pass_draft_padding', 'scope': 'series_scope_edit',
     'pause': 'series_pause', 'resume': 'series_resume', 'remove': 'series_remove',
     'refresh_consent': 'series_reconfirm'}
 
@@ -332,6 +332,8 @@ class SeriesManagerUI:
             self._queue(generation, 'create' if answer is True else 'abort',
                         **dict(token=result.token, confirmed=True) if answer is True else {})
             self._event = None
+        elif result.operation == 'scope_preview':
+            self._scope_preview(generation, result)
         elif result.operation == 'details':
             self._details(generation, result)
         elif result.operation == 'status':
@@ -360,6 +362,12 @@ class SeriesManagerUI:
             return
         if result.error is not None:
             self._show(generation, self.t(self._error_key(result.error)))
+        elif result.operation == 'scope_preview':
+            if review.row is None or result.row != review.row:
+                self.close()
+                return
+            self._scope_preview(generation, result)
+            return
         elif result.operation == 'details':
             if review.row is None or result.row != review.row:
                 self._show(generation, self.t('dvr_pass_changed'))
@@ -382,6 +390,24 @@ class SeriesManagerUI:
         if not status and result.operation != 'abort' and review.current():
             review.finished(result)
         self._dvr = None
+
+    def _scope_preview(self, generation, result):
+        if result.scope is None or result.row is None:
+            self.close()
+            return
+        new_only, channel, count = result.scope
+        names = {True: self.t('pass_draft_new'), False: self.t('series_scope_all')}
+        before = result.row.payload()['EQ']
+        any_channel = self.t('series_scope_any')
+        message = self.t('series_scope_confirm', old_mode=names[before.get('Tags') == 'New'],
+            new_mode=names[new_only], old_channel=before.get('Channel') or any_channel,
+            new_channel=channel or any_channel, count=count)
+        answer = self._modal(generation, 'yesno', self.t('series_scope_edit'), message,
+                             defaultbutton=self._default_no)
+        if answer is True:
+            self._queue(generation, 'scope', token=result.token, confirmed=True)
+        else:
+            self._queue(generation, 'abort')
 
     def _details(self, generation, result):
         if result.row is None:
@@ -422,6 +448,32 @@ class SeriesManagerUI:
             self._queue(generation, 'abort')
             return
         values = dict(token=result.token, confirmed=True)
+        if action == 'scope':
+            eq = result.row.payload()['EQ']
+            mode = self._modal(generation, 'select', self.t('series_scope_edit'),
+                [self.t('pass_draft_new'), self.t('series_scope_all')],
+                preselect=0 if eq.get('Tags') == 'New' else 1)
+            if type(mode) is not int or mode not in (0, 1):
+                self._queue(generation, 'abort')
+                return
+            how = self._modal(generation, 'select', self.t('pass_draft_channel'),
+                [self.t('series_scope_any'), self.t('series_scope_one')],
+                preselect=1 if 'Channel' in eq else 0)
+            if type(how) is not int or how not in (0, 1):
+                self._queue(generation, 'abort')
+                return
+            channel = ''
+            if how == 1:
+                channel = self._modal(generation, 'input', self.t('series_scope_number'), defaultt=eq.get('Channel', ''))
+                if type(channel) is not str or not re.fullmatch(r'[0-9]{1,8}(?:\.[0-9]{1,6})?', channel):
+                    self._queue(generation, 'abort')
+                    return
+            if (mode == 0, channel) == (eq.get('Tags') == 'New', eq.get('Channel', '')):
+                self._modal(generation, 'ok', self.t('series_scope_edit'), self.t('series_scope_unchanged'))
+                self._queue(generation, 'abort')
+                return
+            self._queue(generation, 'scope_preview', token=result.token, new_only=mode == 0, channel=channel)
+            return
         if action == 'padding':
             snapshot = result.row.payload()
             keys = (('PaddingStart', 'pass_draft_padding_start'), ('PaddingEnd', 'pass_draft_padding_end'))

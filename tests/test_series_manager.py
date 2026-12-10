@@ -73,6 +73,8 @@ class FakeBackend:
         self.internal = []
         self.public = []
         self.preview = []
+        self.lineup = ['qualified-catalog-double']
+        self.scopes = []
         self.writes = []
         self.store = None
         self.on_write = None
@@ -93,9 +95,12 @@ class FakeBackend:
                 return deepcopy(backend.internal)
             def public_jobs(self): return deepcopy(backend.public)
             def rule_detail(self, key): return deepcopy(next((r for r in backend.rows if r['ID'] == key), None))
-            def public_channels(self): return ['qualified-catalog-double']
+            def public_channels(self): return deepcopy(backend.lineup)
             def guide_window(self, start): return ['qualified-guide-double', start]
             def preview(self, plan): return deepcopy(backend.preview)
+            def preview_scope(self, body):
+                backend.scopes.append(deepcopy(body['EQ']))
+                return deepcopy(backend.preview)
             def mutate(self, proof, *, capture):
                 root = OperationStore.inspect(backend.store.store._profile, Scope.SERIES)
                 pending = decode(root.payload)
@@ -122,6 +127,10 @@ class FakeBackend:
                             assert set(new) == set(row)
                             assert all(new[k] == row[k] for k in row if k != 'Name')
                             row['Name'] = new['Name']
+                        elif proof.operation == 'scope':
+                            new = json.loads(proof.body)
+                            assert set(new) == set(row) and all(new[k] == row[k] for k in row if k != 'EQ')
+                            row.update(new)
                         elif proof.operation == 'padding':
                             new = json.loads(proof.body)
                             assert set(new) == set(row)
@@ -227,6 +236,46 @@ class ManagerTests(unittest.TestCase):
         self.assertEqual(self.backend.writes, ['padding'])
         self.assertIsNone(self.store.root['pending'])
 
+    def test_scope_requires_preview_and_saves_only_previewed_fields(self):
+        self.adopt()
+        self.backend.lineup = [{'number':'28.1'}]
+        before = deepcopy(self.backend.rows[0])
+        initial = self.commands.details('rule-A')
+        with self.assertRaises(ManagerError):
+            self.commands.execute('scope', token=initial.token, confirmed=True)
+        initial = self.commands.details('rule-A')
+        preview = self.commands.scope_preview(token=initial.token, new_only=True, channel='28.1')
+        self.assertEqual(preview.scope, (True,'28.1',0))
+        self.assertEqual(self.backend.writes, [])
+        self.assertEqual(self.backend.rows[0], before)
+        self.commands.abort()
+        with self.assertRaises(ManagerError):
+            self.commands.execute('scope', token=preview.token, confirmed=True)
+        initial = self.commands.details('rule-A')
+        preview = self.commands.scope_preview(token=initial.token, new_only=True, channel='28.1')
+        self.commands.execute('scope', token=preview.token, confirmed=True)
+        expected = before['EQ'] | {'Tags':'New','Channel':'28.1'}
+        self.assertEqual(self.backend.rows[0], dict(before, EQ=expected, UpdatedAt=before['UpdatedAt']+1))
+        self.assertEqual(self.backend.writes, ['scope'])
+        self.assertEqual(self.backend.scopes, [expected,expected])
+        self.assertIsNone(self.store.root['pending'])
+        self.assertIn('scope', self.commands.details('rule-A').actions)
+
+    def test_scope_blocks_ambiguous_channel_and_drift_between_preview_and_save(self):
+        self.adopt()
+        initial = self.commands.details('rule-A')
+        self.backend.lineup = [{'number':'28.1'}]*2
+        with self.assertRaises(ManagerError):
+            self.commands.scope_preview(token=initial.token, new_only=True, channel='28.1')
+        self.assertEqual(self.backend.scopes, [])
+        self.backend.lineup.pop()
+        initial = self.commands.details('rule-A')
+        preview = self.commands.scope_preview(token=initial.token, new_only=True, channel='28.1')
+        self.backend.rows[0]['KeepNum'] = 2
+        with self.assertRaises(Exception):
+            self.commands.execute('scope', token=preview.token, confirmed=True)
+        self.assertEqual(self.backend.writes, [])
+
     def test_padding_rejects_noop_invalid_ranges_and_retention_before_intent(self):
         self.adopt()
         for draft in ({'PaddingEnd': self.backend.rows[0]['PaddingEnd']}, {'PaddingEnd': True},
@@ -252,7 +301,7 @@ class ManagerTests(unittest.TestCase):
         view = self.commands.details('rule-A')
         self.assertEqual(view.actions, ('refresh_consent',))
         self.commands.execute('refresh_consent', token=view.token, confirmed=True)
-        self.assertEqual(self.commands.details('rule-A').actions, ('rename', 'padding', 'pause', 'remove'))
+        self.assertEqual(self.commands.details('rule-A').actions, ('rename', 'padding', 'pause', 'remove', 'scope'))
         self.assertEqual(self.store.record('rule-A')['initial']['Name'], 'Provider title')
 
     def test_source_actual_drift_blocks_before_intent(self):

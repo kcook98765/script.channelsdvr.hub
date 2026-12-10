@@ -160,6 +160,11 @@ class SeriesHTTP:
         need(type(plan) is GeneralSeriesPlan)
         return self._request('preview', body=plan.conditions())
 
+    def preview_scope(self, body):
+        from .series_models import MAPS, simple_series
+        need(simple_series(body), 'schema')
+        return self._request('scope_preview', body={key: body[key] for key in MAPS})
+
     def manager_snapshot(self, request):
         try:
             return self._manager_snapshot(request)
@@ -252,7 +257,7 @@ class SeriesHTTP:
             suffix = segment(proof.identity)
             if proof.operation in {'pause', 'resume'}:
                 suffix += '/' + proof.operation
-            need((proof.body is not None) is (proof.operation in {'rename', 'padding'}))
+            need((proof.body is not None) is (proof.operation in {'rename', 'padding', 'scope'}))
         self._sent = True  # no retry even if opening/reading/checkpoint fails
         return self._request(proof.operation, suffix=suffix,
             body=json.loads(proof.body) if proof.body is not None else None, capture=capture, proof=proof)
@@ -263,10 +268,11 @@ class SeriesHTTP:
             'channels': ('GET', '/api/v1/channels'), 'guide': ('GET', '/devices/ANY/guide'),
             'detail': ('GET', '/dvr/rules/'), 'preview': ('POST', '/dvr/rules/test'),
             'create': ('POST', '/dvr/rules/new'), 'rename': ('PUT', '/dvr/rules/'),
+            'scope_preview': ('POST', '/dvr/rules/test'), 'scope': ('PUT', '/dvr/rules/'),
             'padding': ('PUT', '/dvr/rules/'), 'pause': ('PUT', '/dvr/rules/'), 'resume': ('PUT', '/dvr/rules/'),
             'remove': ('DELETE', '/dvr/rules/')}
         need(operation in routes and (operation == 'status' or self._verified), 'source')
-        if operation in {'create', 'rename', 'padding', 'pause', 'resume', 'remove'}:
+        if operation in {'create', 'rename', 'padding', 'pause', 'resume', 'remove', 'scope'}:
             checked_dispatch(proof, self.binding)
             need(operation == proof.operation and callable(capture), 'consent')
             expected_suffix = '' if operation == 'create' else segment(proof.identity)
@@ -275,7 +281,12 @@ class SeriesHTTP:
             need(suffix == expected_suffix and (canonical(body) if body is not None else None) == proof.body, 'consent')
         else:
             need(proof is None and capture is None)
-            if operation == 'preview':
+            if operation == 'scope_preview':
+                from .series_models import MAPS, simple_series
+                need(suffix == '' and type(body) is dict and set(body) == set(MAPS)
+                     and type(body['EQ']) is dict and simple_series(body))
+                conditions(body['EQ']['SeriesID'])
+            elif operation == 'preview':
                 need(type(body) is dict and type(body.get('EQ')) is dict)
                 need(suffix == '' and canonical(body) == canonical(conditions(body['EQ'].get('SeriesID'))))
             else:

@@ -51,13 +51,16 @@ def validate_sparse_reply(reply, after, owned_id):
 
 def validate_readback(before, after, operation, *, planned_name=None, planned_body=None):
     require(type(before) is RuleSnapshot and type(after) is RuleSnapshot, 'shape')
-    require(operation in ('pause', 'resume', 'rename', 'padding'), 'shape')
+    require(operation in ('pause', 'resume', 'rename', 'padding', 'scope'), 'shape')
     b, a = before.payload(), after.payload()
     require(set(a) == set(b))
     require(a['UpdatedAt'] >= b['UpdatedAt'])
-    if operation == 'padding':
-        expected = validate_padding_payload(before, planned_body)
+    if operation in ('padding', 'scope'):
+        validator = validate_padding_payload if operation == 'padding' else validate_scope_payload
+        expected = validator(before, planned_body)
         expected['UpdatedAt'] = a['UpdatedAt']
+        if operation == 'scope':
+            expected['NumJobs'] = a['NumJobs']
         require(canonical(a) == canonical(expected))
         return
     changed = 'Name' if operation == 'rename' else 'Paused'
@@ -115,5 +118,30 @@ def validate_padding_payload(before, planned):
     require(type(planned) is dict and set(planned) == set(original), 'shape')
     expected = padding_payload(before, {k: planned[k] for k in PADDING
                                          if canonical(planned[k]) != canonical(original[k])})
+    require(canonical(planned) == canonical(expected), 'shape')
+    return expected
+
+
+def scope_payload(before, new_only, channel):
+    from .series_models import channel_number, simple_series
+    require(type(before) is RuleSnapshot and type(new_only) is bool
+            and type(channel) is str and (channel == '' or channel_number(channel)), 'shape')
+    payload = before.payload()
+    require(simple_series(payload), 'shape')
+    old = payload['EQ']
+    eq = {'SeriesID': old['SeriesID']}
+    if new_only:
+        eq['Tags'] = 'New'
+    if channel:
+        eq['Channel'] = channel
+    require(canonical(old) != canonical(eq))
+    payload['EQ'] = eq
+    return payload
+
+
+def validate_scope_payload(before, planned):
+    require(type(planned) is dict and type(planned.get('EQ')) is dict, 'shape')
+    eq = planned['EQ']
+    expected = scope_payload(before, eq.get('Tags') == 'New', eq.get('Channel', ''))
     require(canonical(planned) == canonical(expected), 'shape')
     return expected

@@ -23,6 +23,10 @@ class Review:
     event: Event | None = field(default=None, repr=False)
     name: str | None = field(default=None, repr=False)
     drift: bool = False
+    proposed: str | None = field(default=None, repr=False)
+
+
+SCOPE_BUILD = '2026.10.24.0621'
 
 
 class SeriesManagerCommands:
@@ -111,6 +115,8 @@ class SeriesManagerCommands:
                     need(self._status(client) == actual, 'source')
                     if not activity_blocked:
                         actions = ('rename', 'padding', 'resume' if snap.payload()['Paused'] else 'pause', 'remove')
+                        if actual == SCOPE_BUILD:
+                            actions += ('scope',)
             if actions:
                 token = secrets.token_hex(32)
                 self._review = Review(token, self._clock(), actual, 'details', snapshot=snap, drift=drift)
@@ -140,6 +146,41 @@ class SeriesManagerCommands:
         self._review = Review(token, self._clock(), actual, 'create', plan=plan, event=event)
         return ManagerView('prepare', token=token, plan=plan, preview=preview_json, actions=('create',),
                            matches=tuple(EpisodePreview(i, canonical(row)) for i, row in enumerate(preview)), observed_at=int(self._clock()))
+
+    def _scope_channel(self, client, number):
+        if number:
+            channels = client.public_channels()
+            need(type(channels) is list and all(type(row) is dict for row in channels), 'schema')
+            matched = [row for row in channels if row.get('number') == number]
+            need(len(matched) == 1 and matched[0].get('hidden', False) is False, 'unsupported')
+
+    def scope_preview(self, *, token, new_only, channel):
+        previous, self._review = self._review, None
+        need(previous is not None and previous.operation == 'details' and previous.token == token
+             and previous.snapshot is not None and not previous.drift, 'stale')
+        need(0 <= self._clock() - previous.at <= TTL, 'expired')
+        self._mutable()
+        client, actual = self._client()
+        need(actual == previous.actual == SCOPE_BUILD, 'source')
+        identifier = previous.snapshot.payload()['ID']
+        row = self._fresh(client, identifier)
+        record = self.store.record(identifier)
+        need(row.supported and row.raw == previous.snapshot._json and record is not None
+             and not record['removed'] and canonical(record['last']) == row.raw, 'stale')
+        old = previous.snapshot.payload()['EQ']
+        need((new_only, channel) != (old.get('Tags') == 'New', old.get('Channel', '')), 'unchanged')
+        body = contracts.scope_payload(previous.snapshot, new_only, channel)
+        self._scope_channel(client, channel)
+        matches = client.preview_scope(body)
+        need(type(matches) is list and len(matches) <= 10000, 'schema')
+        for match in matches:
+            need(type(match) is dict and ('SeriesID' not in match or match['SeriesID'] == old['SeriesID']), 'schema')
+            canonical(match)
+        need(self._status(client) == actual, 'source')
+        approved = secrets.token_hex(32)
+        self._review = Review(approved, self._clock(), actual, 'scope_preview', snapshot=previous.snapshot,
+                              proposed=canonical(body))
+        return ManagerView('scope_preview', row=row, token=approved, scope=(new_only, channel, len(matches)))
 
     def abort(self):
         self._review = None
@@ -184,7 +225,8 @@ class SeriesManagerCommands:
             # No name/SeriesID duplicate ownership or immutable all-job assumption.
             self._before_ids = {r.key for r in rule_rows(client.rules())}
         else:
-            need(review.operation == 'details' and review.snapshot is not None, 'stale')
+            need(review.operation == ('scope_preview' if operation == 'scope' else 'details')
+                 and review.snapshot is not None, 'stale')
             assert review.snapshot is not None
             row = self._fresh(client, review.snapshot.payload()['ID'])
             need(row.supported, 'unsupported')
@@ -198,7 +240,7 @@ class SeriesManagerCommands:
             else:
                 need(record is not None and not record['removed'] and not review.drift, 'consent')
                 need(canonical(record['last']) == before._json, 'stale')
-                need(operation in {'rename', 'padding', 'pause', 'resume', 'remove'}, 'unsupported')
+                need(operation in {'rename', 'padding', 'pause', 'resume', 'remove', 'scope'}, 'unsupported')
                 associated_inactive(client.jobs(), client.public_jobs(), row.key, self._clock())
                 if operation == 'rename':
                     text(name, 4096)
@@ -209,6 +251,11 @@ class SeriesManagerCommands:
                          and all(type(v) is int and -18000 <= v <= 18000 for v in padding.values()), 'unsupported')
                     need(any(before.payload()[k] != v for k, v in padding.items()), 'unchanged')
                     body = contracts.padding_payload(before, padding)
+                elif operation == 'scope':
+                    import json
+                    need(actual == SCOPE_BUILD and review.proposed is not None, 'source')
+                    body = contracts.validate_scope_payload(before, json.loads(review.proposed))
+                    self._scope_channel(client, body['EQ'].get('Channel', ''))
                 elif operation in {'pause', 'resume'}:
                     need(before.payload()['Paused'] is (operation == 'resume'), 'stale')
         need(self._status(client) == actual, 'source')
@@ -264,7 +311,7 @@ class SeriesManagerCommands:
             after = RuleSnapshot.parse(self._fresh(client, before.payload()['ID']).payload())
             contracts.validate_mutation(before, SparseMutationReply.parse(reply), after, operation,
                                         planned_name=name if operation == 'rename' else None,
-                                        planned_body=body if operation == 'padding' else None)
+                                        planned_body=body if operation in {'padding', 'scope'} else None)
             need(self._status(client) == actual, 'source')
             self.store.finish(after)
         return ManagerView(operation)

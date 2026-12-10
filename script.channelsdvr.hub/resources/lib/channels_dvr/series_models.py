@@ -73,6 +73,18 @@ def integer(value, maximum=1000000):
     require(type(value) is int and 0 <= value <= maximum, 'shape')
 
 
+def channel_number(value):
+    return type(value) is str and re.fullmatch(r'[0-9]{1,8}(?:\.[0-9]{1,6})?', value) is not None
+
+
+def simple_series(value):
+    eq = value['EQ']
+    return (set(eq) <= {'SeriesID', 'Tags', 'Channel'} and 'SeriesID' in eq
+            and ('Tags' not in eq or eq['Tags'] == 'New')
+            and ('Channel' not in eq or channel_number(eq['Channel']))
+            and all(value[key] is None for key in MAPS[1:]))
+
+
 def body_fields(value):
     require(type(value) is dict, 'shape')
     text(value.get('Name'), 4096)

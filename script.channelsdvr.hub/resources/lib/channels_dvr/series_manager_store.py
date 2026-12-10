@@ -62,7 +62,7 @@ def validate(root):
     for entry in root['history']:
         need(type(entry) is dict and set(entry) == {'operation', 'id', 'token', 'before', 'body',
              'dispatched', 'wire', 'returned_id', 'state', 'actual', 'baseline_ids'})
-        need(entry['operation'] in {'create', 'adopt', 'rename', 'padding', 'pause', 'resume', 'remove'})
+        need(entry['operation'] in {'create', 'adopt', 'rename', 'padding', 'pause', 'resume', 'remove', 'scope'})
         need(type(entry['dispatched']) is bool and entry['state'] in {'intent', 'unknown', 'complete'})
         need(hex64(entry['token']) and entry['token'] not in tokens and supported_build(entry['actual']))
         tokens.add(entry['token'])
@@ -85,9 +85,10 @@ def validate(root):
                 need(type(planned) is dict and set(planned) == set(entry['before']))
                 expected = dict(entry['before'], Name=planned.get('Name'))
                 need(canonical(planned) == canonical(expected))
-            elif entry['operation'] == 'padding':
-                from .series_contracts import validate_padding_payload
-                validate_padding_payload(RuleSnapshot.parse(entry['before']), entry['body'])
+            elif entry['operation'] in {'padding', 'scope'}:
+                from .series_contracts import validate_padding_payload, validate_scope_payload
+                validator = validate_padding_payload if entry['operation'] == 'padding' else validate_scope_payload
+                validator(RuleSnapshot.parse(entry['before']), entry['body'])
             else:
                 need(entry['body'] is None)
         if entry['operation'] == 'adopt':
@@ -182,7 +183,7 @@ class DispatchProof:
 
 def checked_dispatch(proof, binding):
     need(type(proof) is DispatchProof and getattr(proof, '_seal', None) is _DISPATCH
-         and proof.binding == binding and proof.operation in {'create', 'rename', 'padding', 'pause', 'resume', 'remove'}, 'consent')
+         and proof.binding == binding and proof.operation in {'create', 'rename', 'padding', 'pause', 'resume', 'remove', 'scope'}, 'consent')
     return proof
 
 
