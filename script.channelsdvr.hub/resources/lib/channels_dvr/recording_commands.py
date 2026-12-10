@@ -20,7 +20,7 @@ from typing import Callable, Protocol, cast
 _CODES = frozenset({
     "invalid_airing", "invalid_argument", "near_start", "schema_unqualified",
     "baseline_conflict", "confirmation_required", "duplicate_blocked", "closed",
-    "ownership_unverified", "foreign_job", "active_job", "checkpoint_failed",
+    "ownership_unverified", "foreign_job", "active_job", "checkpoint_failed", "write_disabled",
     "operation_in_progress",
 })
 MIN_LEAD = 1800

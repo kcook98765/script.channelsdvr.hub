@@ -131,6 +131,28 @@ class PackageTests(unittest.TestCase):
         policy.revoke()
         self.assertFalse(policy.allows(WRITE_KEYS[0]))
 
+    def test_recording_permission_stops_write_before_transport(self):
+        from unittest.mock import Mock
+        from channels_dvr.dvr_write_controls import DvrWritePolicy, RECORD_CREATE
+        from channels_dvr.recording_commands import RecordingError
+        from channels_dvr.recording_worker import RecordingWorker, _SessionClient
+        policy = DvrWritePolicy()
+        worker = RecordingWorker(None, '/unused', write_allowed=policy.allows)
+        worker._storage = Mock(side_effect=AssertionError('must not touch storage'))
+        for operation in ('schedule', 'cancel'):
+            with self.assertRaises(RecordingError) as blocked:
+                worker._execute(operation, None, 0, True)
+            self.assertEqual(blocked.exception.code, 'write_disabled')
+        client = Mock(server_binding_sha256='a' * 64)
+        session = _SessionClient(worker, client)
+        policy.refresh(lambda key: key == RECORD_CREATE)
+        session.create_job('plan', confirmed=True)
+        client.create_job.assert_called_once_with('plan', confirmed=True)
+        policy.revoke()
+        with self.assertRaises(RecordingError):
+            session.create_job('plan', confirmed=True)
+        self.assertEqual(client.create_job.call_count, 1)
+
     def test_theme_preview_maps_all_seven_focus_targets_to_shipped_palettes(self):
         import runpy
         from channels_dvr.hub_theme import THEME_CHOICES, THEME_CONTROL_IDS, THEME_LABELS
