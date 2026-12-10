@@ -187,6 +187,29 @@ class MetadataTransport(unittest.TestCase):
         self.assertEqual(descriptor.recording, LibraryRecording(NS, 'dvr', 'file-A'))
         self.assertEqual(descriptor.selection.identity.provenance, 'unknown')
 
+    def test_explicit_resume_uses_fresh_join_but_play_still_starts_at_zero(self):
+        episodes = [dict(EPISODES[0], playback_time=42, duration=148.2, watched=False)]
+        for resume, expected in ((False, 0), (True, 42)):
+            with self.subTest(resume=resume):
+                opener = Opener([status(), Response(FILE), Response(episodes), status()])
+                picked = replace(selection(), resume=resume)
+                desc = PlaybackMetadataClient(CONFIG, opener=opener).prepare(picked, 'attempt')
+                self.assertEqual(desc.start_offset, expected)
+                self.assertEqual(desc.start_from_beginning, not resume)
+                self.assertFalse(desc.resume_sync)
+                self.assertEqual([req[1] for req in opener.requests], ['GET'] * 4)
+
+    def test_no_resume_for_missing_watched_or_out_of_range_progress(self):
+        for changes in ({'watched': True}, {'watched': None}, {'playback_time': 0},
+                        {'playback_time': True}, {'playback_time': -2}, {'playback_time': 150},
+                        {'duration': 40}, {'duration': '148'}):
+            current = dict(EPISODES[0], playback_time=42, duration=200, watched=False)
+            current.update(changes)
+            opener = Opener([status(), Response(FILE), Response([current])])
+            with self.subTest(changes=changes), self.assertRaises(PlaybackError) as caught:
+                PlaybackMetadataClient(CONFIG, opener=opener).prepare(replace(selection(), resume=True), 'attempt')
+            self.assertEqual(caught.exception.code, 'resume_unavailable')
+
     def test_live_prepare_six_metadata_gets_native_url_unopened(self):
         for source in ('ANY', KEY.source_id):
             with self.subTest(source=source):

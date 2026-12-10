@@ -7,7 +7,7 @@ from urllib.request import Request, ProxyHandler, build_opener
 from .metadata_http import _NoRedirect, _origin, _unique_object, _finite_float, _reject_constant
 from .newbuild_compatibility import supported_build
 from .playback_descriptors import (PlaybackError, PlaybackDescriptor, LibraryRecording, LiveProviderScope,
-    component, require, recording_url, live_url, live_label, admit_activity)
+    component, require, media_url, recording_episode, resume_position, live_url, live_label, admit_activity)
 
 
 def _json_preflight(text):
@@ -148,16 +148,21 @@ class PlaybackMetadataClient:
     def prepare(self, selection, attempt):
         require(selection.identity.namespace == self.config.namespace)
         version = self.status()
+        start_offset = 0
+        require(type(selection.resume) is bool)
         resolved_label = None
         live_scope = None
         if selection.kind == 'recording':
             require(type(selection.identity) is LibraryRecording)
             file = self._get('/dvr/files/' + component(selection.identity.file_id) + '?raw=false')
             public = self._get('/api/v1/episodes?source=recordings')
-            url = recording_url(self.origin, selection.identity, file, public)
+            episode = recording_episode(selection.identity, file, public)
+            url = media_url(self.origin, '/dvr/files/' + component(selection.identity.file_id) + '/hls')
+            if selection.resume:
+                start_offset = resume_position(episode, file)
             mime, pinned = 'application/vnd.apple.mpegurl', False
         else:
-            require(selection.kind == 'live')
+            require(selection.kind == 'live' and not selection.resume)
             channels = self._get('/api/v1/channels')
             devices = self._get('/devices')
             playlist = self._get('/devices/ANY/channels.m3u?format=ts&codec=copy', playlist=True)
@@ -172,4 +177,5 @@ class PlaybackMetadataClient:
         qualified = (LibraryRecording(self.config.namespace, 'dvr', selection.identity.file_id)
                      if type(selection.identity) is LibraryRecording else None)
         return PlaybackDescriptor(selection, url, mime, attempt, self.clock(), source_pinned=pinned,
-                                  recording=qualified, resolved_label=resolved_label, live_scope=live_scope)
+                                  recording=qualified, resolved_label=resolved_label, live_scope=live_scope,
+                                  start_from_beginning=start_offset == 0, start_offset=start_offset)

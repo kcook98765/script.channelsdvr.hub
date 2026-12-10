@@ -18,6 +18,7 @@ LABELS = MappingProxyType({
     **ui_recordings.LABELS, 'guide.collection': 'collection',
     'guide.controls': 'guide_controls',
     'guide.now': 'now', 'guide.time': 'date_time', 'guide.previous': 'previous_hour', 'guide.next': 'next_hour',
+    'playback.resume': 'resume_channels',
     'playback.play': 'play_short', 'recording.schedule': 'schedule', 'recording.status': 'recording_status',
     'programme.tools': 'programme_tools', 'series.manager': 'series_manager',
     'connection.menu': 'connection', 'addon.settings': 'connection_settings', **dict(SETTINGS),
@@ -31,14 +32,14 @@ MORE_COMMANDS = {
     'Guide': ('guide.controls', 'search.programmes', 'view.search', 'view.settings',
               'guide.previous', 'guide.next', 'playback.play', 'recording.schedule',
               'recording.status', 'programme.tools', 'series.manager', 'developer.menu'),
-    'Recordings': ('search.context',),
+    'Recordings': ('playback.resume', 'search.context'),
     'DVR': ('search.context', *DVR_MORE),
     'Search': (),
     'Settings': ('connection.storage', 'connection.diagnostics', 'developer.menu'),
 }
 
 SELECTION_COMMANDS = frozenset(('selection.activate', 'selection.open', 'selection.info', 'window.actions',
-                                'playback.play', 'recording.schedule', 'recording.status', 'programme.tools',
+                                'playback.play', 'playback.resume', 'recording.schedule', 'recording.status', 'programme.tools',
                                 'search.reveal', 'series.manager', 'dvr.manage', 'dvr.advanced', 'dvr.status'))
 
 
@@ -104,6 +105,8 @@ def command_label(w, code):
         return w._search_ui.reveal_label() if code == 'search.reveal' else label
     if code in ui_recordings.LABELS:
         return label if ui_recordings.available(w, code) else None
+    if code == 'playback.resume':
+        return label if view == 'Recordings' and w._playback_ui.selection(rebind=False) is not None else None
     if code == 'dashboard.refresh':
         return label if view == 'Dashboard' else None
     if code == 'connection.configure' and view == 'Dashboard':
@@ -259,6 +262,8 @@ def _execute_workflow(w, gui, selected, origin, *, guide_ok=False):
         w._dvr.show(dialog_for(w, gui), advanced=True)
     elif selected in ('dvr.manage', 'dvr.status'):
         w._dvr.request(w._series_manager(gui), status=selected == 'dvr.status')
+    elif selected == 'playback.resume':
+        w._playback_ui.request(ModalGui(w, gui), resume=True)
     elif selected == 'playback.play':
         w._playback_ui.request(ModalGui(w, gui))
     elif selected in ('recording.status', 'programme.tools'):

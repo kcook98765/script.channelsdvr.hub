@@ -65,3 +65,11 @@ Kodi Favourites. Back returns through the Hub Dashboard as usual. Choose
 each shortcut separately. Selecting it again leaves it in place. Rename
 or remove it from Kodi Favourites. Shortcuts belong to the current Kodi
 profile and store no server address or credentials.
+
+### Resume a recording from Channels
+
+Select a recording and choose **More → Resume from Channels position**.
+Hub rechecks the exact recording and uses the latest position reported by
+Channels when that position is valid. If Channels has no usable position,
+nothing starts. Choose **Play** to start from the beginning instead.
+Hub does not send Kodi viewing progress or watched changes back to Channels.

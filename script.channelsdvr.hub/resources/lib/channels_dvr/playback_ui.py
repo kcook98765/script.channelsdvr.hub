@@ -171,18 +171,18 @@ class PlaybackUI:
         self._submit(selection, data.items, proof)
         return True
 
-    def request(self, gui):
+    def request(self, gui, *, resume=False):
         self.window._dispatcher.assert_owner()
         if not self.window._owns_playback_foreground():
             return
         self.cancel()  # a new explicit command always revokes earlier one-use consent
         self._detach_player()  # new attempt cannot sample or publish the old one
         selection = self.selection()
-        if selection is None:
+        if selection is None or (resume and selection.kind != 'recording'):
             self.state = 'selection_unavailable'
             gui.Dialog().ok(self.window.t('playback'), self.window.t('play_read_hint_required'))
             return
-        self._submit(selection, self.window._current_data().items)
+        self._submit(replace(selection, resume=resume), self.window._current_data().items)
 
     def _submit(self, selection, items, guide_ok: _GuideOk | None = None):
         if self.worker is None:
@@ -216,7 +216,7 @@ class PlaybackUI:
     def _context_current(self, selection, context):
         w = self.window
         current = self.selection()
-        if (current != selection or not w._dispatcher.playback_input_current(context[2])
+        if (current != replace(selection, resume=False) or not w._dispatcher.playback_input_current(context[2])
                 or w.view != context[0]):
             return False
         data = w._current_data()
@@ -333,7 +333,8 @@ class PlaybackUI:
             if (result.error is not None or descriptor is None):
                 self.cancel()
                 self.state = result.error or 'metadata_rejected'
-                gui.Dialog().ok(w.t('playback'), w.t('play_failed'))
+                key = 'resume_unavailable' if self.state == 'resume_unavailable' else 'play_failed'
+                gui.Dialog().ok(w.t('playback'), w.t(key))
                 return
             if descriptor.selection != selection or descriptor.attempt != token:
                 self.cancel()

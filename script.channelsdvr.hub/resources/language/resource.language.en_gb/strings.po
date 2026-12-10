@@ -1904,11 +1904,11 @@ msgid "Shared tuner availability is UNKNOWN. Empty DVR activity does not prove a
 msgstr ""
 
 msgctxt "#30708"
-msgid "Native playback state: {state}\nA handoff is not confirmed AV/audio/seek/stop success. Terminal callbacks are advisory. Kodi owns media HTTP and player controls; the DVR may internally remux/transcode. Recordings start from the beginning; DVR resume/watched synchronization is not implemented. Exiting or disconnecting this guide does not stop playback."
+msgid "Native playback state: {state}\nA handoff is not confirmed AV/audio/seek/stop success. Terminal callbacks are advisory. Kodi owns media HTTP and player controls; the DVR may internally remux/transcode. Play starts from the beginning. Resume reads a Channels position; Hub does not write watch history. Exiting or disconnecting this guide does not stop playback."
 msgstr ""
 
 msgctxt "#30709"
-msgid "{title}\n{episode}\n{state}\n{origin}\nDuration: {duration}\nAdded: {time}\nDetails only. For eligible DVR recordings, choose Play recording. Playback starts from the beginning; watched/resume changes are not supported."
+msgid "{title}\n{episode}\n{state}\n{origin}\nDuration: {duration}\nAdded: {time}\nDetails only. Play starts from the beginning; More offers Resume for eligible DVR recordings."
 msgstr ""
 
 msgctxt "#30711"
@@ -2325,4 +2325,12 @@ msgstr ""
 
 msgctxt "#31023"
 msgid "Could not confirm the shortcut. Check Kodi Favourites."
+msgstr ""
+
+msgctxt "#30716"
+msgid "Resume from Channels position"
+msgstr ""
+
+msgctxt "#30717"
+msgid "Channels has no usable resume position for this recording. Nothing started. Choose Play to start from the beginning."
 msgstr ""
