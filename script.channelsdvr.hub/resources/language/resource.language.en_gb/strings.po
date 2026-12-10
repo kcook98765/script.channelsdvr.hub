@@ -2480,7 +2480,7 @@ msgid "Hub theme"
 msgstr ""
 
 msgctxt "#31122"
-msgid "Default"
+msgid "Classic Blue"
 msgstr ""
 
 msgctxt "#31123"
@@ -2621,4 +2621,16 @@ msgstr ""
 
 msgctxt "#31161"
 msgid "{close} | Up/Down: scroll | Right: Kodi library | Back: close"
+msgstr ""
+
+msgctxt "#31162"
+msgid "Amber"
+msgstr ""
+
+msgctxt "#31163"
+msgid "Forest"
+msgstr ""
+
+msgctxt "#31164"
+msgid "Rose"
 msgstr ""

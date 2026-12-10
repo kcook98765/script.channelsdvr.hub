@@ -44,6 +44,21 @@ THEMES = {
         'selected': (9, 124, 110), 'nav-surface': (10, 34, 39),
         'nav-focus': (18, 57, 61), 'nav-active': (137, 241, 217), 'now': (117, 241, 211),
     }, (106, 223, 204), ('FFD7F1EC', 'FFEAFAF8', 'FFB7FBE9')),
+    'amber': ('ChannelsDvrAmber.xml', {
+        'background': (24, 17, 12), 'cell': (43, 31, 18), 'gap': (34, 24, 15),
+        'selected': (149, 102, 26), 'nav-surface': (35, 25, 15),
+        'nav-focus': (56, 36, 14), 'nav-active': (249, 198, 104), 'now': (252, 211, 133),
+    }, (251, 194, 91), ('FFF4E1C7', 'FFFFEFDB', 'FFFBDC9F')),
+    'forest': ('ChannelsDvrForest.xml', {
+        'background': (12, 24, 17), 'cell': (20, 36, 26), 'gap': (14, 29, 20),
+        'selected': (45, 126, 66), 'nav-surface': (16, 32, 23),
+        'nav-focus': (27, 52, 34), 'nav-active': (157, 226, 145), 'now': (174, 239, 155),
+    }, (143, 221, 142), ('FFDDEEDC', 'FFEDF9EA', 'FFDBF6BC')),
+    'rose': ('ChannelsDvrRose.xml', {
+        'background': (29, 14, 22), 'cell': (44, 24, 35), 'gap': (34, 18, 28),
+        'selected': (164, 86, 111), 'nav-surface': (38, 20, 32),
+        'nav-focus': (62, 33, 50), 'nav-active': (255, 173, 192), 'now': (255, 185, 205),
+    }, (255, 170, 198), ('FFF3DCE4', 'FFFAEAF0', 'FFFFD9B9')),
 }
 
 

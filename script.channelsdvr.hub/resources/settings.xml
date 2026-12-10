@@ -69,13 +69,16 @@
       <group id="1">
         <setting id="hub_theme" type="string" label="31121" help="31124">
           <level>0</level>
-          <default>default</default>
+          <default>purple</default>
           <constraints>
             <options>
+              <option label="31125">purple</option>
               <option label="31122">default</option>
               <option label="31123">high-contrast</option>
-              <option label="31125">purple</option>
               <option label="31126">teal</option>
+              <option label="31162">amber</option>
+              <option label="31163">forest</option>
+              <option label="31164">rose</option>
             </options>
           </constraints>
           <control type="spinner" format="string"/>

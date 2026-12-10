@@ -85,21 +85,26 @@ class PackageTests(unittest.TestCase):
 
     def test_themes_are_closed_exact_layout_variants(self):
         import runpy
-        from channels_dvr.hub_theme import DEFAULT, THEME_CHOICES, select_theme
-        for unknown in ('default', 'High Contrast', None, [], 'file:///tmp/else.xml', '../bad'):
+        from channels_dvr.hub_theme import CLASSIC, DEFAULT, PURPLE, THEME_CHOICES, select_theme
+        for unknown in ('', 'High Contrast', None, [], 'file:///tmp/else.xml', '../bad'):
             self.assertIs(select_theme(unknown), DEFAULT)
         generator = runpy.run_path(str(ADDON.parent / 'tools/generate_artwork.py'))
         settings = ET.parse(ADDON / 'resources/settings.xml')
         options = settings.findall(".//setting[@id='hub_theme']//option")
-        self.assertEqual([n.text for n in options], ['default', *THEME_CHOICES])
+        self.assertEqual([n.text for n in options], list(THEME_CHOICES))
+        self.assertEqual(settings.findtext(".//setting[@id='hub_theme']/default"), 'purple')
+        self.assertIs(DEFAULT, PURPLE)
+        self.assertIs(select_theme('default'), CLASSIC)
         layout = SKIN / '1080i'
-        primary_file = layout / DEFAULT.layout
+        primary_file = layout / CLASSIC.layout
         primary = ET.parse(primary_file)
         for name, content in generator['artwork']().items():
             self.assertEqual((ADDON / name).read_bytes(), content)
         for value, theme in THEME_CHOICES.items():
             with self.subTest(theme=value):
                 self.assertIs(select_theme(value), theme)
+                if theme is CLASSIC:
+                    continue
                 palette = theme.prefix.rstrip('-')
                 alternate = layout / theme.layout
                 self.assertEqual(generator['theme_layout'](primary_file.read_bytes(), palette),

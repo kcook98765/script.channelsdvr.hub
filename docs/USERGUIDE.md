@@ -202,13 +202,13 @@ a channel the DVR itself omits.
 
 ### Appearance
 
-Open **Settings → Kodi add-on preferences → Appearance → Hub theme**. Choose
-**High contrast** for black surfaces, brighter text and a strong focus outline.
-**Purple** and **Teal** change the accent and surface colours while keeping bright
-text and a distinct focus outline. **Default** keeps the regular dark-blue
-appearance. Close and reopen Hub to
-apply the setting. It is per Kodi profile, needs no additional skin, and does
-not change Kodi's own menus or dialogs.
+Open **Settings → Kodi add-on preferences → Appearance → Hub theme**.
+**Purple** is the default for new profiles. **Classic Blue** keeps the original
+look, and existing saved choices are not rewritten. **Teal**, **Amber**,
+**Forest** and **Rose** use distinct colours and bright text; **High contrast**
+uses black surfaces and a strong focus outline. Close and reopen Hub to apply
+the setting. It is per Kodi profile, needs no additional skin, and does not
+change Kodi's own menus or dialogs.
 
 ### Date and time display
 
