@@ -1,6 +1,6 @@
 # Channels DVR Hub for Kodi
 
-**0.2.1 ALPHA · Kodi 21 Omega only · Unofficial Program add-on**
+**0.3.0 ALPHA · Kodi 21 Omega only · Unofficial Program add-on**
 
 Channels DVR Hub connects Kodi to your existing Channels DVR. It provides a
 Dashboard, a full-screen Guide, recording browsing, scheduling and pass
@@ -31,9 +31,22 @@ is available through the public catalog.
 
 [Repository installer and instructions](https://github.com/kcook98765/kcook-lab-repo)
 
-For the standalone 0.2.1 package, download the add-on ZIP from
+For the standalone 0.3.0 package, download the add-on ZIP from
 [GitHub Releases](https://github.com/kcook98765/script.channelsdvr.hub/releases)
 and use **Install from zip file**. Do not install GitHub’s automatic source archive.
+
+## What's new in 0.3.0 Alpha
+
+- A tidier Guide, clearer remote focus and Back behaviour, and a link to an exact
+  local Kodi library match from Programme details.
+- Seven themes with live previews, Purple for new profiles, and a configurable
+  12-hour, 24-hour or Kodi regional clock.
+- More programme details and recording thumbnails when the DVR supplies them,
+  plus step-by-step read-only DVR health checks.
+- Separate, off-by-default permissions for recording and Pass actions.
+  Timed recordings and expanded Pass edits were qualified on DVR build
+  `2026.10.24.0621`. Preview matches before saving and find teams by name using
+  the connected guide. No retention or completed-recording deletion controls.
 
 ## Configure your DVR
 

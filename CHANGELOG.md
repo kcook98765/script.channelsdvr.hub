@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.3.0 ALPHA for Kodi 21 Omega
+
+- Improved Guide actions, remote focus and Back behaviour. Programme details
+  can open one exact local Kodi movie or episode match.
+- Added a focus-following theme picker with seven previews, Purple default,
+  and a selectable clock format for DVR times.
+- Added programme genres and credits, optional recording thumbnails, and
+  sequential read-only DVR health checks.
+- Split DVR writes into independently disabled-by-default permissions. On DVR
+  build `2026.10.24.0621`, added timed recordings, signed Series padding,
+  episode and channel filters, scoped Team and exact-title Advanced Pass creation
+  and editing, and guide-backed team lookup.
+- Pass previews show upcoming matches and default to No. None of these new
+  workflows changes retention or deletes completed recordings.
+
+Qualification is partial. See [Known limitations](docs/LIMITATIONS.md).
+
 ## 0.2.1 ALPHA for Kodi 21 Omega
 
 - Reshaped dashboard cards so long statistics and Guide timestamps fit at 720p.
