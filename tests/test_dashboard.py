@@ -1346,6 +1346,8 @@ class DashboardOwnerIntegrationTests(DashboardFixture):
         w._paint_pending = False
         w._status_tick = None
         w._revoke_demo = Mock()
+        w._poll_guide_match = Mock()
+        w._reset_guide_match = Mock()
         w.demo_allowed = lambda: False
         w.selected_indexed_event = lambda: None
         w._guide_runtime.ready = False
@@ -1581,6 +1583,8 @@ class DashboardOwnerIntegrationTests(DashboardFixture):
         w = self.w
         w._dispatcher = UiDispatcher()
         w._revoke_demo = Mock()
+        w._poll_guide_match = Mock()
+        w._reset_guide_match = Mock()
         w._guide_runtime.poll = Mock(return_value=False)
         w._hub_session = SimpleNamespace(poll=Mock(return_value=False))
         w._artwork_ui = SimpleNamespace(poll=Mock(return_value=False))

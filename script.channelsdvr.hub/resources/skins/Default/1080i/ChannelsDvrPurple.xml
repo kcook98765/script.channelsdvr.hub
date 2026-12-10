@@ -87,7 +87,8 @@
     <control type="label" id="150"><left>234</left><top>781</top><width>1576</width><height>40</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label></label></control>
     <control type="label" id="151"><left>234</left><top>824</top><width>1188</width><height>29</height><font>font10</font><textcolor>FFE8DFF5</textcolor><label></label></control>
     <control type="label" id="157"><left>1425</left><top>824</top><width>385</width><height>29</height><font>font10</font><align>right</align><textcolor>FFF0CDFF</textcolor><label></label></control>
-    <control type="textbox" id="152"><left>234</left><top>860</top><width>1576</width><height>77</height><font>font10</font><textcolor>FFFFFFFF</textcolor></control>
+    <control type="textbox" id="152"><left>234</left><top>860</top><width>1576</width><height>58</height><font>font10</font><textcolor>FFFFFFFF</textcolor></control>
+    <control type="label" id="158"><left>234</left><top>918</top><width>1576</width><height>29</height><font>font10</font><textcolor>FFE8DFF5</textcolor><label></label></control>
     <control type="label" id="153"><left>80</left><top>232</top><width>1760</width><height>28</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label></label></control>
 
     <!-- Live marker between the time axis and programme grid. -->

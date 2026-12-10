@@ -22,6 +22,14 @@ from .recordings_catalog import ROWS as RECORDINGS_ROWS
 
 _ROWS = (
     ('appearance', 31120, 'Appearance'),
+    ('guide_local_library_match', 31141, 'Guide: check Kodi library'),
+    ('guide_local_library_help', 31142, 'After you pause on a listing, check the current Kodi video library for a title match. Does not contact Channels or open media.'),
+    ('local_match_movie', 31143, 'Kodi library: movie title match'),
+    ('local_match_show', 31144, 'Kodi library: show title match (episode not confirmed)'),
+    ('local_match_episode', 31145, 'Kodi library: show and episode title match'),
+    ('local_match_none', 31146, 'Kodi library: no title match'),
+    ('local_match_ambiguous', 31147, 'Kodi library: multiple possible matches'),
+    ('local_match_unavailable', 31148, 'Kodi library: check unavailable'),
     ('hub_time_format', 31131, 'Time format'),
     ('hub_time_regional', 31132, 'Kodi regional settings'),
     ('hub_time_12h', 31133, '12-hour (AM/PM)'),

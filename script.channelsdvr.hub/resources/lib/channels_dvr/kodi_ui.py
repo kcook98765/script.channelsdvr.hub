@@ -20,7 +20,8 @@ from .guide_runtime import GuideRuntime, display_repository
 from .guide_fixture_data import FixtureMode as FixtureMode
 from .guide_gap import show_station_gap
 from .guide_render import RenderMemo, draw
-from .guide_screen import hide_guide, paint_clock, paint_guide, station_rows
+from .guide_screen import LOCAL_MATCH, hide_guide, paint_clock, paint_guide, station_rows
+from .guide_library_match import IdleLibraryMatch
 from .guide_fixtures import cancel_large, install_fixture, tick_large
 from .hub_session_ui import HubSessionUI
 from .library import LibraryBrowser, PAGE_ROWS
@@ -54,7 +55,7 @@ from .playback_ui import PlaybackUI
 from .dashboard_ui import DashboardUI
 from .time_display import DEFAULT as DEFAULT_TIME, TimeDisplay
 from .hub_theme import DEFAULT as DEFAULT_THEME, select_theme
-from .ui_chrome import BACK, CONTEXT, DOWN, LEFT, NAV_BACK, RIGHT, UP, WindowChrome
+from .ui_chrome import CONTENT, BACK, CONTEXT, DOWN, LEFT, NAV_BACK, RIGHT, UP, WindowChrome
 
 
 # Kodi 21.3 GetTopmostModalDialog returns WINDOW_INVALID when no modal is active.
@@ -131,6 +132,9 @@ class ChannelsWindow(xbmcgui.WindowXML):
         self._dvr = DvrUI(self)
         self._guide_runtime = GuideRuntime(self)
         self._artwork_ui = ArtworkUI(self)
+        self._guide_library_match = IdleLibraryMatch(getattr(xbmc, "executeJSONRPC", None))
+        self._guide_match_text = None
+        self._guide_match_enabled = None
         self._playback_ui = PlaybackUI(self)
         self._dashboard_ui = DashboardUI(self, timestamp=self._dashboard_timestamp)
         self._chrome = WindowChrome(self, theme=self.theme)
@@ -192,6 +196,8 @@ class ChannelsWindow(xbmcgui.WindowXML):
             elif not self._owns_input():
                 continue
             else:
+                if self.view == 'Guide':
+                    self._reset_guide_match()  # Clear even when a modal opens and closes in this input.
                 previous = self._hub_session.input_state()
                 if kind == "action":
                     self._handle_action(value)
@@ -208,6 +214,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
             changed = self._dashboard_ui.poll() or changed
             if not self._closed and (changed or self._paint_pending):
                 self.render()
+            self._poll_guide_match()
         if not self._closed and self.initialized and self._live_session is not None and self.view not in ('Dashboard', 'Settings'):
             now = monotonic()
             if self._status_tick is None or now - self._status_tick >= 1:
@@ -240,6 +247,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
         self._dashboard_ui.close()
         self._playback_ui.close()
         self._artwork_ui.close()
+        self._guide_library_match.close()
         cancel_large(self, "window closed")
         self._recording_ui.close()
         self._storage_ui.close()
@@ -318,7 +326,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
 
     def get_setting(self, key: str) -> str | bool:
         toggles = ('development_metadata_enabled', 'ShowDeveloperTools',
-                   'playback_start_windowed', 'guide_ok_watch_live')
+                   'playback_start_windowed', 'guide_ok_watch_live', 'guide_local_library_match')
         if key not in (*toggles, 'server_origin', 'server_expected_version',
                        'dashboard_refresh_minutes', 'hub_startup_view', 'hub_guide_ok', 'hub_channel_preferences'):
             raise ValueError("Unknown owned setting")
@@ -853,6 +861,40 @@ class ChannelsWindow(xbmcgui.WindowXML):
 
     def selected_indexed_event(self, event: Event | None = None) -> Event | None:
         return self._guide_runtime.selected(event)
+
+    def _set_guide_match(self, label):
+        if self._guide_match_text != label:
+            self._guide_match_text = label
+            self._label(LOCAL_MATCH, label)
+
+    def _reset_guide_match(self):
+        self._guide_library_match.invalidate()
+        if self.initialized and self._guide_match_text:
+            self._set_guide_match('')
+
+    def _poll_guide_match(self):
+        if not self.initialized:
+            return
+        if (self.view != 'Guide' or not self._owns_playback_foreground()
+                or not self._guide_runtime.ready or CONTENT != self._chrome.focus()):
+            self._reset_guide_match()
+            self._guide_match_enabled = None
+            return
+        if self._guide_match_enabled is None:
+            try:
+                self._guide_match_enabled = self.get_setting('guide_local_library_match') is True
+            except (AttributeError, RuntimeError, ValueError, TypeError):
+                self._guide_match_enabled = False
+        if not self._guide_match_enabled:
+            return
+        # Art/Guide redraws can be asynchronous. Require the exact published
+        # cell on the current grid and re-check the result against the same event.
+        event = self.guide.selected_event()
+        if event is None or not self._chrome.guide_airing_visible(event):
+            self._reset_guide_match()
+            return
+        key = self._guide_library_match.poll(event)
+        self._set_guide_match(self.t(key) if key else '')
 
     def _show_event_details(self, event: Event) -> None:
         show_event_details(self, event, dialog_for(self, xbmcgui))

@@ -2538,3 +2538,35 @@ msgstr ""
 msgctxt "#31140"
 msgid "{name} ({fallback})"
 msgstr ""
+
+msgctxt "#31141"
+msgid "Guide: check Kodi library"
+msgstr ""
+
+msgctxt "#31142"
+msgid "After you pause on a listing, check the current Kodi video library for a title match. Does not contact Channels or open media."
+msgstr ""
+
+msgctxt "#31143"
+msgid "Kodi library: movie title match"
+msgstr ""
+
+msgctxt "#31144"
+msgid "Kodi library: show title match (episode not confirmed)"
+msgstr ""
+
+msgctxt "#31145"
+msgid "Kodi library: show and episode title match"
+msgstr ""
+
+msgctxt "#31146"
+msgid "Kodi library: no title match"
+msgstr ""
+
+msgctxt "#31147"
+msgid "Kodi library: multiple possible matches"
+msgstr ""
+
+msgctxt "#31148"
+msgid "Kodi library: check unavailable"
+msgstr ""

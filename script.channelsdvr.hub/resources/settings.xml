@@ -80,6 +80,11 @@
           </constraints>
           <control type="spinner" format="string"/>
         </setting>
+        <setting id="guide_local_library_match" type="boolean" label="31141" help="31142">
+          <level>0</level>
+          <default>true</default>
+          <control type="toggle" />
+        </setting>
         <setting id="hub_time_format" type="string" label="31131" help="31138">
           <level>0</level>
           <default>regional</default>

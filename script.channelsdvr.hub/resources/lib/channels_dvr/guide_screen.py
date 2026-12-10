@@ -14,6 +14,7 @@ from .ui_modal import dialog_for
 from .ui_routes import route_fence
 
 TITLE, METADATA, DESCRIPTION, RANGE, NOW, PANEL, POSTER_WELL, RATINGS = range(150, 158)
+LOCAL_MATCH = 158
 TICK_SECONDS = 1800
 
 
@@ -58,7 +59,7 @@ def _set(w, ident, method, *args):
 
 def hide_guide(w):
     _guide_status(w, False)
-    for ident in (TITLE, METADATA, DESCRIPTION, RANGE, NOW, PANEL, POSTER_WELL, RATINGS, *range(126, 132)):
+    for ident in (TITLE, METADATA, DESCRIPTION, RANGE, NOW, PANEL, POSTER_WELL, RATINGS, LOCAL_MATCH, *range(126, 132)):
         _set(w, ident, 'setVisible', False)
     for tick in w._guide_ticks:
         w._render_memo.best_effort(tick, 'setVisible', False)
@@ -121,7 +122,7 @@ def paint_guide(w, retained):
     w._label(RANGE, w.t('guide_range', group=group,
                        start=_listing_time(w, guide.viewport), end=_listing_time(w, end)))
     _guide_status(w, True)
-    for ident in (TITLE, METADATA, DESCRIPTION, RANGE, PANEL, POSTER_WELL, RATINGS):
+    for ident in (TITLE, METADATA, DESCRIPTION, RANGE, PANEL, POSTER_WELL, RATINGS, LOCAL_MATCH):
         _set(w, ident, 'setVisible', True)
     axis_right = timeline_x(end, guide.viewport, guide.span)
     for index, (x, caption) in enumerate(time_axis(guide.viewport, guide.span, horizon_end=end,
