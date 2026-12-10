@@ -33,7 +33,7 @@ as permission to call the DVR.
 ### Save supported Series padding
 
 On a connected DVR, enable **Allow changing passes**. In **DVR → Passes**,
-select a supported Series pass and open **Manage pass**. An existing unmanaged
+select a supported Series pass and open **Series actions**. An existing unmanaged
 pass needs explicit management consent first. Reopen the managed pass and choose
 **Padding (seconds)**; choose Start or End and enter a whole number from
 0 to 18000. The summary shows the old and proposed value; confirmation defaults

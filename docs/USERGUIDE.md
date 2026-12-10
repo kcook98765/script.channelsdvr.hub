@@ -199,8 +199,11 @@ Management is limited to supported, verified owned operations. Seeing a backend
 item in a list does not itself establish authority to change it. Existing Series
 passes require **explicit adoption** before supported management; matching names
 or similar conditions do not establish ownership. Series management implements
-create, adoption, Name editing, pause/resume and removal in source. Editing is
-**Name-only**; advanced rule conditions are read-only.
+create, adoption, Name editing, nonnegative padding, pause/resume and removal.
+For padding, open **DVR → Passes → Series actions → Padding (seconds)** on a
+managed Series pass. Select Start or End, enter a whole number from 0 to 18000,
+and confirm the old and new value. This can change future recording times.
+Signed negative padding, conditions, and retention are not changed by this action.
 
 Keep confirmations and ownership checks intact. If a write has an uncertain
 outcome, do not repeat it blindly or use a new profile to bypass the barrier.
