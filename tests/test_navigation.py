@@ -179,6 +179,36 @@ class NavigationTests(unittest.TestCase):
         return {intent.target[1:]: ident for ident, intent in self.w._chrome.presented.items()
                 if intent.target and intent.target[0] == kind}
 
+    def test_new_profile_focuses_configure_then_explicit_connect_only_after_save(self):
+        self.w = w = self.window(None)
+        self.assertEqual(w.getFocusId(), 308)
+        self.dialog.input.return_value = ''
+        self.click(308)
+        self.assertEqual(w.getFocusId(), 308)
+        w._save_development.assert_not_called()
+        self.dialog.input.return_value = 'not a DVR address'
+        self.click(308)
+        self.assertEqual(w.getFocusId(), 308)
+        w._save_development.assert_not_called()
+
+        saved = {}
+        w._addon.getSettingString = lambda key: saved.get(key, '')
+        w._addon.setSettingString = lambda key, value: (saved.__setitem__(key, value) is None)
+        w._save_development = self.adapter.ChannelsWindow._save_development.__get__(w)
+        self.dialog.input.return_value = '192.0.2.9'
+        self.click(308)
+        self.assertEqual(w.getFocusId(), 309)
+        self.assertEqual(saved, {'server_origin': 'http://192.0.2.9:8089'})
+        w._addon.setSettingBool.assert_not_called()
+        w._metadata_loader.request.assert_not_called()
+
+        other = self.window(None, configure=lambda existing:
+                            setattr(existing._addon, 'getSettingString', w._addon.getSettingString))
+        self.assertEqual(other.getFocusId(), 200)
+        self.enter('Guide')
+        self.action(NAV_BACK)
+        self.assertEqual(w.getFocusId(), 201)
+
     def test_primary_navigation_and_back_from_all_regions(self):
         w = self.w
         self.assertEqual([w._chrome.capture(i).command for i in NAV],

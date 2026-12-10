@@ -233,13 +233,18 @@ def execute_command(w, gui, selected, *, origin=100, guide_ok=False):
         return True
     layout = w._chrome.layout
     route = w._route
+    first_setup = (selected == 'connection.configure' and w.view == 'Dashboard'
+                   and origin == 308 and w._saved_config() is None)
     if selected == 'dashboard.refresh':
         w._dashboard_ui.refresh()
     else:
         _execute_workflow(w, gui, selected, origin, guide_ok=guide_ok)
     if not w._closed and layout is w._chrome.layout:
         w.render()
-        w._chrome.restore(origin)
+        # Address entry alone never opts into the live connection. Put focus
+        # on the next explicit step only after the first valid address saved.
+        next_step = 309 if first_setup and w._saved_config() is not None else origin
+        w._chrome.restore(next_step)
     elif not w._closed and route is w._route:
         # Child paths and collection changes can invalidate without painting.
         w.render()

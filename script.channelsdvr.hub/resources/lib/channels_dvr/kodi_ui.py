@@ -300,6 +300,8 @@ class ChannelsWindow(xbmcgui.WindowXML):
         self._chrome.reset()
         self._artwork_ui.reset()
         self.metrics.initialized()
+        first_setup = (not self.initialized and self._automatic_launch and self.view == 'Dashboard'
+                       and self._addon is not None and self._saved_config() is None)
         if not self.initialized:
             self.initialized = True
             if self.get_setting("development_metadata_enabled") is True:
@@ -312,7 +314,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
                 else:
                     self._suspend_development()
         self.render()
-        self._chrome.initialize_focus()
+        self._chrome.initialize_focus(308 if first_setup else None)
 
     def get_setting(self, key: str) -> str | bool:
         toggles = ('development_metadata_enabled', 'ShowDeveloperTools',
