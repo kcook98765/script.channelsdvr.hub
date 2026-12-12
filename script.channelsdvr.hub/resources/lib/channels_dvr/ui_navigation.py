@@ -36,7 +36,7 @@ LABELS = MappingProxyType({
     'dashboard.refresh': 'dashboard_refresh', 'developer.menu': 'developer',
     'view.layout': 'list_layout_button',
     'window.actions': 'more', 'window.back': 'back', 'window.exit': 'exit',
-    **DVR_LABELS, 'dvr.new_pass': 'series_new',
+    **DVR_LABELS, 'dvr.new_pass': 'series_new_short',
 })
 CONNECTION_ACTIONS = frozenset(code for code, _ in CONNECTION)
 MORE_COMMANDS = {

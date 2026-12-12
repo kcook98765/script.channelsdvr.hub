@@ -3546,3 +3546,7 @@ msgstr ""
 msgctxt "#31438"
 msgid "Partial coverage · 1 known match"
 msgstr ""
+
+msgctxt "#30695"
+msgid "Create pass"
+msgstr ""

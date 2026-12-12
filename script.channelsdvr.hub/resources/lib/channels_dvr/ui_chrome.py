@@ -15,7 +15,7 @@ from .ui_recordings import ACTION_SLOTS as RECORDINGS_ACTIONS, SOURCE, TABS as R
 from .ui_recordings import active_tab as recordings_active_tab
 from .ui_search import TABS as SEARCH_TABS
 
-DVR_ACTIONS = (300, 303, 306, 304, 307)
+DVR_ACTIONS = (300, 308, 303, 306, 304, 307)
 CONTENT = 100
 DETAILS = 300
 GUIDE_WATCH, GUIDE_RECORD, GUIDE_OTHER_TIMES, GUIDE_MORE = 301, 302, 311, 304
@@ -36,7 +36,7 @@ VIEW_ACTIONS = {
     ('Guide', GUIDE_WATCH): ('playback.play',), ('Guide', GUIDE_RECORD): ('guide.record',),
     ('Guide', DETAILS): ('guide.info',), ('Guide', GUIDE_MORE): ('guide.more',),
     ('Recordings', 303): ('view.layout',), ('DVR', 307): ('view.layout',),
-    ('DVR', 303): ('dvr.manage',), ('DVR', 306): ('dvr.refresh',), ('Search', 304): ('search.coverage',),
+    ('DVR', 303): ('dvr.manage',), ('DVR', 306): ('dvr.refresh',), ('DVR', 308): ('dvr.new_pass',), ('Search', 304): ('search.coverage',),
 }
 # Kodi Omega ActionIDs; Select is delivered by native onClick (including mouse).
 LEFT, RIGHT, UP, DOWN, PAGE_UP, PAGE_DOWN = 1, 2, 3, 4, 5, 6
@@ -326,6 +326,8 @@ class WindowChrome:
                         left, top, height, spacing, width = 1060, 242, 56, 156, 152
                     elif dvr:
                         left, top, height, spacing, width = 688, 242, 56, 228, 220
+                        if len(rail) > 5:
+                            spacing, width = 192, 184
                     x = GUIDE_ACTION_RIGHT - more_width if pane and ident == GUIDE_MORE else left + rail.index(ident)*spacing
                     required.extend((('setPosition', (x, top)),
                                      ('setWidth', (more_width if pane and ident == GUIDE_MORE else width,)),

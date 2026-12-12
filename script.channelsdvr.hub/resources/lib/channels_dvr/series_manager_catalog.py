@@ -33,6 +33,7 @@ ROWS = (
     ('series_scope_unchanged', 30671, 'Episodes and channel have not changed. Nothing was sent.'),
     ('series_scope_confirm', 30672, 'Episodes: {old_mode} → {new_mode}\nChannel: {old_channel} → {new_channel}\nUpcoming matches: {count}\n\nSave this change? It can add or remove future scheduled jobs.'),
     ('series_scope_title', 30673, 'Edit exact title condition'),
+    ('series_new_short', 30695, 'Create pass'),
     ('series_title_confirm', 30674, 'Title: {before} → {after}\nUpcoming matches: {count}\n\nSave this title change? It can add or remove future scheduled jobs.'),
     ('series_new', 30675, 'Create Team or Advanced Pass'),
     ('series_new_summary', 30676, 'Matches: {count}\nKeep all; no padding. Create this pass?'),

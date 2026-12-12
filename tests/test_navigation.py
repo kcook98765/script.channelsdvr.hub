@@ -161,6 +161,19 @@ class NavigationTests(unittest.TestCase):
         self.assertEqual(w.view, 'Guide')
         self.assertFalse(w._paint_pending)
 
+    def test_pass_toolbar_offers_short_create_only_with_permission(self):
+        w = self.window('DVR')
+        w._dvr.tab = 'dvr.passes'
+        w._dvr.config = lambda: object()
+        w._dvr.manageable = lambda: None
+        w.dvr_write_allowed = lambda key: key == 'dvr_allow_pass_create'
+        self.assertEqual(w._chrome.available()[308], ('dvr.new_pass', 'series_new_short'))
+        w.dvr_write_allowed = lambda _: False
+        self.assertNotIn(308, w._chrome.available())
+        w.dvr_write_allowed = lambda _: True
+        w._dvr.tab = 'dvr.scheduled'
+        self.assertNotIn(308, w._chrome.available())
+
     @staticmethod
     def forbidden(label):
         return Mock(side_effect=AssertionError('unexpected ' + label))
