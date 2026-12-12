@@ -124,7 +124,7 @@ class PassStudioDialog(xbmcgui.WindowXMLDialog):
             self._label(REVIEW, self._studio('review'))
             self._label(CANCEL, self._studio('cancel'))
             self.getControl(REVIEW).setVisible(self.form.mode != 'trial')
-            self._label(NOTICE, self._studio('readonly'))
+            self.getControl(NOTICE).setText(self._studio('readonly'))
             self._label(PREVIEW_NOTICE, self._studio('guide_hint'))
             coverage = self._studio('guide_range', range=self.timestamp.range(*self.guide.horizon)) if self.guide.horizon else ''
             self._label(COVERAGE, coverage)

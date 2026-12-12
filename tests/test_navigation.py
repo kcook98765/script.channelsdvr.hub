@@ -3846,7 +3846,12 @@ class NavigationTests(unittest.TestCase):
             def __init__(self, xml, path, skin, res):
                 super().__init__()
                 self.layout = ET.parse(Path(path) / 'resources' / 'skins' / skin / res / xml).getroot()
-                self.controls = {int(node.get('id')): Control() for node in self.layout.findall('./controls/control')
+                def mock_control(node):
+                    control = Control()
+                    if node.get('type') == 'textbox':
+                        control.setLabel = Mock(side_effect=AttributeError('Kodi textbox requires setText'))
+                    return control
+                self.controls = {int(node.get('id')): mock_control(node) for node in self.layout.findall('./controls/control')
                                  if node.get('id') is not None}
                 instances.append(self)
 

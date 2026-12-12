@@ -78,3 +78,27 @@ It recomputes immediately on scope changes with bounded local work, without a
 timer or DVR call. The time range and match counts are estimates for the loaded
 listings. Missing IDs or tags, ambiguous channels and partial coverage limit
 what can be counted. Reopen the editor to see a new Guide snapshot.
+
+## Native web editor parity
+
+Reference: [Channels Passes documentation](https://getchannels.com/docs/channels-dvr-server/how-to/passes/).
+The observed build was Channels DVR **2026.12.10.1340** on a development server.
+The full native rule form offers field-specific comparisons: Is / Is not,
+Contains / Excludes, Is any of / Is none of, Is over / Is under, and date
+comparisons Is after / Is before. Its Smart Rule entry also supports a
+structured shorthand; it is not a regular-expression editor. The observed
+Title test returned three exact matches and six literal Contains matches,
+but zero when the same title was wrapped in regex anchors. Do not implement
+a separate Kodi regex matcher or invent a new endpoint.
+
+| Native capability | Local implementation and next qualification boundary |
+| --- | --- |
+| Series, Team, exact Advanced creation and supported scope edits | Pass Studio consolidates the reviewed Team/Advanced create and managed scope flows. Guide-based Series creation still uses its verified existing path. |
+| Name, padding, episode mode, channel, retention, limit, re-record | Preserve existing qualified writes. The advanced draft can stage native options. Keep transitions can move recordings to Trash and need their own explicitly authorized and verified write behavior. |
+| All native condition fields, combined conditions and Smart Rule | Use only web-editor operator/field combinations. The advanced draft uses native comparison labels. Keep arbitrary rules local until exact provider preview and returned-rule preservation are qualified. |
+| Upcoming matches | Common rules use the bounded local Guide preview. Before adding advanced saves, use Channels' existing non-mutating matcher for the exact draft, including missing fields, literal matching, list combinations and errors. |
+| Pause, resume, priority and Delete | Keep the existing separate actions and confirmations. Priority and deletion are not editable side effects of saving a rule. |
+
+Qualification for each new save must preserve the entire native rule, including
+unknown and absent fields, bind the preview to the exact rule and DVR, refuse
+stale changes, and verify the result on a disposable server without recording.

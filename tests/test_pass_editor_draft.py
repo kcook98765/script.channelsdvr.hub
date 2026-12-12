@@ -1,6 +1,6 @@
 from unittest import TestCase
 
-from channels_dvr.pass_editor_draft import FIELDS, PassDraft
+from channels_dvr.pass_editor_draft import FIELDS, PassDraft, operator_label_key
 
 
 class PassDraftTests(TestCase):
@@ -37,3 +37,20 @@ class PassDraftTests(TestCase):
         configured = draft.options(KeepOnly='unwatched', KeepNum=5, PaddingStart=-300,
                                    PaddingEnd=900, Rerecord=True, Limit=50).payload()
         self.assertEqual((configured['PaddingStart'], configured['PaddingEnd']), (-300, 900))
+
+class NativeRuleVocabularyTests(TestCase):
+    def test_native_comparison_labels_follow_field_type(self):
+        self.assertEqual(operator_label_key('Title', 'IN'), 'pass_rule_contains')
+        self.assertEqual(operator_label_key('Genres', 'IN'), 'pass_rule_any_of')
+        self.assertEqual(operator_label_key('Cast', 'NI'), 'pass_rule_none_of')
+        self.assertEqual(operator_label_key('OriginalDate', 'GT'), 'pass_rule_after')
+        self.assertEqual(operator_label_key('Time', 'IN'), 'pass_rule_contains')
+        with self.assertRaises(ValueError):
+            operator_label_key('Title', 'REGEX')
+
+    def test_web_positive_rule_requirement_does_not_grant_write_authority(self):
+        draft = PassDraft.read({'Name': 'Local review', 'NI': {'Title': 'Unwanted'}})
+        self.assertFalse(draft.has_positive_condition())
+        self.assertTrue(draft.condition('IN', 'Title', ['Copper']).has_positive_condition())
+        self.assertTrue(PassDraft.read({'EQ': {'Title': 'Copper Road'}}).has_positive_condition())
+        self.assertFalse(PassDraft.read({'EQ': {'Unknown': 'value'}}).has_positive_condition())

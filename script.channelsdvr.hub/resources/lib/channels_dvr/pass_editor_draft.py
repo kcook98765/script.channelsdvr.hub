@@ -17,6 +17,22 @@ PADDING = (0, 10, 30, 60, 120, 180, 300, 900, 1800, 3600, 5400, 7200, 10800, 144
 KEEP_COUNTS = (1, 3, 5, 10, 20, 30, 50, 75, 100)
 LIMITS = (0, 3, 5, 10, 20, 50, 100)
 
+_LIST_FIELDS = frozenset(('Tags', 'Categories', 'Genres', 'Cast', 'Directors'))
+_OP_LABELS = {'EQ': 'is', 'NE': 'is_not', 'IN': 'contains', 'NI': 'excludes',
+              'LT': 'under', 'GT': 'over'}
+
+
+def operator_label_key(field, op):
+    if op not in FIELDS.get(field, ()):
+        raise ValueError('unsupported condition')
+    if field in _LIST_FIELDS and op in ('IN', 'NI'):
+        suffix = 'any_of' if op == 'IN' else 'none_of'
+    elif field == 'OriginalDate' and op in ('GT', 'LT'):
+        suffix = 'after' if op == 'GT' else 'before'
+    else:
+        suffix = _OP_LABELS[op]
+    return 'pass_rule_' + suffix
+
 
 def _known(value, allowed):
     return type(value) is int and value in allowed
@@ -94,6 +110,23 @@ class PassDraft:
             raise ValueError('expected pass name')
         raw.update(changes)
         return self.read(raw)
+
+    def has_positive_condition(self):
+        """The web editor requires at least one known Is or Contains rule."""
+        raw = self.payload()
+        for op in ('EQ', 'IN'):
+            cells = raw.get(op)
+            if type(cells) is not dict:
+                continue
+            for key, value in cells.items():
+                # A single contains value is stored natively as a string.
+                value = [value] if op == 'IN' and type(value) is str else value
+                try:
+                    if _condition(op, key, value) is not None:
+                        return True
+                except ValueError:
+                    continue
+        return False
 
     def has_condition(self):
         raw = self.payload()

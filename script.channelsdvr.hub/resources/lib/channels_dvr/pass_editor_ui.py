@@ -1,5 +1,5 @@
 """Remote-friendly local Pass drafts. No HTTP, storage or server Save action."""
-from .pass_editor_draft import FIELDS, KEEP_COUNTS, LIMITS, PassDraft
+from .pass_editor_draft import FIELDS, KEEP_COUNTS, LIMITS, PassDraft, operator_label_key
 from .series_models import SeriesContractError
 from .pass_browser import display_text
 from .ui_menu import command
@@ -59,9 +59,12 @@ def edit_draft(t, strings, dialog, *, initial=None, valid=lambda: True):
                 for operator in ('EQ','NE','IN','NI','LT','GT'):
                     cells = raw.get(operator)
                     if type(cells) is dict:
-                        parts.extend(f'{name} {operator} {safe(value, 160)}' for name, value in cells.items() if name in FIELDS)
+                        parts.extend(f'{name} {t(operator_label_key(name, operator))} {safe(value, 160)}' for name, value in cells.items()
+                                     if operator in FIELDS.get(name, ()))
                 if not draft.has_condition():
                     parts.append(t('pass_draft_empty'))
+                if not draft.has_positive_condition():
+                    parts.append(t('pass_rule_positive_required'))
                 dialog.textviewer(t('pass_draft_review'), '\n'.join(parts))
             elif choice == 'name':
                 value = ask('pass_draft_name', safe(raw.get('Name', ''), 128))
@@ -106,7 +109,7 @@ def edit_draft(t, strings, dialog, *, initial=None, valid=lambda: True):
                 field = select('pass_draft_condition', [(name, name) for name in FIELDS])
                 if field is None:
                     continue
-                op = select('pass_draft_operator', [(name, name) for name in FIELDS[field]])
+                op = select('pass_draft_operator', [(name, t(operator_label_key(field, name))) for name in FIELDS[field]])
                 if op is None:
                     continue
                 mode = select('pass_draft_condition', [('set', t('pass_draft_condition')), ('clear', t('pass_draft_remove_condition'))])

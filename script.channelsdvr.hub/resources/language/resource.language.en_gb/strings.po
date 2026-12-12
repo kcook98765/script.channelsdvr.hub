@@ -3550,3 +3550,47 @@ msgstr ""
 msgctxt "#30695"
 msgid "Create pass"
 msgstr ""
+
+msgctxt "#31440"
+msgid "is"
+msgstr ""
+
+msgctxt "#31441"
+msgid "is not"
+msgstr ""
+
+msgctxt "#31442"
+msgid "contains"
+msgstr ""
+
+msgctxt "#31443"
+msgid "excludes"
+msgstr ""
+
+msgctxt "#31444"
+msgid "is under"
+msgstr ""
+
+msgctxt "#31445"
+msgid "is over"
+msgstr ""
+
+msgctxt "#31446"
+msgid "is any of"
+msgstr ""
+
+msgctxt "#31447"
+msgid "is none of"
+msgstr ""
+
+msgctxt "#31448"
+msgid "is after"
+msgstr ""
+
+msgctxt "#31449"
+msgid "is before"
+msgstr ""
+
+msgctxt "#31450"
+msgid "Channels requires at least one positive Is or Contains condition before Save. This draft is local only."
+msgstr ""
