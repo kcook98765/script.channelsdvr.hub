@@ -11,6 +11,7 @@ ROWS = (
     ('schedule_short', 30912, 'Schedule'),
     ('watch_short', 30913, 'Watch live now'),
     ('play_short', 30914, 'Play recording'),
+    ('recording_play_compact', 31363, 'Play'),
     ('dashboard_configure', 30916, 'Configure'),
     ('dashboard_duration', 30917, '{days}d {hours}h {minutes}m {seconds}s'),
     ('dashboard_activity', 30915, 'Reported activity\nStreams: {streams} · Recordings: {recordings}\nWorkers: {workers} · Other: {other}\nNot a free-tuner check\n{status}'),

@@ -9,8 +9,8 @@ from .ui_recordings import rows_status
 LIST = 330
 TITLE = 331
 DETAIL = 332
-_PANEL = (LIST, TITLE, DETAIL)
-_LEFT, _TOP, _WIDTH, _PITCH = 80, 311, 1050, 82
+_PANEL = (LIST, TITLE, DETAIL, 333)
+_LEFT, _TOP, _WIDTH, _PITCH = 80, 311, 1760, 82
 
 
 def leave(w):
@@ -65,8 +65,14 @@ def render(w, gui, rows):
     else:
         # Unit-test adapters without Kodi's native list API retain old coverage.
         w._render_rows(rows)
-    w._label(112, w.library.breadcrumb)
-    w._label(113, rows_status(w, rows, selected))
+    status = rows_status(w, rows, selected)
+    if rows and hasattr(gui, 'ListItem'):
+        w._label(112, f'{selected + 1}/{len(rows)}  ·  ' + w.library.breadcrumb)
+        w._label(113, '')
+        w._label(115, '')
+    else:
+        w._label(112, w.library.breadcrumb)
+        w._label(113, status)
 
 
 def _preview(w, row, record):

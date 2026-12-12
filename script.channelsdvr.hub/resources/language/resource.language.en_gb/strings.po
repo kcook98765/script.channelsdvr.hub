@@ -3310,3 +3310,7 @@ msgstr ""
 msgctxt "#31362"
 msgid "Use current temperature and units from Kodi Weather. Hidden when weather data is unavailable."
 msgstr ""
+
+msgctxt "#31363"
+msgid "Play"
+msgstr ""

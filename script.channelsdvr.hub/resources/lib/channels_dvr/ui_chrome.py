@@ -292,6 +292,7 @@ class WindowChrome:
 
     def render(self, gui=None, plan=()):
         w = self.w
+        library = w.view == 'Recordings'
         guide = w.view == 'Guide'
         pane = guide and self.guide_region == 'pane'
         previous_focus = self.focus() if pane else None
@@ -316,10 +317,17 @@ class WindowChrome:
                 if ident in ACTIONS:
                     left, top, height = ((GUIDE_ACTION_LEFT, GUIDE_ACTION_TOP, GUIDE_ACTION_HEIGHT)
                                          if guide else (80, 1000, 50))
+                    if library:
+                        left, top, height, spacing, width = 1060, 242, 56, 196, 192
                     x = GUIDE_ACTION_RIGHT - more_width if pane and ident == GUIDE_MORE else left + rail.index(ident)*spacing
                     required.extend((('setPosition', (x, top)),
                                      ('setWidth', (more_width if pane and ident == GUIDE_MORE else width,)),
                                      ('setHeight', (height,))))
+                if ident in RECORDINGS_TABS:
+                    # Search shares these IDs; restore its original full-width tabs.
+                    tab_spacing, tab_width = (196, 188) if library else (356, 336)
+                    required.extend((('setPosition', (80 + (ident - 220) * tab_spacing, 242)),
+                                     ('setWidth', (tab_width,))))
                 if ident in NAV:
                     left, top, step, nav_width = ((GUIDE_NAV_LEFT, GUIDE_NAV_TOP, GUIDE_NAV_STEP, GUIDE_NAV_WIDTH)
                                                    if guide else (80, 110, 296, 280))
@@ -453,6 +461,9 @@ class WindowChrome:
         nav = tuple(i for i in self.presented if i in NAV)
         tabs = tuple(i for i in self.presented if i in TABS)
         rail = tuple(i for i in self.presented if i in ACTIONS)
+        if self.w.view == 'Recordings':
+            tabs += tuple(i for i in RECORDINGS_ACTIONS if i in rail)
+            rail = ()
         # Don't reverse direction at the top or bottom of the shared layout.
         # Guide content still owns its own time/channel movement and viewport.
         if (focus in nav and action == UP) or (focus in rail and action == DOWN):
@@ -482,7 +493,7 @@ class WindowChrome:
         elif tabs and action in (LEFT, RIGHT):
             # Reach tabs and local selectors from any page without traversing
             # a large catalogue or changing the content cursor behind focus.
-            target = SOURCE if action == RIGHT and SOURCE in rail else category
+            target = SOURCE if action == RIGHT and SOURCE in (*tabs, *rail) else category
         elif action == UP and nav and self._at_top_content():
             target = category
         elif action == DOWN and rail and self.w._content_edge(DOWN):

@@ -211,7 +211,7 @@ def command_label(w, code):
                 return None
             if view == 'Guide' and w._chrome.guide_region == 'pane':
                 return 'guide_watch'
-            return 'watch_short' if view in ('Guide', 'Search') else label
+            return 'watch_short' if view in ('Guide', 'Search') else 'recording_play_compact'
         if code == 'recording.schedule':
             if (view != 'Guide' or w._live_session is None or w.demo_allowed()
                     or not w._dvr_write_policy.allows(RECORD_CREATE)):

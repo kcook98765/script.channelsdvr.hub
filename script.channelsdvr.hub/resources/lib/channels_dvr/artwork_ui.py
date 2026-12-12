@@ -218,7 +218,7 @@ class ArtworkUI:
                     self._disable()
                     return
         ref = self.ready()
-        rect = (guide_poster(region) if guide else (1370, 605, 260, 188)
+        rect = (guide_poster(region) if guide else (96, 885, 222, 145)
                 if self.window.view == 'Recordings' else (1600, 870, 240, 80))
         if ref and self._preview is None:
             try:

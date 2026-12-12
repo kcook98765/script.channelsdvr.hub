@@ -290,7 +290,7 @@ class GuideArtworkOwnerTests(unittest.TestCase):
         window.view = 'Recordings'
         art.update()
         art.draw(gui)
-        self.assertEqual(preview.values['setPosition'], (1370, 605))
+        self.assertEqual(preview.values['setPosition'], (96, 885))
         self.assertEqual(preview.values['setImage'], ('http://192.0.2.10:8089/recording-art',))
         self.assertEqual(controls[113].values['setWidth'], (1500,))
         window.view = 'Guide'

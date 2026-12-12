@@ -267,7 +267,14 @@ class NavigationTests(unittest.TestCase):
                 footer = next(ident for ident in w._chrome.presented if 300 <= ident <= 322)
                 w.focus_id = footer
                 self.action(DOWN)
-                self.assertEqual(w.getFocusId(), footer)
+                if view == 'Recordings':
+                    self.assertEqual(w.getFocusId(), CONTENT)
+                    w.library.move(len(w.library.rows()))
+                    w.render()
+                    self.action(DOWN)
+                    self.assertEqual(w.getFocusId(), CONTENT)
+                else:
+                    self.assertEqual(w.getFocusId(), footer)
                 self.action(UP)
                 self.assertNotEqual(w.getFocusId(), footer)
                 self.assertEqual(w.view, view)
@@ -1759,6 +1766,11 @@ class NavigationTests(unittest.TestCase):
         self.action(DOWN)
         self.action(RIGHT)
         self.assertEqual(w.getFocusId(), SOURCE)  # No walk to the last row.
+        self.assertEqual(w.controls[SOURCE].properties['setPosition'][1], 242)
+        self.action(DOWN)
+        self.assertEqual(w.getFocusId(), CONTENT)
+        self.action(RIGHT)
+        self.assertEqual(w.getFocusId(), SOURCE)
         self.dialog.select.return_value = 2
         w.onClick(w.getFocusId())
         w.process_pending()

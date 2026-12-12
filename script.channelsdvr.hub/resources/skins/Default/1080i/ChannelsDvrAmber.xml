@@ -141,24 +141,25 @@
     <control type="label" id="115"><left>80</left><top>960</top><width>1760</width><height>36</height><font>font10</font><textcolor>FFF4E1C7</textcolor><label></label></control>
 
     <control type="list" id="330">
-      <left>80</left><top>311</top><width>1050</width><height>492</height>
+      <left>80</left><top>311</top><width>1760</width><height>492</height>
       <enable>false</enable><orientation>vertical</orientation>
-      <itemlayout width="1050" height="82">
-        <control type="image"><left>0</left><top>0</top><width>1050</width><height>76</height><texture>amber-nav-surface.png</texture></control>
+      <itemlayout width="1760" height="82">
+        <control type="image"><left>0</left><top>0</top><width>1760</width><height>76</height><texture>amber-nav-surface.png</texture></control>
         <control type="image"><left>0</left><top>0</top><width>8</width><height>76</height><texture>amber-nav-active.png</texture><visible>String.IsEqual(ListItem.Property(HubSelected),1)</visible></control>
-        <control type="label"><left>22</left><top>6</top><width>987</width><height>36</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label>$INFO[ListItem.Label]</label></control>
-        <control type="label"><left>22</left><top>42</top><width>987</width><height>28</height><font>font12</font><textcolor>FFD9D9E0</textcolor><label>$INFO[ListItem.Label2]</label></control>
-        <control type="label"><left>997</left><top>16</top><width>40</width><height>45</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label>›</label><visible>String.IsEqual(ListItem.Property(HubFolder),1)</visible></control>
+        <control type="label"><left>22</left><top>6</top><width>1640</width><height>36</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label>$INFO[ListItem.Label]</label></control>
+        <control type="label"><left>22</left><top>42</top><width>1640</width><height>28</height><font>font12</font><textcolor>FFD9D9E0</textcolor><label>$INFO[ListItem.Label2]</label></control>
+        <control type="label"><left>1703</left><top>16</top><width>40</width><height>45</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label>›</label><visible>String.IsEqual(ListItem.Property(HubFolder),1)</visible></control>
       </itemlayout>
-      <focusedlayout width="1050" height="82">
-        <control type="image"><left>0</left><top>0</top><width>1050</width><height>76</height><texture>amber-nav-surface.png</texture></control>
+      <focusedlayout width="1760" height="82">
+        <control type="image"><left>0</left><top>0</top><width>1760</width><height>76</height><texture>amber-nav-surface.png</texture></control>
         <control type="image"><left>0</left><top>0</top><width>8</width><height>76</height><texture>amber-nav-active.png</texture><visible>String.IsEqual(ListItem.Property(HubSelected),1)</visible></control>
-        <control type="label"><left>22</left><top>6</top><width>987</width><height>36</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label>$INFO[ListItem.Label]</label></control>
-        <control type="label"><left>22</left><top>42</top><width>987</width><height>28</height><font>font12</font><textcolor>FFD9D9E0</textcolor><label>$INFO[ListItem.Label2]</label></control>
-        <control type="label"><left>997</left><top>16</top><width>40</width><height>45</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label>›</label><visible>String.IsEqual(ListItem.Property(HubFolder),1)</visible></control>
+        <control type="label"><left>22</left><top>6</top><width>1640</width><height>36</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label>$INFO[ListItem.Label]</label></control>
+        <control type="label"><left>22</left><top>42</top><width>1640</width><height>28</height><font>font12</font><textcolor>FFD9D9E0</textcolor><label>$INFO[ListItem.Label2]</label></control>
+        <control type="label"><left>1703</left><top>16</top><width>40</width><height>45</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label>›</label><visible>String.IsEqual(ListItem.Property(HubFolder),1)</visible></control>
       </focusedlayout>
     </control>
-    <control type="label" id="331"><left>1160</left><top>311</top><width>674</width><height>57</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label></label></control>
-    <control type="textbox" id="332"><left>1160</left><top>385</top><width>674</width><height>210</height><font>font12</font><textcolor>FFECE7F2</textcolor><label></label></control>
+    <control type="image" id="333"><left>80</left><top>875</top><width>1760</width><height>165</height><texture>amber-nav-surface.png</texture><visible>!String.IsEmpty(Control.GetLabel(331))</visible></control>
+    <control type="label" id="331"><left>344</left><top>882</top><width>1468</width><height>44</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label></label></control>
+    <control type="textbox" id="332"><left>344</left><top>925</top><width>1468</width><height>103</height><font>font12</font><textcolor>FFECE7F2</textcolor><label></label></control>
   </controls>
 </window>
