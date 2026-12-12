@@ -290,6 +290,15 @@ class GuideArtworkOwnerTests(unittest.TestCase):
         window.view = 'Recordings'
         art.update()
         art.draw(gui)
+        folder = SimpleNamespace(id='leaf', children=(object(),))
+        self.assertEqual(art.recording_refs((*window._rows(), folder)),
+                         ('http://192.0.2.10:8089/recording-art', None))
+        session.loading = True
+        self.assertTrue(art.poll())
+        self.assertEqual(art.recording_refs(window._rows()), (None,))
+        session.loading = False
+        art.update()
+        art.draw(gui)
         self.assertEqual(preview.values['setPosition'], (96, 885))
         self.assertEqual(preview.values['setImage'], ('http://192.0.2.10:8089/recording-art',))
         self.assertEqual(controls[113].values['setWidth'], (1500,))

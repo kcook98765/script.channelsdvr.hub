@@ -751,3 +751,58 @@ class NativeLibraryPresentationTests(unittest.TestCase):
         self.assertEqual(browser.selected.id, before)
         self.assertIn('New details', browser.selected.detail)
         self.assertEqual(browser.selected_recording().facts.description, 'New details')
+
+    def test_native_poster_item_reuses_art_without_a_playable_path(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from channels_dvr.library_list_ui import item, poster_layout
+        from channels_dvr.ui_text import FALLBACK, text
+
+        w = SimpleNamespace(view='Recordings', strings=FALLBACK,
+                            t=lambda key, **kw: text(FALLBACK, key, **kw))
+        self.assertFalse(poster_layout(w))
+        w._layout_choices = {'library': 'posters'}
+        self.assertTrue(poster_layout(w))
+        gui = Mock()
+        episode = record()
+        url = 'https://example.test/admitted.png'
+        native = item(gui, w, recording_row(episode), episode, True, url)
+        native.setArt.assert_called_once_with({'thumb': url})
+        native.setProperty.assert_any_call('IsPlayable', 'false')
+        self.assertNotIn('path', gui.ListItem.call_args.kwargs)
+        w.view = 'DVR'
+        self.assertFalse(poster_layout(w))
+
+    def test_toggle_preserves_row_selection_and_removes_other_native_presentation(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from channels_dvr.library_list_ui import LIST, POSTERS, render
+        from channels_dvr.ui_text import FALLBACK, text
+
+        browser = LibraryBrowser(tuple(record(str(i)) for i in range(9)))
+        browser.set_mode('All')
+        browser.move(7)
+        row = browser.selected
+        controls = {ident: Mock() for ident in (LIST, POSTERS, 331, 332, 333)}
+        w = SimpleNamespace(view='Recordings', library=browser,
+                            _layout_choices={}, strings=FALLBACK,
+                            t=lambda key, **kw: text(FALLBACK, key, **kw),
+                            _artwork_ui=Mock(), _hit_plan=[], _ensure_pool=Mock(), _label=Mock(),
+                            getControl=controls.__getitem__)
+        w._artwork_ui.recording_refs.return_value = (None,) * 3
+        sdk = Mock()
+        render(w, sdk, browser.rows())
+        before = browser.navigation_scope
+        w._layout_choices = {'library': 'posters'}
+        w._hit_plan = []
+        render(w, sdk, browser.rows())
+        controls[LIST].setVisible.assert_called_with(False)
+        controls[POSTERS].selectItem.assert_called_once_with(1)
+        self.assertEqual([hit.rect[0] for hit in w._hit_plan], [80, 373, 666])
+        self.assertIs(browser.selected, row)
+        self.assertEqual(browser.navigation_scope, before)
+        w._layout_choices = {'library': 'details'}
+        render(w, sdk, browser.rows())
+        controls[POSTERS].setVisible.assert_called_with(False)
+        controls[LIST].selectItem.assert_called_with(1)
+        self.assertIs(browser.selected, row)

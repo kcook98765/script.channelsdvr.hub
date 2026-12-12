@@ -3,6 +3,7 @@ from collections.abc import Mapping
 from types import MappingProxyType
 
 from .dvr_ui import TABS as DVR_TABS
+from .library_list_ui import poster_layout
 from .settings_grid import COLUMNS as SETTINGS_COLUMNS
 from .guide_render import (GUIDE_ACTION_HEIGHT, GUIDE_ACTION_LEFT, GUIDE_ACTION_RIGHT, GUIDE_ACTION_TOP,
                            GUIDE_NAV_LEFT, GUIDE_NAV_STEP, GUIDE_NAV_TOP, GUIDE_NAV_WIDTH, RenderMemo)
@@ -505,6 +506,11 @@ class WindowChrome:
                     target = active if action == UP else CONTENT if CONTENT in self.presented else rail[0] if rail else focus
                 else:
                     target = CONTENT if CONTENT in self.presented else category if nav else focus
+        elif focus == CONTENT and poster_layout(self.w):
+            if action in (LEFT, RIGHT):
+                self.w._navigate(UP if action == LEFT else DOWN)
+                return True
+            target = category if action == UP else CONTENT
         elif tabs and action in (LEFT, RIGHT):
             # Reach tabs and local selectors from any page without traversing
             # a large catalogue or changing the content cursor behind focus.

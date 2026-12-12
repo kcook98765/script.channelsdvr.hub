@@ -196,5 +196,25 @@
     <control type="image" id="343"><left>80</left><top>867</top><width>1760</width><height>88</height><texture>purple-nav-surface.png</texture><visible>!String.IsEmpty(Control.GetLabel(341))</visible></control>
     <control type="label" id="341"><left>344</left><top>868</top><width>1468</width><height>37</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label></label></control>
     <control type="textbox" id="342"><left>344</left><top>906</top><width>1468</width><height>47</height><font>font12</font><textcolor>FFECE7F2</textcolor><label></label></control>
+    <control type="list" id="350">
+      <left>80</left><top>311</top><width>1758</width><height>488</height>
+      <enable>false</enable><orientation>horizontal</orientation>
+      <itemlayout width="293" height="488">
+        <control type="image"><left>0</left><top>0</top><width>282</width><height>475</height><texture>purple-nav-surface.png</texture></control>
+        <control type="image"><left>13</left><top>18</top><width>256</width><height>342</height><aspectratio>keep</aspectratio><texture fallback="settings-dvr.png">$INFO[ListItem.Art(thumb)]</texture><visible>!String.IsEqual(ListItem.Property(HubFolder),1)</visible></control>
+        <control type="image"><left>73</left><top>108</top><width>136</width><height>136</height><aspectratio>keep</aspectratio><texture>settings-disk.png</texture><visible>String.IsEqual(ListItem.Property(HubFolder),1)</visible></control>
+        <control type="image"><left>0</left><top>0</top><width>282</width><height>8</height><texture>purple-nav-active.png</texture><visible>String.IsEqual(ListItem.Property(HubSelected),1)</visible></control>
+        <control type="label"><left>14</left><top>370</top><width>255</width><height>44</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label>$INFO[ListItem.Label]</label></control>
+        <control type="label"><left>14</left><top>416</top><width>255</width><height>38</height><font>font12</font><textcolor>FFD9D9E0</textcolor><label>$INFO[ListItem.Label2]</label></control>
+      </itemlayout>
+      <focusedlayout width="293" height="488">
+        <control type="image"><left>0</left><top>0</top><width>282</width><height>475</height><texture>purple-nav-surface.png</texture></control>
+        <control type="image"><left>13</left><top>18</top><width>256</width><height>342</height><aspectratio>keep</aspectratio><texture fallback="settings-dvr.png">$INFO[ListItem.Art(thumb)]</texture><visible>!String.IsEqual(ListItem.Property(HubFolder),1)</visible></control>
+        <control type="image"><left>73</left><top>108</top><width>136</width><height>136</height><aspectratio>keep</aspectratio><texture>settings-disk.png</texture><visible>String.IsEqual(ListItem.Property(HubFolder),1)</visible></control>
+        <control type="image"><left>0</left><top>0</top><width>282</width><height>8</height><texture>purple-nav-active.png</texture><visible>String.IsEqual(ListItem.Property(HubSelected),1)</visible></control>
+        <control type="label"><left>14</left><top>370</top><width>255</width><height>44</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label>$INFO[ListItem.Label]</label></control>
+        <control type="label"><left>14</left><top>416</top><width>255</width><height>38</height><font>font12</font><textcolor>FFD9D9E0</textcolor><label>$INFO[ListItem.Label2]</label></control>
+      </focusedlayout>
+    </control>
   </controls>
 </window>

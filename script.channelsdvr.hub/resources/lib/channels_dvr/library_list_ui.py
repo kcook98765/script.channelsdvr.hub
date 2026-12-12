@@ -6,24 +6,36 @@ from .library import PAGE_ROWS
 from .ui_hits import Hit
 from .ui_recordings import rows_status
 
-LIST = 330
+LIST, POSTERS = 330, 350
 TITLE = 331
 DETAIL = 332
-_PANEL = (LIST, TITLE, DETAIL, 333)
+_PANEL = (TITLE, DETAIL, 333)
 _LEFT, _TOP, _WIDTH, _PITCH = 80, 311, 1760, 82
+_CARD = 293
+_CARD_HEIGHT = 488
+
+
+def poster_layout(w):
+    return w.view == 'Recordings' and getattr(w, '_layout_choices', {}).get('library') == 'posters'
 
 
 def leave(w):
     if getattr(w, '_library_list_key', None) is not None:
         for ident in _PANEL:
             w.getControl(ident).setVisible(False)
-        w.getControl(LIST).reset()
+        _reset_rows(w, w._library_list_key[0])
         w.getControl(TITLE).setLabel('')
         w.getControl(DETAIL).setText('')
         w._library_list_key = None
 
 
-def item(gui, w, row, record, selected):
+def _reset_rows(w, control):
+    native = w.getControl(control)
+    native.setVisible(False)
+    native.reset()
+
+
+def item(gui, w, row, record, selected, art=None):
     label = (record.title.strip() or w.t('recordings_untitled')) if record else row.label
     caption = w.t('lib_browse_recordings')
     if record:
@@ -35,6 +47,8 @@ def item(gui, w, row, record, selected):
     li.setProperty('IsPlayable', 'false')  # No path, player call or generic resolution.
     li.setProperty('HubSelected', '1' if selected else '0')
     li.setProperty('HubFolder', '1' if row.children else '0')
+    if art:
+        li.setArt({'thumb': art})
     if record:
         tag = li.getVideoInfoTag()
         tag.setMediaType('movie' if record.is_movie else 'episode')
@@ -92,14 +106,20 @@ def _list(w, gui, rows, selected):
     page = rows[first:first + PAGE_ROWS]
     records = w.library.recordings_by_row
     index = selected - first
-    # Rebind only when the exposed page or its selected row has changed.
-    key = (page, index, w.library.navigation_scope,
+    control = POSTERS if poster_layout(w) else LIST
+    refs = w._artwork_ui.recording_refs(page) if control == POSTERS else ()
+    # Slots are bound to a single admitted frame, never to arbitrary URLs.
+    key = (control, page, index, w.library.navigation_scope, refs,
            tuple(records[row.id].facts for row in page if row.id in records))
-    if key != getattr(w, '_library_list_key', None):
-        target = w.getControl(LIST)
+    old = getattr(w, '_library_list_key', None)
+    if key != old:
+        if old is None or old[0] != control:
+            _reset_rows(w, LIST if control == POSTERS else POSTERS)
+        target = w.getControl(control)
         target.reset()
-        target.addItems([item(gui, w, row, records.get(row.id), i == index)
+        target.addItems([item(gui, w, row, records.get(row.id), i == index, refs[i] if refs else None)
                          for i, row in enumerate(page)])
+        target.setVisible(True)
         target.selectItem(index)
         row = page[index]
         record = records.get(row.id)
@@ -110,5 +130,6 @@ def _list(w, gui, rows, selected):
             w.getControl(ident).setVisible(True)
         w._library_list_key = key
     for i, row in enumerate(page):
-        rect = (_LEFT, _TOP + i * _PITCH, _WIDTH, _PITCH)
+        rect = ((_LEFT + i * _CARD, _TOP, _CARD, _CARD_HEIGHT) if control == POSTERS else
+                (_LEFT, _TOP + i * _PITCH, _WIDTH, _PITCH))
         w._hit_plan.append(Hit(rect, ('row', row.id)))

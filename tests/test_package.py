@@ -86,6 +86,19 @@ class PackageTests(unittest.TestCase):
             total += len(raw)
         self.assertLess(total, 768 * 1024)
 
+    def assert_library_poster_texture(self, root):
+        # The only dynamic theme texture is the native thumb of the poster
+        # container. Both layouts use the same packaged no-cover fallback.
+        poster = root.find(".//control[@id='350']")
+        expected = {'$INFO[ListItem.Art(thumb)]'}
+        nodes = [n for n in root.iter('texture') if n.text in expected]
+        self.assertEqual(len(nodes), 2)
+        self.assertEqual(nodes, [n for n in poster.iter('texture') if n.text in expected])
+        for node in nodes:
+            self.assertEqual(node.get('fallback'), 'settings-dvr.png')
+            self.assert_exact_file('resources/skins/Default/media/' + node.get('fallback'))
+        return expected
+
     def test_window_xml_path_and_texture_references_exist_with_exact_case(self):
         self.assert_exact_file("resources/skins/Default/1080i/ChannelsDvr.xml")
         root = ET.parse(SKIN / "1080i/ChannelsDvr.xml").getroot()
@@ -98,7 +111,7 @@ class PackageTests(unittest.TestCase):
                 if node.value.endswith(".png"):
                     textures.add(node.value)
         self.assertTrue(textures)
-        for texture in sorted(textures):
+        for texture in sorted(textures - self.assert_library_poster_texture(root)):
             with self.subTest(texture=texture):
                 self.assert_exact_file(f"resources/skins/Default/media/{texture}")
 
@@ -139,9 +152,11 @@ class PackageTests(unittest.TestCase):
                 variant = ET.parse(alternate)
                 for tag in ('onleft', 'onright', 'onup', 'ondown', 'onclick', 'left', 'top', 'width', 'height'):
                     self.assertEqual([n.text for n in primary.iter(tag)], [n.text for n in variant.iter(tag)])
+                native_art = self.assert_library_poster_texture(variant.getroot())
                 for tag in ('texture', 'texturefocus', 'texturenofocus'):
                     for n in variant.iter(tag):
-                        self.assert_exact_file(f'resources/skins/Default/media/{n.text}')
+                        if n.text not in native_art:
+                            self.assert_exact_file(f'resources/skins/Default/media/{n.text}')
                 self.assertIn(theme.texture('nav-focus.png'), {n.text for n in variant.iter('texturefocus')})
                 self.assert_exact_file(f'resources/skins/Default/media/{theme.now_texture}')
 
@@ -235,7 +250,7 @@ class PackageTests(unittest.TestCase):
         self.assertEqual(len(ids), len(set(ids)))
         self.assertEqual(set(ids), {100, 109, 110, 112, 113, 114, 115, 116, 117, 118, *range(120, 132), *range(140, 144),
                                     *range(150, 165), *range(200, 212), *range(220, 225), 230, 231,
-                                    *range(300, 314), *range(320, 323), *range(330, 334), *range(340, 345), *range(400, 406), 420,
+                                    *range(300, 314), *range(320, 323), *range(330, 334), *range(340, 345), 350, *range(400, 406), 420,
                                     *range(450, 456), *range(460, 472)})
         self.assertTrue(all(n.get('type') == 'button' for n in controls
                             if 200 <= int(n.get('id')) <= 322 and not 206 <= int(n.get('id')) <= 211))

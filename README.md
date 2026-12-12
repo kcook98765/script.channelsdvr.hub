@@ -99,6 +99,11 @@ Changes require a separately enabled permission and confirmation.
 
 ## Configure your DVR
 
+Use **View layout** above the list to preview and choose a layout. Library
+offers **Details** or a horizontal **Poster row**. DVR's **Scheduled** and
+**Passes** each offer **Details** or **Compact** and keep their choices
+independently. Move to preview, press OK to save, or Back to cancel.
+
 **Settings** shows all Hub tools in one icon grid. Use the arrow keys to
 move between tiles and OK to open the highlighted tool.
 
