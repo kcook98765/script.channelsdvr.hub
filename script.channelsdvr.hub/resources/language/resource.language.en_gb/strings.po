@@ -3314,3 +3314,27 @@ msgstr ""
 msgctxt "#31363"
 msgid "Play"
 msgstr ""
+
+msgctxt "#31364"
+msgid "DVR address"
+msgstr ""
+
+msgctxt "#31365"
+msgid "Add-on preferences"
+msgstr ""
+
+msgctxt "#31366"
+msgid "Connection diagnostics"
+msgstr ""
+
+msgctxt "#31367"
+msgid "Kodi shortcuts"
+msgstr ""
+
+msgctxt "#31368"
+msgid "DVR health check"
+msgstr ""
+
+msgctxt "#31369"
+msgid "Pass drafts"
+msgstr ""

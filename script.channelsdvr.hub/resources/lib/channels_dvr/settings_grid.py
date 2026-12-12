@@ -11,6 +11,15 @@ ICONS = {
     'pass.draft': 'pass',
 }
 
+TITLES = {
+    'connection.configure': 'settings_tile_address',
+    'connection.settings': 'settings_tile_addon',
+    'connection.diagnostics': 'settings_tile_diagnostics',
+    'kodi.favourites': 'settings_tile_kodi',
+    'connection.health': 'settings_tile_health',
+    'pass.draft': 'settings_tile_drafts',
+}
+
 
 def destination(index, count, direction, *, page=False):
     if not count:
@@ -59,7 +68,8 @@ def render(w, gui):
     for i, row in enumerate(rows):
         x, y = 80 + (i % COLUMNS) * 445, 242 + (i // COLUMNS) * 145
         rect = (x, y, 425, 128)
-        draw(w, i, *rect, row.label, focused == i, caption_top=44)
+        title = w.t(TITLES[row.id]) if row.id in TITLES else row.label
+        draw(w, i, *rect, title, focused == i, caption_top=44)
         apply = w._render_memo.apply
         label = w.pool[i][1]
         apply(label, 'setPosition', x + 96, y + 44)
