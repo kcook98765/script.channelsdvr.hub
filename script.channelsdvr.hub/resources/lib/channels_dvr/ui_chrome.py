@@ -8,13 +8,16 @@ from .guide_render import (GUIDE_ACTION_HEIGHT, GUIDE_ACTION_LEFT, GUIDE_ACTION_
 from .hub_theme import DEFAULT as DEFAULT_THEME
 from .ui_activation import ButtonActivation, ShortcutActivation
 from .ui_hits import ContentHits
-from .ui_navigation import DESTINATIONS, SELECTION_COMMANDS, command_label, execute_command
+from .ui_navigation import DESTINATIONS, LABELS, SELECTION_COMMANDS, command_label, execute_command
 from .ui_recordings import ACTION_SLOTS as RECORDINGS_ACTIONS, SOURCE, TABS as RECORDINGS_TABS, TOOLS
 from .ui_recordings import active_tab as recordings_active_tab
 from .ui_search import TABS as SEARCH_TABS
 
 CONTENT = 100
 DETAILS = 300
+GUIDE_WATCH, GUIDE_RECORD, GUIDE_OTHER_TIMES, GUIDE_MORE = 301, 302, 311, 304
+GUIDE_EPISODES = 312
+GUIDE_ACTIONS = (GUIDE_WATCH, GUIDE_RECORD, GUIDE_OTHER_TIMES, DETAILS, GUIDE_EPISODES, GUIDE_MORE)
 NAV = dict(zip(range(200, 206), DESTINATIONS))
 TABS = {**RECORDINGS_TABS, **{ident: code for ident, (code, _) in DVR_TABS.items()}}
 ACTIONS = {
@@ -23,11 +26,14 @@ ACTIONS = {
     304: ('window.actions',), 305: ('window.back',),
     306: ('search.query',), 307: ('search.clear',),
     308: ('connection.configure',), 309: ('connection.connect',), 310: ('dashboard.refresh',),
+    GUIDE_OTHER_TIMES: ('guide.other_times',), GUIDE_EPISODES: ('guide.episodes',),
     **TOOLS,
 }
-VIEW_ACTIONS = {('Guide', 306): ('guide.collection',), ('Guide', 307): ('guide.time',),
-                ('Guide', 308): ('guide.now',), ('Guide', 309): ('guide.source',), ('DVR', 303): ('dvr.manage',),
-                ('DVR', 306): ('dvr.refresh',), ('Search', 304): ('search.coverage',)}
+VIEW_ACTIONS = {
+    ('Guide', GUIDE_WATCH): ('playback.play',), ('Guide', GUIDE_RECORD): ('guide.record',),
+    ('Guide', DETAILS): ('guide.info',), ('Guide', GUIDE_MORE): ('guide.more',),
+    ('DVR', 303): ('dvr.manage',), ('DVR', 306): ('dvr.refresh',), ('Search', 304): ('search.coverage',),
+}
 # Kodi Omega ActionIDs; Select is delivered by native onClick (including mouse).
 LEFT, RIGHT, UP, DOWN, PAGE_UP, PAGE_DOWN = 1, 2, 3, 4, 5, 6
 BACK, INFO, NAV_BACK, CONTEXT = 10, 11, 92, 117
@@ -46,6 +52,7 @@ class WindowChrome:
         self.hits = ContentHits(window)
         self.selection: ButtonActivation | None = None
         self.dashboard_rail_origin = None
+        self.reset_guide()
 
     def reset(self):
         self.memo.reset()
@@ -54,6 +61,29 @@ class WindowChrome:
         self.layout = object()
         self.hits.clear()
         self.dashboard_rail_origin = None
+        self.reset_guide()
+
+    def reset_guide(self, preferred=None):
+        self.guide_region = 'pane' if preferred in GUIDE_ACTIONS else 'grid'
+        self._guide_frame = object()
+
+    def show_guide_region(self, region, focus):
+        w = self.w
+        w._dispatcher.fence_input()
+        w._playback_ui.cancel()
+        self.guide_region = region
+        self._guide_frame = object()
+        w.render()
+        self._travel_focus(self.entry_target(focus))
+
+    def guide_back(self):
+        if self.guide_region == 'pane':
+            self.show_guide_region('grid', CONTENT)
+        elif self.guide_region == 'grid':
+            self.show_guide_region('tabs', 201)
+        else:
+            return False
+        return True
 
     def capture(self, ident):
         # Callbacks read already-published immutable values, never model/SDK state.
@@ -61,6 +91,10 @@ class WindowChrome:
 
     def capture_action(self, action):
         return ShortcutActivation(action, self.selection) if action in (INFO, CONTEXT) else action
+
+    def capture_grid_focus(self, ident):
+        activation = self.capture(ident)
+        return ident == CONTENT or (activation is not None and activation.command == 'selection.hit')
 
     def _withdraw(self, ident):
         if ident in self.presented:
@@ -85,7 +119,9 @@ class WindowChrome:
         scope: tuple = (self.layout, w._route, w._development_config,
                 session.incarnation if session is not None else w._guide_runtime.incarnation,
                 w._development_blocked, w._guide_runtime._mode)
-        if w.view == 'Recordings':
+        if w.view == 'Guide':
+            scope += (self._guide_frame,)
+        elif w.view == 'Recordings':
             scope += (w.library.navigation_scope,)
         elif w.view == 'Search':
             scope += (w._search_ui.category, w.search_query, w._guide_runtime.revision,
@@ -117,6 +153,8 @@ class WindowChrome:
                 scope += (row.id if row else None,)
             elif w.view == 'Guide':
                 scope += (w.guide.selection, w.guide.group)
+                if code == 'guide.record':
+                    scope += (w._recording_ui.pane_action(),)
             else:
                 scope += (w._dvr_selected,)
         product = getattr(w.guide, 'current_product', None) if w.view == 'Guide' else None
@@ -145,8 +183,6 @@ class WindowChrome:
 
     def guide_airing_visible(self, event):
         """Require the exact hit published for the current viewport and snapshot."""
-        if self.focus() != CONTENT:
-            return False
         target = ('cell', event.channel, event.id, event.start)
         return any(a.command == 'selection.hit' and a.target == target
                    and a.matches(self._activation(a.control_id, a.command, '', target))
@@ -173,10 +209,14 @@ class WindowChrome:
         try:
             if current != target:
                 self.w.setFocusId(target)
-                return True
         except Exception:
-            pass  # Unknown native/child focus is not permission for retries.
-        return False
+            return False  # Unknown native/child focus is not permission for retries.
+        if current == target:
+            return False
+        guide_input = getattr(self.w, '_guide_input', None)
+        if self.w.view == 'Guide' and guide_input is not None:
+            guide_input.publish_grid()
+        return True
 
     def _travel_focus(self, target):
         if target is not None and self._set_focus(target):
@@ -187,6 +227,11 @@ class WindowChrome:
     def entry_target(self, preferred=None):
         if preferred in self.presented:
             return preferred
+        if self.w.view == 'Guide':
+            if self.guide_region == 'grid':
+                return CONTENT
+            if self.guide_region == 'pane':
+                return next((i for i in (GUIDE_WATCH, DETAILS, GUIDE_MORE) if i in self.presented), None)
         if CONTENT in self.presented:
             return CONTENT
         if self.w.view == 'DVR' and (tab := self._active_tab()) in self.presented:
@@ -208,12 +253,6 @@ class WindowChrome:
         if target is not None:
             self._set_focus(target)
 
-    def focus_active_primary(self):
-        ident = next((i for i in NAV if i in self.presented
-                      and DESTINATIONS[NAV[i]] == self.w.view), None)
-        if ident is not None:
-            self._set_focus(ident)
-
     def restore(self, origin):
         if not self.w._closed and self.focus() is not None:
             self.initialize_focus(origin)
@@ -221,13 +260,14 @@ class WindowChrome:
     def available(self):
         w = self.w
         visible = {ident: (code, label) for ident, code in NAV.items()
-                   if (label := command_label(w, code)) is not None}
+                   if (w.view != 'Guide' or self.guide_region == 'tabs')
+                   and (label := command_label(w, code)) is not None}
         tabs = SEARCH_TABS if w.view == 'Search' else TABS
         visible.update({ident: (code, label) for ident, code in tabs.items()
                         if (label := command_label(w, code)) is not None})
         slots = {
             'Dashboard': (308, 309, 310, 304, 305),
-            'Guide': (306, 307, 308, 309, DETAILS, 304, 305),
+            'Guide': GUIDE_ACTIONS if self.guide_region == 'pane' else (),
             'Recordings': RECORDINGS_ACTIONS,
             'DVR': (300, 303, 306, 304, 305),
             'Search': (306, 307, 300, 302, 301, 304, 305),
@@ -241,14 +281,32 @@ class WindowChrome:
                     break
         return visible
 
+    def guide_record_changed(self):
+        if self.guide_region != 'pane' or not self.w._owns_input():
+            return False
+        current = self.presented.get(GUIDE_RECORD)
+        label = command_label(self.w, 'guide.record')
+        if current is None or label is None:
+            return current is not None or label is not None
+        return not current.matches(self._activation(GUIDE_RECORD, 'guide.record', label))
+
     def render(self, gui=None, plan=()):
         w = self.w
         guide = w.view == 'Guide'
+        pane = guide and self.guide_region == 'pane'
+        previous_focus = self.focus() if pane else None
         available = self.available()
         rail = RECORDINGS_ACTIONS if w.view == 'Recordings' else tuple(ident for ident in available if ident in ACTIONS)
         spacing, width = (290, 280) if len(rail) <= 6 else (252, 242)
-        if guide:
-            spacing = min(280, (GUIDE_ACTION_RIGHT - GUIDE_ACTION_LEFT + 8) // max(1, len(rail)))
+        disabled = {}
+        if pane:
+            rail = tuple(i for i in GUIDE_ACTIONS if i != GUIDE_EPISODES or i in available)
+            disabled = {i: LABELS[VIEW_ACTIONS.get(('Guide', i), ACTIONS[i])[0]]
+                        for i in rail if i not in available}
+            if GUIDE_WATCH in disabled:
+                disabled[GUIDE_WATCH] = 'guide_watch'
+            more_width = 84
+            spacing = (GUIDE_ACTION_RIGHT - GUIDE_ACTION_LEFT - more_width) // (len(rail) - 1)
             width = spacing - 8
         active_tab = self._active_tab()
         for ident in (*NAV, *TABS, *ACTIONS):
@@ -257,19 +315,20 @@ class WindowChrome:
                 self._withdraw(ident)
                 available.pop(ident, None)
                 continue
-            shown = ident in available
-            required: list[tuple[str, tuple]] = [('setVisible', (shown,)), ('setEnabled', (shown,))]
+            shown = ident in available or ident in disabled
+            required: list[tuple[str, tuple]] = [('setVisible', (shown,)), ('setEnabled', (ident in available,))]
             if shown:
                 if ident in ACTIONS:
                     left, top, height = ((GUIDE_ACTION_LEFT, GUIDE_ACTION_TOP, GUIDE_ACTION_HEIGHT)
                                          if guide else (80, 1000, 50))
                     required.extend((('setPosition', (left + rail.index(ident)*spacing, top)),
-                                     ('setWidth', (width,)), ('setHeight', (height,))))
+                                     ('setWidth', (more_width if pane and ident == GUIDE_MORE else width,)),
+                                     ('setHeight', (height,))))
                 if ident in NAV:
                     left, top, step, nav_width = ((GUIDE_NAV_LEFT, GUIDE_NAV_TOP, GUIDE_NAV_STEP, GUIDE_NAV_WIDTH)
                                                    if guide else (80, 110, 296, 280))
                     required.extend((('setPosition', (left + (ident - 200)*step, top)), ('setWidth', (nav_width,))))
-                label = w.t(available[ident][1])
+                label = w.t(disabled[ident] if ident in disabled else available[ident][1])
                 if ident == active_tab:
                     label = w.t('recordings_active_tab', tab=label)  # Shared ASCII active-tab marker.
                 required.append(('setLabel', (label,)))
@@ -299,7 +358,7 @@ class WindowChrome:
             if control is not None:
                 self.memo.best_effort(control, 'setVisible', w.view == 'Dashboard' and ident in w._dashboard_ui.ready_cards)
         state = {ident: self._activation(ident, *entry) for ident, entry in available.items()}
-        if (label := command_label(w, 'selection.activate')) is not None:
+        if (not guide or self.guide_region == 'grid') and (label := command_label(w, 'selection.activate')) is not None:
             state[CONTENT] = self._activation(CONTENT, 'selection.activate', label)
         elif w.view == 'Search' and w._rows():
             # Stale rows remain focusable and pageable. This command is not
@@ -314,16 +373,15 @@ class WindowChrome:
                 state[ident] = ButtonActivation(ident, 'selection.hit', '', scope, anchor.snapshot, anchor.channels, hit.key)
         self.presented = MappingProxyType(state)
         self.selection = anchor
-        # Passive paint never sets focus (even if a control just disappeared).
+        # A changed job or loading snapshot can withdraw a focused action.
+        # Only recover within the current pane, never across an owned modal.
+        if pane and previous_focus in ACTIONS and previous_focus not in state and w._owns_input():
+            self.initialize_focus()
 
     def _focus_guide_pane(self):
-        details = self.presented.get(DETAILS)
-        label = command_label(self.w, 'selection.open')
-        if (self.w.view != 'Guide' or label is None or details is None
-                or not details.matches(self._activation(DETAILS, 'selection.open', label))):
+        if self.w.view != 'Guide' or command_label(self.w, 'selection.open') is None:
             return False
-        self.w._playback_ui.cancel()
-        self._travel_focus(DETAILS)
+        self.show_guide_region('pane', None)
         return True
 
     def click(self, activation, gui):
@@ -340,7 +398,6 @@ class WindowChrome:
                     or not self.w._select_hit(activation.target)):
                 return False
             if self.w.view == 'Guide':
-                self.w.render()  # Publish the pane commands for the exact clicked airing.
                 return self._focus_guide_pane()
             self._set_focus(CONTENT)
             return execute_command(self.w, gui, 'selection.open')
@@ -362,11 +419,11 @@ class WindowChrome:
         focus = self.focus()
         if action in (BACK, NAV_BACK):
             return execute_command(self.w, gui, 'window.back', origin=focus)
-        if (action in (UP, DOWN) and self.w.view == 'Guide'
-                and focus in ACTIONS and CONTENT in self.presented):
-            self.w._playback_ui.cancel()
-            self._travel_focus(CONTENT)
-            return True
+        if self.w.view == 'Guide':
+            if ((self.guide_region == 'pane' and action in (UP, DOWN))
+                    or (self.guide_region == 'tabs' and action == DOWN)):
+                self.show_guide_region('grid', CONTENT)
+                return True
         if action in (WHEEL_UP, WHEEL_DOWN) and self.w.view in ('Guide', 'Recordings', 'Search'):
             # Scroll content, not the focus rail. Continued wheel travel can
             # outlive the hovered hit control when a viewport is repainted.
@@ -384,8 +441,11 @@ class WindowChrome:
                 anchor = activation.selection if type(activation) is ShortcutActivation else None
                 if not self.selection_current(anchor):
                     return True
-            if action not in (PAGE_UP, PAGE_DOWN) or focus == CONTENT:
-                execute_command(self.w, gui, SHORTCUTS[action], origin=focus)
+            if (action not in (PAGE_UP, PAGE_DOWN)
+                    or (focus == CONTENT and (self.w.view != 'Guide' or self.guide_region == 'grid'))):
+                code = ('guide.info' if action == INFO and self.w.view == 'Guide'
+                        and self.guide_region == 'pane' else SHORTCUTS[action])
+                execute_command(self.w, gui, code, origin=focus)
             return True
         if action not in (LEFT, RIGHT, UP, DOWN):
             return False

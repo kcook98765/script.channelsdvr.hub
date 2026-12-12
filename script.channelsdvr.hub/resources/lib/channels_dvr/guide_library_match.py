@@ -1,6 +1,8 @@
-"""Read-only exact-title hints from this Kodi profile, never from Channels or the network."""
+"""Read-only title evidence from this Kodi profile."""
 from collections import OrderedDict
+from dataclasses import dataclass
 import json
+import re
 from threading import Lock, Thread
 from time import monotonic
 import unicodedata
@@ -10,9 +12,13 @@ MOVIES = 'VideoLibrary.GetMovies'
 SHOWS = 'VideoLibrary.GetTVShows'
 EPISODES = 'VideoLibrary.GetEpisodes'
 _QUERY = {MOVIES: ('movies', 'movieid'), SHOWS: ('tvshows', 'tvshowid'), EPISODES: ('episodes', 'episodeid')}
-_DELAY_SECONDS = 2.5
+GUIDE_QUIET_SECONDS = 0.2
 _CACHE_SECONDS = 60
 _CACHE_SIZE = 64
+_MOVIE_CAP = 6
+_YEAR_SUFFIX = re.compile(r' +\(([0-9]{4})\)$| +\[([0-9]{4})\]$')
+_SEPARATOR = re.compile(r' *[:–—] *| +- +')
+_TERM = re.compile(r'[^\W_]+(?: +[^\W_]+)*')
 _UNAVAILABLE = 'local_match_unavailable'
 _AMBIGUOUS = 'local_match_ambiguous'
 _STATUS = {'movie': 'local_match_movie', 'show': 'local_match_show',
@@ -30,22 +36,50 @@ def _key(value):
     return _clean(value).casefold()
 
 
+def _year(value):
+    return value if type(value) is int and 1 <= value <= 9999 else None
+
+
+def _film_title(value):
+    title = _clean(value)
+    suffix = _YEAR_SUFFIX.search(title)
+    if suffix:
+        year = int(suffix[1] or suffix[2])
+        if 1870 <= year <= 2200:
+            return title[:suffix.start()], year
+    return title, None
+
+
+def _film_key(title):
+    return _SEPARATOR.sub(':', title).casefold()
+
+
+class _InvalidParams(ValueError):
+    pass
+
+
 def rpc_result(rpc, method, params):
     raw = rpc(json.dumps({'jsonrpc': '2.0', 'id': 1, 'method': method, 'params': params}))
     if type(raw) is not str or len(raw) > 32768:
         raise ValueError('library result')
     envelope = json.loads(raw)
-    if not isinstance(envelope, dict) or 'error' in envelope or envelope.get('id') != 1:
+    if not isinstance(envelope, dict) or envelope.get('id') != 1:
+        raise ValueError('library result')
+    if 'error' in envelope:
+        error = envelope['error']
+        if isinstance(error, dict) and error.get('code') == -32602:
+            raise _InvalidParams('library parameters')
         raise ValueError('library result')
     return envelope.get('result')
 
 
-def _library_rows(rpc, method, title, show_id=None, *, extra=(), cap=2):
+def _library_rows(rpc, method, title, show_id=None, *, extra=(), cap=2,
+                  field='title', operator='is'):
     collection, id_field = _QUERY[method]
     if not title or ((method == EPISODES) != (type(show_id) is int and show_id > 0)):
         raise ValueError('invalid library lookup')
     params = {'properties': ['title', *extra], 'limits': {'start': 0, 'end': cap},
-              'filter': {'field': 'title', 'operator': 'is', 'value': title}}
+              'filter': {'field': field, 'operator': operator, 'value': title}}
     if method == EPISODES:
         params['tvshowid'] = show_id
     result = rpc_result(rpc, method, params)
@@ -62,8 +96,9 @@ def _library_rows(rpc, method, title, show_id=None, *, extra=(), cap=2):
     for row in rows:
         if not isinstance(row, dict) or type(row.get(id_field)) is not int or row[id_field] < 1:
             raise ValueError('library row')
-        if _key(row.get('title')) != _key(title):
-            # Do not trust a fuzzy/wildcard substitution, even if returned by Kodi.
+        if not _clean(row.get('title')):
+            raise ValueError('missing library title')
+        if field == 'title' and operator == 'is' and _key(row['title']) != _key(title):
             raise ValueError('inexact library search')
         if row[id_field] in seen:
             raise ValueError('repeated library row')
@@ -76,14 +111,98 @@ def _query(rpc, method, title, show_id=None):
     return tuple(row[_QUERY[method][1]] for row in rows)
 
 
-def lookup(rpc, title, subtitle, active=lambda: True):
+@dataclass(frozen=True)
+class MovieEvidence:
+    matches: tuple = ()
+    uncertain: bool = False
+    incomplete: bool = False
+    show_collision: bool = False
+
+
+def movie_evidence(rpc, title, release_year, *, active=lambda: True, check_show=True):
+    """Use bounded native candidates and independently check each full film title."""
+    base, decorated_year = _film_title(title)
+    release_year = _year(release_year)
+    if decorated_year and release_year and decorated_year != release_year:
+        return MovieEvidence(uncertain=True)
+    expected_year = release_year or decorated_year
+    term = max(_TERM.findall(base), key=len, default='')
+    contains = sum(c.isalnum() for c in term) >= 4
+    value, operator = (term, 'contains') if contains else (base, 'is')
+    filters = [('title', value, operator)]
+    if not contains and base != title:
+        filters.append(('title', title, 'is'))
+    if contains or _TERM.fullmatch(base):
+        filters.append(('originaltitle', value, operator))
+
+    matches, unresolved, conflicts = {}, set(), set()
+    film_key = _film_key(base)
+    for field, query, operation in filters:
+        if not active():
+            return None
+        extra = ('year', 'originaltitle') if field == 'originaltitle' else ('year',)
+        try:
+            rows, total = _library_rows(rpc, MOVIES, query, extra=extra, cap=_MOVIE_CAP,
+                                        field=field, operator=operation)
+        except _InvalidParams:
+            if field == 'originaltitle':
+                continue  # Older or incompatible RPC schemas can still check the displayed title.
+            raise
+        if total >= _MOVIE_CAP:
+            return MovieEvidence(incomplete=True)
+        for row in rows:
+            name, name_year = _film_title(row.get(field))
+            if not name or _film_key(name) != film_key:
+                continue
+            # A nonempty alias from a native filtered response is positive evidence.
+            # Any available year must agree with the other evidence for this copy.
+            _, title_year = _film_title(row['title'])
+            local_years = {year for year in (name_year, title_year, _year(row.get('year'))) if year}
+            ident = row['movieid']
+            if len(local_years) > 1 or (expected_year and local_years and expected_year not in local_years):
+                conflicts.add(ident)
+                continue
+            if expected_year and not local_years:
+                unresolved.add(ident)
+                continue
+            alias = _clean(row[field]) if field == 'originaltitle' else ''
+            matches.setdefault(ident, (row, alias))
+
+    for ident in conflicts:
+        matches.pop(ident, None)
+    if check_show and matches and (decorated_year or _SEPARATOR.search(base)
+                                  or any(alias or _key(row['title']) != _key(title)
+                                         for row, alias in matches.values())):
+        if not active():
+            return None
+        # Alternate spelling can reveal a TV collision but cannot confirm a show.
+        rows, total = _library_rows(rpc, SHOWS, value, cap=_MOVIE_CAP, operator=operator)
+        if total >= _MOVIE_CAP:
+            return MovieEvidence(incomplete=True)
+        if any(_film_key(_film_title(row['title'])[0]) == film_key for row in rows):
+            return MovieEvidence(show_collision=True)
+    return MovieEvidence(tuple(matches.values()), bool(unresolved.difference(matches, conflicts)))
+
+
+def lookup(rpc, title, subtitle, active=lambda: True, *, release_year=None, facts_sink=None, verified_kind=None):
     """Return only a closed status key; never pass library items to the UI/cache."""
     try:
         shows = _query(rpc, SHOWS, title) if active() else ()
         if not active():
             return None
-        movies = _query(rpc, MOVIES, title)
-        if len(shows) > 1 or len(movies) > 1 or (shows and movies):
+        if len(shows) > 1:
+            return _AMBIGUOUS
+        if (verified_kind == 'episode' and not shows
+                or (verified_kind is None and not shows and subtitle and _key(subtitle) != _key(title))):
+            return _STATUS['none']
+        if verified_kind == 'movie' and shows:
+            return _AMBIGUOUS
+        movies = movie_evidence(rpc, title, release_year, active=active, check_show=not shows)
+        if movies is None or not active():
+            return None
+        if movies.incomplete or (movies.uncertain and not (shows or movies.matches)):
+            return _UNAVAILABLE
+        if movies.show_collision or len(movies.matches) + bool(shows) + movies.uncertain > 1:
             return _AMBIGUOUS
         if shows and subtitle and _key(subtitle) != _key(title):
             if not active():
@@ -92,10 +211,24 @@ def lookup(rpc, title, subtitle, active=lambda: True):
             if len(episodes) > 1:
                 return _AMBIGUOUS
             if episodes:
+                if facts_sink is not None and active():
+                    facts_sink(kind='episode', dbid=episodes[0], title=subtitle,
+                               show_id=shows[0], show_title=title)
                 return _STATUS['episode']
-        return _STATUS['show' if shows else 'movie' if movies else 'none']
+        if facts_sink is not None and active():
+            if shows:
+                facts_sink(kind='show', dbid=shows[0], title=title)
+            elif movies.matches:
+                row, _ = movies.matches[0]
+                facts_sink(kind='movie', dbid=row['movieid'], title=row['title'])
+        return _STATUS['show' if shows else 'movie' if movies.matches else 'none']
     except Exception:
         return _UNAVAILABLE
+
+
+def _event_lookup_key(event):
+    kind = {'series': 'episode', 'movie': 'movie'}.get(event.facts.kind)
+    return (_clean(event.title), _clean(event.episode_title), event.facts.release_year, kind)
 
 
 class IdleLibraryMatch:
@@ -106,13 +239,15 @@ class IdleLibraryMatch:
         self._start = start or self._background
         self._lock = Lock()
         self._focus = None
-        self._since = 0.0
+        self._ready_at = 0.0
         self._current = None
         self._result = None
         self._busy = False
         self._closed = False
         self._cache = OrderedDict()
         self._status = ''
+        self._facts = None
+        self._expires = 0.0
 
     @staticmethod
     def _background(job):
@@ -123,18 +258,37 @@ class IdleLibraryMatch:
             return self._current is token and not self._closed
 
     def _run(self, token, key):
-        status = lookup(self._rpc, *key, active=lambda: self._active(token))
+        title, subtitle, year, kind = key
+        facts = []
+        active = lambda: self._active(token)
+
+        def load_facts(**identity):
+            try:
+                # Deferred import after module initialization; the helper reuses RPC validation.
+                from .guide_local_facts import read_local_facts
+                result = read_local_facts(self._rpc, active=active, **identity)
+                if result is not None:
+                    facts.append(result)
+            except Exception:
+                pass  # Optional metadata never blocks a valid match badge.
+
+        status = lookup(self._rpc, title, subtitle, active=active, release_year=year,
+                        facts_sink=load_facts, verified_kind=kind)
         with self._lock:
             self._busy = False
             if not self._closed and self._current is token and status:
-                self._result = (token, key, status)
+                self._result = (token, key, status, facts[0] if facts else None)
 
-    def invalidate(self):
+    def invalidate(self, *, forget=False):
+        if forget and self._focus is not None:
+            self._cache.pop(self._focus[-1], None)
         with self._lock:
             self._current = None
             self._result = None
         self._focus = None
         self._status = ''
+        self._facts = None
+        self._expires = 0.0
 
     def close(self):
         self.invalidate()
@@ -142,31 +296,33 @@ class IdleLibraryMatch:
             self._closed = True
         self._cache.clear()
 
-    def poll(self, event):
+    def poll(self, event, *, quiet_elapsed=False):
         title = _clean(event.title) if event is not None else ''
         if not title or self._closed or not callable(self._rpc):
             self.invalidate()
             return ''
-        key = (title, _clean(event.episode_title))
+        key = _event_lookup_key(event)
         focus = (event.channel, event.id, event.start, key)
         now = self._clock()
         if focus != self._focus:
             self.invalidate()
-            self._focus, self._since = focus, now
+            self._focus = focus
+            self._ready_at = now if quiet_elapsed else now + GUIDE_QUIET_SECONDS
             with self._lock:
                 self._current = object()
+        if now < self._ready_at:
             return ''
-        if now - self._since < _DELAY_SECONDS:
-            return ''
-        if self._status:
+        if self._status and now < self._expires:
             return self._status
+        self._status = ''
+        self._facts = None
         with self._lock:
             result, self._result = self._result, None
             token = self._current
         if result and result[0] is token:
-            _, saved_key, self._status = result
-            expires = now + (8 if self._status == _UNAVAILABLE else _CACHE_SECONDS)
-            self._cache[saved_key] = (expires, self._status)
+            _, saved_key, self._status, self._facts = result
+            self._expires = now + (8 if self._status == _UNAVAILABLE else _CACHE_SECONDS)
+            self._cache[saved_key] = (self._expires, self._status, self._facts)
             self._cache.move_to_end(saved_key)
             while len(self._cache) > _CACHE_SIZE:
                 self._cache.popitem(last=False)
@@ -174,7 +330,7 @@ class IdleLibraryMatch:
         cached = self._cache.pop(key, None)
         if cached and now < cached[0]:
             self._cache[key] = cached
-            self._status = cached[1]
+            self._expires, self._status, self._facts = cached
             return self._status
         with self._lock:
             if self._busy or self._result is not None:
@@ -186,4 +342,33 @@ class IdleLibraryMatch:
             with self._lock:
                 self._busy = False
             self._status = _UNAVAILABLE
+            self._expires = now + 8
         return self._status
+
+    def copy_proof(self, event):
+        """Scalar evidence for a single fresh movie or episode on this airing."""
+        if self._status not in (_STATUS['movie'], _STATUS['episode']) or self._clock() >= self._expires:
+            return None
+        key = _event_lookup_key(event)
+        if self._focus == (event.channel, event.id, event.start, key):
+            return self._current, self._expires, self._status
+        return None
+
+
+    def series_proof(self, event):
+        """Evidence for an independently matched show, even without a local episode."""
+        if self._status not in (_STATUS['show'], _STATUS['episode']) or self._clock() >= self._expires:
+            return None
+        key = _event_lookup_key(event)
+        if self._focus == (event.channel, event.id, event.start, key):
+            return self._current, self._expires, self._status
+        return None
+
+
+    def facts_for(self, event):
+        if event is None or self._facts is None or self._clock() >= self._expires:
+            return None
+        key = _event_lookup_key(event)
+        if self._focus != (event.channel, event.id, event.start, key):
+            return None
+        return self._facts

@@ -24,7 +24,7 @@ class Channel:
 
 @dataclass(frozen=True)
 class AiringFacts:
-    """Optional display facts never used to admit airing, write or playback."""
+    """Optional display facts and release-year evidence for Kodi library hints."""
     release_year: int | None = None
     genres: tuple[str, ...] = ()
     season: int | None = None
@@ -32,6 +32,7 @@ class AiringFacts:
     cast: tuple[str, ...] = ()
     directors: tuple[str, ...] = ()
     description: str = ''
+    kind: str | None = None
 
 
 @dataclass(frozen=True)

@@ -60,7 +60,7 @@ def selected_text(window, event: Event) -> str:
     return event_text(event, channel, source, getattr(window, 'strings', FALLBACK), stamp=stamp)
 
 
-def show_event_details(window, event: Event, dialog, *, gui=None) -> None:
+def show_event_details(window, event: Event, dialog, *, gui=None, native=False) -> None:
     window._dispatcher.assert_owner()
     if window.selected_indexed_event(event) is None:
         return
@@ -81,7 +81,9 @@ def show_event_details(window, event: Event, dialog, *, gui=None) -> None:
                         and window.selected_indexed_event() is event
                         and window._chrome.command_current(anchor))
 
-            copies = actions.preview(window, event)
+            kind = {'movie': 'movie', 'series': 'episode'}.get(event.facts.kind)
+            copies = (actions.preview(window, event, verified_kind=kind) if kind
+                      else actions.preview(window, event))
             if not current():
                 return
             if copies:
@@ -93,7 +95,9 @@ def show_event_details(window, event: Event, dialog, *, gui=None) -> None:
                 return
             if outcome != 'library' or not copies:
                 raise RuntimeError('details_unavailable')
-            if actions.show(window, gui, copies, current) is True or not current():
+            opened = (actions.show(window, gui, copies, current, native=True) if native
+                      else actions.show(window, gui, copies, current))
+            if opened is True or not current():
                 return  # On playback handoff, leave the player/screen to Kodi.
     except Exception:
         if body is not None:

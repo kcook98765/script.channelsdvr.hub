@@ -49,7 +49,7 @@ class PackageTests(unittest.TestCase):
         root = ET.parse(ADDON / "addon.xml").getroot()
         self.assertEqual(root.tag, "addon")
         self.assertEqual(root.get("id"), "script.channelsdvr.hub")
-        self.assertEqual(root.get("version"), "0.3.1")
+        self.assertEqual(root.get("version"), "0.3.7")
         self.assertEqual([(n.get("addon"), n.get("version")) for n in root.findall("requires/import")],
                          [("xbmc.python", "3.0.1")])
         entries = {n.get("point"): n for n in root.findall("extension")}
@@ -227,7 +227,8 @@ class PackageTests(unittest.TestCase):
         self.assertEqual(len(ids), len(set(ids)))
         self.assertEqual(set(ids), {100, 109, 110, 112, 113, 114, 115, 116, 117, *range(120, 132), *range(140, 144),
                                     *range(150, 165), *range(200, 212), *range(220, 225), 230, 231,
-                                    *range(300, 311), *range(320, 323), *range(400, 406), 420, 450})
+                                    *range(300, 313), *range(320, 323), *range(400, 406), 420,
+                                    *range(450, 456), *range(460, 472)})
         self.assertTrue(all(n.get('type') == 'button' for n in controls
                             if 200 <= int(n.get('id')) < 400 and not 206 <= int(n.get('id')) <= 211))
         self.assertTrue(all(n.get('type') == 'textbox' for n in controls
@@ -298,7 +299,8 @@ class PackageTests(unittest.TestCase):
             self.assertLess(x + w, rect(STATION)[0])
             self.assertLess(y + h, GUIDE_ACTION_TOP)
         self.assertEqual(rect(STATION)[0], rect(METADATA)[0])
-        self.assertGreater(GUIDE_ACTION_LEFT, poster_left + poster_width)
+        self.assertEqual(GUIDE_ACTION_LEFT, poster_left)
+        self.assertLessEqual(GUIDE_POSTER[1] + GUIDE_POSTER[3], GUIDE_ACTION_TOP)
         self.assertLessEqual(GUIDE_ACTION_RIGHT, left + width)
         self.assertLessEqual(GUIDE_ACTION_TOP + GUIDE_ACTION_HEIGHT, top + height)
 
@@ -486,6 +488,9 @@ class PackageTests(unittest.TestCase):
         window = next(node for node in tree.body if isinstance(node, ast.ClassDef)
                       and node.name == "ChannelsWindow")
         for method in window.body:
+            if isinstance(method, ast.FunctionDef) and method.name == 'onFocus':
+                self.assertEqual([ast.unparse(node) for node in method.body], [
+                    'if not self._chrome.capture_grid_focus(control_id):\n    self._dispatcher.leave_guide_grid()'])
             if isinstance(method, ast.FunctionDef) and method.name in ("onInit", "onAction", "onClick"):
                 if method.name == 'onAction':
                     read_id, raw_activation, enqueue = method.body
@@ -511,7 +516,7 @@ class PackageTests(unittest.TestCase):
                 # Full-HD gallery captures are bounded separately; no broader asset exception.
                 screenshots = {ADDON / 'resources/screenshots' / (name + '.png')
                                for name in ('guide', 'dashboard', 'theme-preview', 'passes')}
-                limit = {ADDON / 'resources/language/resource.language.en_gb/strings.po': 65 * 1024,
+                limit = {ADDON / 'resources/language/resource.language.en_gb/strings.po': 70 * 1024,
                          LIB / 'kodi_ui.py': 49 * 1024}.get(file, 256 * 1024 if file in screenshots else 49152)
                 self.assertLess(file.stat().st_size, limit, str(file.relative_to(ADDON)))
 

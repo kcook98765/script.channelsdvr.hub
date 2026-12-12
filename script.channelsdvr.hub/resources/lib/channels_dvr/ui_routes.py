@@ -2,6 +2,7 @@
 from dataclasses import dataclass, field
 from .models import Job
 from .search_projection import SearchCategory, SearchId
+from .ui_modal import modal_input
 
 PRIMARY = ('Dashboard', 'Guide', 'Recordings', 'DVR', 'Search', 'Settings')
 VIEW_KEYS = dict(zip(PRIMARY, ('dashboard', 'guide', 'recordings', 'dvr_view', 'search', 'settings')))
@@ -77,7 +78,7 @@ def enter(w, target, *, guide_return=None, dvr_return=None, search_return=None,
     route = Route(target, parent)
     if old == route and target == 'Dashboard':
         return
-    with w._dispatcher.modal_input():  # no ingress during native control rebinding
+    with modal_input(w):  # no ingress during native control rebinding
         if old.parent == 'Search' and w._guide_return is not None:
             w.guide.restore_bookmark(w._guide_return)
             w._intended_anchor = None
@@ -112,6 +113,9 @@ def enter(w, target, *, guide_return=None, dvr_return=None, search_return=None,
         if old.view == 'Dashboard' and route.view != 'Dashboard':
             w._dashboard_ui.suspend()
         w._route = route
+        chrome = w._chrome
+        if target == 'Guide' or old.view == 'Guide':
+            chrome.reset_guide(preferred if target == 'Guide' else None)
         route_fence(w)
         if from_context and target == 'DVR':
             w._dvr.resume_search_origin()

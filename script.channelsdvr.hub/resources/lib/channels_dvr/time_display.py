@@ -7,7 +7,7 @@ from time import mktime, localtime
 _SETTING_MODE = 'hub_time_format'
 _SETTING_OFFSET = 'hub_time_offset'
 _FALLBACK_TIME = '%H:%M'
-_FALLBACK_DATE = '%a %d %b %Y'
+_FALLBACK_DATE = '%a %d %b %y'
 
 
 def _read(getter, key, fallback=None):
@@ -26,6 +26,10 @@ def _pattern(value, allowed, required, fallback):
     if '%' in remainder or set(directives) - set(allowed) or not set(required) & set(directives):
         return fallback
     return value
+
+
+def short_year_pattern(pattern):
+    return re.sub(r'%%|%[-#]?Y', lambda m: '%%' if m[0] == '%%' else '%y', pattern)
 
 
 def _local(value, zone):
@@ -54,7 +58,7 @@ def _ambiguous(value, wall, zone):
 @dataclass(frozen=True)
 class TimeDisplay:
     mode: str = 'regional'
-    offset: str = 'always'
+    offset: str = 'when-needed'
     local_date: str = _FALLBACK_DATE
     local_clock: str = _FALLBACK_TIME
     meridiem: tuple[str, str] | None = None
@@ -77,10 +81,10 @@ class TimeDisplay:
             0 < len(x) <= 12 and all(ord(c) >= 32 and c not in '[]%' for c in x) for x in tokens
         ) else None
         return cls(mode if mode in ('regional', '12h', '24h') else 'regional',
-                   offset if offset in ('always', 'when-needed') else 'always', date, clock, meridiem)
+                   offset if offset in ('always', 'when-needed') else 'when-needed', date, clock, meridiem)
 
     def date(self, value, zone=None):
-        return _local(value, zone).strftime(self.local_date)
+        return _local(value, zone).strftime(short_year_pattern(self.local_date))
 
     def clock(self, value, zone=None, *, seconds=False):
         wall = _local(value, zone)

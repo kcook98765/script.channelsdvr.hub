@@ -28,6 +28,7 @@ from channels_dvr.ui_dispatch import UiDispatcher
 from channels_dvr.ui_navigation import execute_command
 from channels_dvr.ui_routes import Route, back
 from channels_dvr.ui_text import FALLBACK, IDS, capture, text
+from channels_dvr.guide_interaction import GuideInteraction
 from channels_dvr.guide_render import RenderMemo
 from channels_dvr.metrics import GuiMetrics
 from channels_dvr.session import Presentation
@@ -308,7 +309,7 @@ class DashboardRenderTests(DashboardFixture):
         with patch('channels_dvr.dashboard_ui.datetime') as dt:
             dt.fromtimestamp.return_value.astimezone.return_value = local
             line = self.ui.status_line()
-            self.assertIn(local.strftime('%Y-%m-%d %H:%M:%S %z'), line)
+            self.assertIn(local.strftime('%y-%m-%d %H:%M:%S %z'), line)
             dt.fromtimestamp.assert_called_once_with(1000)
             dt.fromtimestamp.return_value.astimezone.assert_called_once_with()
         translated = capture(lambda ident: 'Local success: {timestamp}'
@@ -478,6 +479,7 @@ class DashboardScheduleTests(DashboardFixture):
                 with patch.object(self.w, 'render'):
                     if return_via_nav:
                         self.w.focus = 201
+                        self.w._chrome.guide_region = 'tabs'  # The grid's first Back reveals tabs.
                         self.w._chrome.action(92)
                     else:
                         back(self.w)
@@ -1110,20 +1112,20 @@ class DashboardSettingsTests(unittest.TestCase):
         with patch('channels_dvr.dashboard_ui.datetime') as dt:
             dt.fromtimestamp.return_value.astimezone.return_value = local
             region = Mock(side_effect=lambda key: {'dateshort': '%d.%m.%Y', 'time': '%I:%M %p'}[key])
-            self.assertEqual(format_timestamp(1000, region), '25.11.2026 05:23 PM -0700')
+            self.assertEqual(format_timestamp(1000, region), '25.11.26 05:23 PM -0700')
             self.assertEqual([call.args for call in region.call_args_list], [('dateshort',), ('time',)])
             unpadded = local.replace(month=1, day=5)
             dt.fromtimestamp.return_value.astimezone.return_value = unpadded
             region = lambda key: {'dateshort': '%-d.%-m.%Y', 'time': '%H:%M:%S'}[key]
-            self.assertEqual(format_timestamp(1000, region), '5.1.2026 17:23:45 -0700')
+            self.assertEqual(format_timestamp(1000, region), '5.1.26 17:23:45 -0700')
             # Windows-native %# is accepted, preserving order on that runtime;
             # strftime's actual modifier behavior is platform-specific.
             region = lambda key: {'dateshort': '%#d.%#m.%Y', 'time': '%H:%M:%S'}[key]
-            self.assertEqual(format_timestamp(1000, region), unpadded.strftime('%#d.%#m.%Y %H:%M:%S %z'))
+            self.assertEqual(format_timestamp(1000, region), unpadded.strftime('%#d.%#m.%y %H:%M:%S %z'))
             dt.fromtimestamp.return_value.astimezone.return_value = local
             for region in (None, Mock(return_value=''), Mock(return_value='%q'),
                            Mock(side_effect=RuntimeError('missing region'))):
-                self.assertEqual(format_timestamp(1000, region), '2026-11-25 17:23:45 -0700')
+                self.assertEqual(format_timestamp(1000, region), '26-11-25 17:23:45 -0700')
 
     def test_persisted_values_are_closed_not_indexes_or_coerced_numbers(self):
         for value in (None, '', '3', '4', ' 5', '5 ', '05', '300', 'disabled', 0, 1, True, [], {}):
@@ -1347,8 +1349,7 @@ class DashboardOwnerIntegrationTests(DashboardFixture):
         w._paint_pending = False
         w._status_tick = None
         w._revoke_demo = Mock()
-        w._poll_guide_match = Mock()
-        w._reset_guide_match = Mock()
+        w._guide_input = GuideInteraction(w, sys.modules['xbmcgui'], Mock())
         w._dvr_permissions_tick = float('inf')
         w.demo_allowed = lambda: False
         w.utc_now = lambda: self.now
@@ -1407,12 +1408,12 @@ class DashboardOwnerIntegrationTests(DashboardFixture):
                 w.process_pending()
             render.assert_not_called()
 
-    def test_whole_dashboard_clears_listing_banner_on_navigation_and_back(self):
+    def test_whole_dashboard_and_guide_omit_listing_banner_during_navigation(self):
         w = self.whole_window()
         for return_method in ('navigation', 'back', 'nav-back'):
             execute_command(w, None, 'view.guide')
             w.process_pending()
-            self.assertIn('Updated 37s ago', self.displayed()[114])
+            self.assertEqual(self.displayed()[114], w.t('live_outage'))
             self.assertNotIn(116, self.displayed())
             self.assertFalse(set(range(400, 406)) & self.displayed().keys())
             if return_method == 'navigation':
@@ -1420,7 +1421,8 @@ class DashboardOwnerIntegrationTests(DashboardFixture):
             elif return_method == 'back':
                 back(w)
             else:
-                w.focus = 201
+                w._chrome.action(92)
+                self.assertEqual((w.view, w.focus), ('Guide', 201))
                 w._chrome.action(92)
             w.process_pending()
             self.assertEqual(w.view, 'Dashboard')
@@ -1586,8 +1588,7 @@ class DashboardOwnerIntegrationTests(DashboardFixture):
         w = self.w
         w._dispatcher = UiDispatcher()
         w._revoke_demo = Mock()
-        w._poll_guide_match = Mock()
-        w._reset_guide_match = Mock()
+        w._guide_input = GuideInteraction(w, sys.modules['xbmcgui'], Mock())
         w._dvr_permissions_tick = float('inf')
         w._guide_runtime.poll = Mock(return_value=False)
         w._hub_session = SimpleNamespace(poll=Mock(return_value=False))

@@ -229,17 +229,21 @@ class GuideArtworkOwnerTests(unittest.TestCase):
         first = ArtBuilder()
         first.add(channel_key(KEY), 'special://unusable')
         first.add(channel_key(KEY), '/logo')
+        last = replace(KEY, channel_id='six')
+        first.add(channel_key(last), '/last-logo')
         first.add(event_key(EVENT), '/programme-one')
         first.add(('recording', 'test'), '/recording-art', ('Recordings', 'leaf'))
         session = SimpleNamespace(artwork=first.freeze(), loading=False)
         controls = {i: Control() for i in (113, *range(120, 132))}
         images = []
         chosen = EVENT
-        guide = SimpleNamespace(top=0, channels=(SimpleNamespace(key=KEY), SimpleNamespace(key=other.channel)),
+        channels = (KEY, other.channel, *(replace(KEY, channel_id=str(i)) for i in range(3, 6)), last)
+        guide = SimpleNamespace(top=0, channels=tuple(SimpleNamespace(key=key) for key in channels),
                                 selected_event=lambda: chosen)
         runtime = SimpleNamespace(ready=True, _mode=None)
         window = SimpleNamespace(_live_session=session, _development_config=SimpleNamespace(origin=ORIGIN),
                                   _development_blocked=None, _closed=False, _guide_runtime=runtime,
+                                  _chrome=SimpleNamespace(guide_region='grid'),
                                   view='Guide', guide=guide, addControls=images.extend, getControl=controls.__getitem__,
                                   _rows=lambda: (SimpleNamespace(id='leaf', children=()),),
                                   library=SimpleNamespace(position=0))
@@ -257,6 +261,17 @@ class GuideArtworkOwnerTests(unittest.TestCase):
         self.assertEqual(controls[121].values['setPosition'], (88, ROW_TOP + ROW_PITCH + 9))
         self.assertEqual(preview.values['setPosition'], GUIDE_POSTER[:2])
         self.assertEqual(preview.values['setImage'], ('http://192.0.2.10:8089/programme-one',))
+        self.assertEqual(images[5].values['setImage'], ('http://192.0.2.10:8089/last-logo',))
+        window._chrome.guide_region = 'pane'
+        art.update()
+        art.draw(gui)
+        self.assertEqual(images[5].values['setVisible'], (False,))
+        self.assertEqual(logo.values['setVisible'], (True,))
+        self.assertEqual(preview.values['setPosition'], (76, ROW_TOP + 5 * ROW_PITCH + 20))
+        window._chrome.guide_region = 'grid'
+        art.update()
+        art.draw(gui)
+        self.assertEqual(images[5].values['setVisible'], (True,))
 
         art.reset()  # The existing controls need fresh geometry proof after reinitialization.
         fail = Mock(side_effect=RuntimeError('native height setter'))

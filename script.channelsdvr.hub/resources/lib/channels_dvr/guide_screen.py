@@ -1,14 +1,15 @@
 """Original Hub Guide presentation and bounded, read-only date/group choosers."""
 from bisect import bisect_right
+from dataclasses import replace
 from datetime import date, tzinfo
 from itertools import chain
 
 from . import guide_source_filter
 from .event_details_ui import MAX_EVENT_TIME
-from .guide import Cell, local_stamp, time_label
+from .guide import Cell, local_stamp
 from .guide_gap import station_label
-from .guide_render import (AXIS_INSET, AXIS_TOP, GRID_LEFT, GRID_WIDTH, GUIDE_BANNER_WIDTH, GUIDE_STATUS_WIDTH,
-                           ROW_PITCH, ROW_TOP, draw)
+from .guide_render import (AXIS_INSET, AXIS_TOP, GRID_LEFT, GRID_WIDTH, GUIDE_PANEL_BOTTOM, GUIDE_ROWS,
+                           GUIDE_STATUS_WIDTH, ROW_PITCH, ROW_TOP, draw, guide_inset, guide_panel_top, guide_poster)
 from .pass_browser import display_text
 from .ui_hits import Hit
 from .ui_menu import command, group_label
@@ -16,10 +17,14 @@ from .ui_modal import dialog_for
 from .ui_routes import route_fence
 from .airing_facts import subtitle_line
 from .time_display import DEFAULT as DEFAULT_TIME
+from .ui_status import STATUS_KEYS
+from .guide_local_facts import LocalFacts
 
 TITLE, METADATA, DESCRIPTION, RANGE, NOW = range(150, 155)
 RATINGS, LOCAL_MATCH, DAY, STATION, AIRING_END, EPISODE, CLOCK, HEADING = range(157, 165)
 GUIDE_SURFACE = 450
+GUIDE_HEADER, GUIDE_ACTIVE_TAB, GUIDE_TIMELINE, GUIDE_PANEL_EDGE, GUIDE_PANEL_DIVIDER = range(451, 456)
+GUIDE_PANEL = 155
 TICK_SECONDS = 1800
 
 
@@ -37,13 +42,9 @@ def time_axis(left: int, span: int, zone: tzinfo | None = None, *,
     # Use the same viewport as the cells even when the left edge is not a
     # round half-hour. Local conversion is per instant, including DST folds.
     end = left + span if horizon_end is None else min(left + span, horizon_end)
-    clock = time_display.clock if time_display is not None else _offset_clock
+    clock = (time_display or DEFAULT_TIME).clock
     return tuple((timeline_x(tick, left, span), clock(tick, zone))
                  for tick in range(left, end, TICK_SECONDS))
-
-
-def _offset_clock(value, zone):
-    return local_stamp(value, zone).strftime('%H:%M %z')
 
 
 def cell_rect(cell: Cell, left: int, span: int, split: bool, *,
@@ -58,8 +59,7 @@ def cell_rect(cell: Cell, left: int, span: int, split: bool, *,
 
 def _set(w, ident, method, *args):
     control = w._chrome.control(ident)
-    if control is not None:
-        w._render_memo.best_effort(control, method, *args)
+    return control is not None and w._render_memo.best_effort(control, method, *args)
 
 
 def hide_guide(w):
@@ -91,10 +91,39 @@ def _layout_guide(w, active):
     _set(w, GUIDE_SURFACE, 'setVisible', active)
     for ident in (109, 110):
         _set(w, ident, 'setVisible', not active)
+    if active:
+        region = w._chrome.guide_region
+        inset = guide_inset(region)
+        pane = guide_panel_top(region)
+        for ident in (GUIDE_HEADER, GUIDE_ACTIVE_TAB):
+            _set(w, ident, 'setVisible', region == 'tabs')
+        _set(w, HEADING, 'setPosition', 64, 32 if inset else 0)
+        _set(w, CLOCK, 'setPosition', 1512, 32 if inset else 0)
+        for ident in (HEADING, CLOCK):
+            _set(w, ident, 'setHeight', 56 if inset else 34)
+        _set(w, GUIDE_TIMELINE, 'setPosition', 64, AXIS_TOP - 3 + inset)
+        _set(w, DAY, 'setPosition', 76, AXIS_TOP + inset)
+        for row in range(GUIDE_ROWS):
+            y = ROW_TOP + row * ROW_PITCH + inset
+            _set(w, 460 + 2 * row, 'setPosition', 64, y)
+            _set(w, 461 + 2 * row, 'setPosition', 64, y + 78)
+        # XML surfaces sit behind pooled programme controls. The covered
+        # slot's foreground controls are withdrawn wherever they are painted.
+        _set(w, GUIDE_PANEL, 'setPosition', 64, pane)
+        _set(w, GUIDE_PANEL, 'setHeight', GUIDE_PANEL_BOTTOM - pane)
+        _set(w, GUIDE_PANEL_EDGE, 'setPosition', 64, pane)
+        _set(w, 156, 'setPosition', *guide_poster(region)[:2])
+        for ident, x, dy in ((TITLE, 336, 16), (EPISODE, 336, 71), (DESCRIPTION, 336, 112),
+                             (GUIDE_PANEL_DIVIDER, 1314, 25), (STATION, 1334, 25),
+                             (METADATA, 1334, 71), (AIRING_END, 1334, 107), (RATINGS, 1334, 159)):
+            _set(w, ident, 'setPosition', x, pane + dy)
+        context_bottom = 952 if region == 'pane' else 1016
+        _set(w, DESCRIPTION, 'setHeight', context_bottom - pane - 149)
+        _set(w, LOCAL_MATCH, 'setPosition', 336, context_bottom - 25)
     # Shared notices and the footer move with the Guide and return to their
     # original XML positions on every other Hub route.
-    rects = ((112, 64, 166, 1792, 40), (114, 64, 673, GUIDE_BANNER_WIDTH, 29),
-             (113, 600, 637, GUIDE_STATUS_WIDTH, 29), (115, 300, 947, 1556, 28)) if active else (
+    rects = ((112, 64, ROW_TOP + inset + 12, 1792, 40), (114, 76, 1045, 880, 28),
+             (113, 1334, pane + 213, GUIDE_STATUS_WIDTH, 76), (115, 960, 1045, 884, 28)) if active else (
              (112, 80, 175, 1760, 40), (114, 80, 825, 1760, 40),
              (113, 80, 870, 1760, 80), (115, 80, 960, 1760, 36))
     for ident, left, top, width, height in rects:
@@ -105,13 +134,25 @@ def _layout_guide(w, active):
         _set(w, ident, 'setHeight', height)
 
 
+def paint_guide_notice(w, data):
+    key = ''
+    if w._development_blocked is None:
+        if data.loading:
+            key = 'live_loading'
+        elif data.state is not None and data.state.value not in ('ready', 'empty'):
+            key = STATUS_KEYS[data.state.value]
+        elif data.stale:
+            key = 'guide_saved_listings'
+    w._label(114, w.t(key) if key else '')
+
+
 def paint_clock(w, *, visible=None):
     """Refresh the header clock and live marker on the owner status tick."""
     guide = w.guide
     now = w.utc_now() if w._live_session is not None else guide.repository.now
     w._label(CLOCK, getattr(w, 'time_display', DEFAULT_TIME).clock(now, None))
     if visible is None:
-        visible = w._render_memo.values.get((w._chrome.control(RANGE), 'setVisible')) == (True,)
+        visible = w._render_memo.values.get((w._chrome.control(DAY), 'setVisible')) == (True,)
     x, width = None, 0
     if visible:
         start, end = guide.repository.horizon
@@ -123,17 +164,19 @@ def paint_clock(w, *, visible=None):
                 x = min(x, right - 1)
                 width = min(4, right - x)
     if x is not None and width > 0:
-        _set(w, NOW, 'setPosition', x, ROW_TOP - 6)
+        region = w._chrome.guide_region
+        row_top = ROW_TOP + guide_inset(region)
+        _set(w, NOW, 'setPosition', x, row_top - 6)
         _set(w, NOW, 'setWidth', width)
         # Draw dashes in the bottom gutter of each row instead of painting
         # a foreground line through programme letters. Never change the cells.
         apply = w._render_memo.best_effort
-        count = min(guide.rows, len(guide.channels))
+        count = min(guide.rows, len(guide.channels) - guide.top, GUIDE_ROWS - (region == 'pane'))
         for row, tick in enumerate(w._ensure_guide_ticks(count)):
             if row >= count:
                 apply(tick, 'setVisible', False)
                 continue
-            placed = all((apply(tick, 'setPosition', x, ROW_TOP + (row + 1) * ROW_PITCH - 5),
+            placed = all((apply(tick, 'setPosition', x, row_top + (row + 1) * ROW_PITCH - 5),
                           apply(tick, 'setWidth', width), apply(tick, 'setHeight', 4)))
             apply(tick, 'setVisible', placed)
     else:
@@ -155,8 +198,10 @@ def paint_source_notice(w):
 
 def paint_guide(w, retained):
     guide = w.guide
+    region = w._chrome.guide_region
+    inset = guide_inset(region)
     live = w._live_session is not None
-    hittable = not retained and w._guide_runtime.ready
+    hittable = region != 'tabs' and not retained and w._guide_runtime.ready
     group = display_text(group_label(w.strings, guide.group), 100, w.strings) or w.t('unknown')
     if guide.source_filter is not None:
         group = w.t('guide_source_group', group=group, source=_source_label(w, guide.source_filter))
@@ -164,13 +209,14 @@ def paint_guide(w, retained):
     end = min(guide.viewport + guide.span, horizon_end)
     w._label(RANGE, group)
     w._label(DAY, getattr(w, 'time_display', DEFAULT_TIME).date(guide.viewport, None))
-    for ident in (TITLE, METADATA, DESCRIPTION, RANGE, RATINGS, LOCAL_MATCH, DAY, STATION, EPISODE, AIRING_END,
+    _set(w, RANGE, 'setVisible', region != 'tabs')
+    for ident in (TITLE, METADATA, RATINGS, LOCAL_MATCH, DAY, STATION, EPISODE, AIRING_END,
                   *range(140, 144)):
         _set(w, ident, 'setVisible', True)
     axis_right = timeline_x(end, guide.viewport, guide.span)
     for index, (x, caption) in enumerate(time_axis(guide.viewport, guide.span, horizon_end=end,
                                                    time_display=getattr(w, 'time_display', None))):
-        _set(w, 140 + index, 'setPosition', x + AXIS_INSET, AXIS_TOP)
+        _set(w, 140 + index, 'setPosition', x + AXIS_INSET, AXIS_TOP + inset)
         _set(w, 140 + index, 'setWidth', max(0, min(GRID_WIDTH // 4, axis_right - x) - AXIS_INSET))
         w._label(140 + index, caption)
 
@@ -180,8 +226,11 @@ def paint_guide(w, retained):
     cursor_row = None
     painted = []
     for cell in cells:
+        if region == 'pane' and cell.row == GUIDE_ROWS - 1:
+            continue
         x, y, width, height = cell_rect(cell, guide.viewport, guide.span, cell.row in split_rows,
                                         horizon_end=horizon_end)
+        y += inset
         if width:
             painted.append((cell, (x, y, width, height)))
             if hittable and not cell.overflow:
@@ -193,9 +242,10 @@ def paint_guide(w, retained):
                 cursor_row = cell.row
     channels = guide.channels[guide.top:guide.top + guide.rows]
     for index in range(guide.rows):
-        _set(w, 120 + index, 'setVisible', index < len(channels))
-        _set(w, 126 + index, 'setVisible', index < len(channels))
-        if index < len(channels):
+        shown = index < len(channels) and not (region == 'pane' and index == GUIDE_ROWS - 1)
+        _set(w, 120 + index, 'setVisible', shown)
+        _set(w, 126 + index, 'setVisible', shown)
+        if shown:
             name, source = _station(w, channels[index])
             w._label(120 + index, '› ' + name if index == cursor_row else name)
             w._label(126 + index, source)
@@ -213,9 +263,10 @@ def paint_guide(w, retained):
              cell.event_id is None, gutter=0, caption_top=3 if cell.row in split_rows else 22)
     paint_clock(w, visible=True)
     _context(w, retained)
+    if region == 'grid' and (retained or not channels):
+        w._label(115, w.t('guide_empty_keys'))
     if limited:
         w._label(113, w.t('guide_dense_notice'))
-    w._label(115, w.t('guide_pane_keys'))
 
 
 def _station(w, channel):
@@ -228,17 +279,23 @@ def _station(w, channel):
 def _listing_time(w, seconds):
     if 0 <= seconds <= MAX_EVENT_TIME:
         try:
-            formatter = getattr(w, 'time_display', None)
-            return formatter.stamp(seconds) if formatter is not None else time_label(seconds)
+            return getattr(w, 'time_display', DEFAULT_TIME).stamp(seconds)
         except (OverflowError, OSError, ValueError):
             pass  # Even a valid UTC end may overflow in the local time zone.
     return w.t('time_unavailable')
 
 
+def _local_facts(w, event):
+    match = getattr(getattr(w, '_guide_input', None), 'match', None)
+    getter = getattr(match, 'facts_for', None)
+    result = getter(event) if getter is not None else None
+    return result if type(result) is LocalFacts else None
+
+
 def _context(w, retained):
     guide = w.guide
     channel = guide.channel(guide.selection.channel)
-    title = body = station = metadata = airing_end = episode = ratings = ''
+    title = station = metadata = airing_end = episode = ''
     if retained:
         title = w.t('guide_retained_status', status=w.t('guide_unavailable' if w._guide_runtime.error else 'preparing_guide'))
     elif channel is None:
@@ -250,28 +307,54 @@ def _context(w, retained):
             gap = station_label(channel, strings=w.strings)
             title = gap or w.t('no_listing_selected')
             metadata = _listing_time(w, guide.selection.anchor)
-            body = w.t('guide_station_detail' if gap else 'temporal_gap')
         else:
             title = display_text(event.title, 180, w.strings) or w.t('untitled')
             metadata = _listing_time(w, event.start)
             airing_end = (w.t('guide_airing_end', end=_listing_time(w, event.end))
                           if event.end is not None else w.t('unknown_end'))
             episode = display_text(event.episode_title, 80, w.strings)
-            cue = subtitle_line(event.facts, w.strings)
+            facts = _local_facts(w, event)
+            genres = getattr(facts, 'genres', ())
+            displayed = replace(event.facts, genres=genres) if type(genres) is tuple and genres else event.facts
+            cue = subtitle_line(displayed, w.strings)
             episode = ' · '.join(filter(None, (cue, episode if episode != title else '')))
-            rating = display_text(event.content_rating, 24, w.strings)
-            quality = event.quality_rating
-            score = (w.t('guide_quality_rating', rating=f'{quality:g}')
-                     if type(quality) in (int, float) and 0 < quality <= 100 else '')
-            ratings = '  ·  '.join(filter(None, (rating, score)))
-            body = display_text(event.description, 360, w.strings) or w.t('no_description')
     w._label(TITLE, title)
     w._label(METADATA, metadata)
     w._label(AIRING_END, airing_end)
     w._label(STATION, station)
     w._label(EPISODE, episode)
+
+
+def clear_preview(w):
+    # Withdraw old text before the next airing's title can be published.
+    _set(w, DESCRIPTION, 'setVisible', False)
+    _set(w, DESCRIPTION, 'setText', '')
+    w._label(RATINGS, '')
+
+
+def paint_preview(w, retained=False):
+    guide = w.guide
+    body = ratings = ''
+    channel = guide.channel(guide.selection.channel) if not retained else None
+    if channel is not None:
+        event = guide.selected_event()
+        if event is None:
+            gap = station_label(channel, strings=w.strings)
+            body = w.t('guide_station_detail' if gap else 'temporal_gap')
+        else:
+            facts = _local_facts(w, event)
+            rating = display_text(getattr(facts, 'mpaa', None) or event.content_rating, 24, w.strings)
+            value = getattr(facts, 'rating', None)
+            quality = event.quality_rating
+            if type(value) in (int, float) and 0 <= value <= 10:
+                score = w.t('guide_kodi_rating', rating=f'{value:.1f}')
+            else:
+                score = (w.t('guide_quality_rating', rating=f'{quality:g}')
+                         if type(quality) in (int, float) and 0 < quality <= 100 else '')
+            ratings = '  ·  '.join(filter(None, (rating, score)))
+            body = display_text(event.description, 360, w.strings) or w.t('no_description')
+    _set(w, DESCRIPTION, 'setVisible', _set(w, DESCRIPTION, 'setText', body))
     w._label(RATINGS, ratings)
-    _set(w, DESCRIPTION, 'setText', body)
 
 
 def day_choices(start: int, end: int, zone: tzinfo | None = None, *,
@@ -289,7 +372,7 @@ def day_choices(start: int, end: int, zone: tzinfo | None = None, *,
         stamp = local_stamp(slot, zone)
         day = stamp.date()
         if day not in grouped:
-            label = time_display.date(slot, zone) if time_display is not None else stamp.strftime('%a %d %b %Y')
+            label = time_display.date(slot, zone) if time_display is not None else stamp.strftime('%a %d %b %y')
             grouped[day] = (label, [])
         grouped[day][1].append(slot)
     return tuple((day, label, tuple(slots)) for day, (label, slots) in grouped.items())

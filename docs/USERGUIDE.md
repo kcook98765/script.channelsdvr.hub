@@ -89,19 +89,15 @@ return to Dashboard and stale statistics with automatic refresh disabled still w
 
 ## Browsing and playback
 
-- Press **OK** on a Guide programme or click its tile to focus **Details**
-  in the lower pane. Use **Left/Right** to move between buttons and **Up**,
-  **Down**, or **Back** to return to the same listing and timeline position.
-  Press **Info** to open details directly. Open **Programme actions** from
-  the pane or with the context key to **Watch**, **Schedule** when allowed,
-  **Search programmes**, or jump to Now, Date/time, or a channel collection.
-- Open **Details** on a Guide programme. If the current Kodi video library
-  has a possible match, press **Right** to reach **Kodi library copies…**. Choose **View Kodi
-  copy details** or **Play Kodi copy** (Kodi uses its normal player). A match
-  is based on title, not edition; choose a specific result when several match.
-  For TV, the show and episode title must both match. A show-only match never
-  plays a random episode. Kodi library copies are separate from Channels
-  DVR recordings and Watch Live, and Kodi media paths stay with Kodi.
+- Press **OK** on a Guide listing to expand its actions with **Watch**
+  focused. **Left/Right** selects an action; **Up**, **Down**, or **Back**
+  collapses the pane and returns to the same listing. Back from the grid
+  reveals the Hub tabs, and choosing Guide resumes the same listing.
+- Choose the programme's **Info** button or press the remote's **Info** key.
+  If a local copy is verified, press **Right** for **Kodi library copies…**
+  to view or explicitly play the match. TV episodes never fall back to a
+  same-title movie. **Episodes** opens the Kodi series list if the show is
+  matched. Library copies are separate from DVR recordings and live TV.
 - Browse recordings by show, season and episode, Recent or Movies, or search
   loaded data locally. DVR, Imported and Unknown provenance stay distinct.
 - **OK opens details by default in the Library.** An explicit Play action can

@@ -1,11 +1,12 @@
 """Explicit, title-scoped Kodi library browsing and playback; never a DVR call."""
 from dataclasses import dataclass
 from threading import Event, Thread
+import re
 
-from .guide_library_match import EPISODES, MOVIES, SHOWS, _clean, _key, _library_rows, rpc_result
+from .guide_library_match import EPISODES, SHOWS, _clean, _key, _library_rows, movie_evidence, rpc_result
 from .pass_browser import display_text
-from .ui_menu import command, select
-from .ui_modal import dialog_for, modal_input
+from .ui_menu import command
+from .ui_modal import dialog_for, modal_call, modal_input
 
 
 @dataclass(frozen=True)
@@ -17,6 +18,7 @@ class LibraryCopy:
     show: str = ''
     season: int | None = None
     episode: int | None = None
+    original_title: str = ''
 
     @property
     def field(self):
@@ -37,8 +39,9 @@ def _number(row, key, low, high):
     return n if type(n) is int and low <= n <= high else None
 
 
-def _movie(row):
-    return LibraryCopy(_clean(row['title']), row['movieid'], year=_number(row, 'year', 1, 9999))
+def _movie(row, original_title=''):
+    return LibraryCopy(_clean(row['title']), row['movieid'],
+                       year=_number(row, 'year', 1, 9999), original_title=original_title)
 
 
 def _episode(row, show, show_id):
@@ -48,19 +51,23 @@ def _episode(row, show, show_id):
                        season=_number(row, 'season', 0, 9999), episode=_number(row, 'episode', 0, 9999))
 
 
-def candidates(rpc, title, subtitle):
-    """Exact title only; all candidates require an explicit human choice to play."""
+def candidates(rpc, title, subtitle, release_year=None, *, verified_kind=None):
+    """All candidates require an explicit human choice to play."""
     title, subtitle = _clean(title), _clean(subtitle)
     if not title:
         return (), 'local_match_unavailable'
     shows, total = _library_rows(rpc, SHOWS, title)
     if total > len(shows):
         return (), 'library_copy_too_many'
-    if shows or (subtitle and _key(subtitle) != _key(title)):
-        if not shows:
-            return (), 'library_copy_none'
+    if (verified_kind == 'movie' and shows) or (verified_kind == 'episode' and total != 1):
+        return (), 'local_match_ambiguous'
+    if shows:
         if not subtitle or _key(subtitle) == _key(title):
             return (), 'library_copy_show_only'
+        if verified_kind == 'episode':
+            movies = movie_evidence(rpc, title, release_year, check_show=False)
+            if movies.matches or movies.incomplete or movies.uncertain:
+                return (), 'local_match_ambiguous'
         copies = []
         for show in shows:
             rows, total = _library_rows(rpc, EPISODES, subtitle, show['tvshowid'],
@@ -69,29 +76,68 @@ def candidates(rpc, title, subtitle):
                 return (), 'library_copy_too_many'
             copies.extend(_episode(row, show['title'], show['tvshowid']) for row in rows)
         return tuple(copies), 'library_copy_show_only'
-    rows, total = _library_rows(rpc, MOVIES, title, extra=('year',), cap=6)
-    if total > len(rows):
-        return (), 'library_copy_too_many'
-    return tuple(_movie(row) for row in rows), 'library_copy_none'
+    # A subtitle on an unclassified airing is not enough to assume a film.
+    # Known movies may have broadcaster subtitles; known episodes never fall back.
+    if verified_kind != 'movie' and subtitle and _key(subtitle) != _key(title):
+        return (), 'library_copy_none'
+    movies = movie_evidence(rpc, title, release_year)
+    if movies.incomplete or movies.uncertain or movies.show_collision:
+        return (), 'local_match_unavailable'
+    return tuple(_movie(row, alias) for row, alias in movies.matches), 'library_copy_none'
 
 
-def current_copy(rpc, copy, *, plot=False):
+def current_copy(rpc, copy, *, plot=False, native=False):
+    if type(copy.ident) is not int or not 0 < copy.ident <= 2147483647:
+        raise ValueError('invalid library id')
     episode = copy.show_id is not None
     method, key, properties = ('VideoLibrary.GetEpisodeDetails', 'episodedetails',
                               ['title', 'tvshowid', 'showtitle', 'season', 'episode']) if episode else (
                               'VideoLibrary.GetMovieDetails', 'moviedetails', ['title', 'year'])
-    if plot:
+    if plot or native:
         properties.append('plot')
+    if native:
+        properties.append('file')
+    if copy.original_title:
+        properties.append('originaltitle')
     result = rpc_result(rpc, method, {copy.field: copy.ident, 'properties': properties})
     row = result.get(key) if isinstance(result, dict) else None
     if (not isinstance(row, dict) or type(row.get(copy.field)) is not int or row[copy.field] != copy.ident
             or _key(row.get('title')) != _key(copy.title)
             or (episode and _key(row.get('showtitle')) != _key(copy.show))):
         raise ValueError('library copy changed')
-    fresh = (_episode(row, copy.show, copy.show_id) if episode else _movie(row))
+    alias = _clean(row.get('originaltitle')) if copy.original_title else ''
+    fresh = (_episode(row, copy.show, copy.show_id) if episode else _movie(row, alias))
     if fresh != copy:
         raise ValueError('library copy changed')
-    return row.get('plot') if plot else True
+    return row if native else row.get('plot') if plot else True
+
+
+def _native_info(w, gui, copy, detail, plot):
+    # Accept file paths from the freshly verified library row. Plugin, HTTP and
+    # other executable or streaming URLs are ineligible for this native handoff.
+    path = detail.get('file')
+    if (type(path) is not str or not 0 < len(path) <= 4096 or not path.isprintable()
+            or '|' in path or not re.match(r'^(?:/(?!/)|[A-Za-z]:[\\/]|smb://[^/]+/|nfs://[^/]+/)', path)):
+        return False
+    try:
+        item = gui.ListItem(label=copy.title, path=path, offscreen=True)
+        tag = item.getVideoInfoTag()
+        tag.setDbId(copy.ident)
+        tag.setMediaType('episode' if copy.show_id is not None else 'movie')
+        tag.setTitle(copy.title)
+        tag.setPlot(plot)
+        tag.setFilenameAndPath(path)
+        if copy.year is not None:
+            tag.setYear(copy.year)
+        if copy.show_id is not None:
+            tag.setTvShowTitle(copy.show)
+            if copy.season is not None:
+                tag.setSeason(copy.season)
+            if copy.episode is not None:
+                tag.setEpisode(copy.episode)
+        return modal_call(w, gui.Dialog().info, item) is True
+    except Exception:
+        return False
 
 
 class LibraryActions:
@@ -123,13 +169,14 @@ class LibraryActions:
                 return None
             return result[0] if done.wait(self.wait) else None
 
-    def preview(self, w, event):
+    def preview(self, w, event, *, verified_kind=None):
         if not callable(self.rpc):
             return ()
-        result = self._read(w, lambda rpc: candidates(rpc, event.title, event.episode_title))
+        result = self._read(w, lambda rpc: candidates(
+            rpc, event.title, event.episode_title, event.facts.release_year, verified_kind=verified_kind))
         return result[0] if result is not None else ()
 
-    def show(self, w, gui, copies, current):
+    def show(self, w, gui, copies, current, *, native=False):
         w._dispatcher.assert_owner()
         if not copies or not current():
             return
@@ -145,17 +192,21 @@ class LibraryActions:
         else:
             copy = copies[0]
         action = command((('view', ''), ('play', '')), dialog.select(
-            copy.caption(w), [w.t('library_copy_view'), w.t('library_copy_play')]))
+            copy.caption(w), [w.t('library_copy_native' if native else 'library_copy_view'),
+                              w.t('library_copy_play')]))
         if action is None or not current():
             return
-        detail = self._read(w, lambda rpc: current_copy(rpc, copy, plot=action == 'view') or '')
+        detail = self._read(w, lambda rpc: current_copy(
+            rpc, copy, plot=action == 'view', native=native and action == 'view') or '')
         if not current():
             return
         if detail is None:
             dialog.ok(w.t('guide_library_copies'), w.t('library_copy_changed'))
         elif action == 'view':
-            plot = display_text(detail, 3500, w.strings) or w.t('no_description')
-            dialog.textviewer(copy.caption(w), plot)
+            plot = display_text(detail.get('plot') if native else detail, 3500, w.strings) or w.t('no_description')
+            if not native or not _native_info(w, gui, copy, detail, plot):
+                if current():
+                    dialog.textviewer(copy.caption(w), plot)
         elif detail is True and w._owns_playback_foreground():
             # Only a freshly revalidated Kodi DB id from an expressly selected copy.
             # Not a DVR playback request, path, addon URL, or arbitrary command.

@@ -22,8 +22,10 @@ from .guide_fixture_data import FixtureMode as FixtureMode
 from .guide_gap import show_station_gap
 from .guide_render import RenderMemo, draw
 from .guide_screen import (
-    LOCAL_MATCH, hide_guide, paint_clock, paint_empty_guide, paint_guide, paint_source_notice, prepare_guide, station_rows,
+    hide_guide, paint_clock, paint_empty_guide, paint_guide, paint_guide_notice, paint_source_notice,
+    prepare_guide, station_rows,
 )
+from .guide_interaction import GuideInteraction
 from .guide_library_match import IdleLibraryMatch
 from .guide_library_actions import LibraryActions
 from .guide_fixtures import cancel_large, install_fixture, tick_large
@@ -82,7 +84,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
         self.time_display = kwargs.pop('time_display', DEFAULT_TIME)
         start_view = launch_view(requested_view or 'Dashboard')
         super().__init__(*args, **kwargs)
-        self._dispatcher = UiDispatcher()
+        self._dispatcher = UiDispatcher(guide_directions=(LEFT, RIGHT, UP, DOWN), back_actions=(BACK, NAV_BACK))
         self._closed = False
         self._paint_pending = False
         self._addon: SettingsProtocol | None = None
@@ -138,10 +140,8 @@ class ChannelsWindow(xbmcgui.WindowXML):
         self._dvr = DvrUI(self)
         self._guide_runtime = GuideRuntime(self)
         self._artwork_ui = ArtworkUI(self)
-        self._guide_library_match = IdleLibraryMatch(getattr(xbmc, "executeJSONRPC", None))
-        self._guide_match_text = None
+        self._guide_input = GuideInteraction(self, xbmcgui, IdleLibraryMatch(getattr(xbmc, "executeJSONRPC", None)))
         self._library_actions = LibraryActions(getattr(xbmc, "executeJSONRPC", None))
-        self._guide_match_enabled = None
         self._playback_ui = PlaybackUI(self)
         self._dashboard_ui = DashboardUI(self, timestamp=self._dashboard_timestamp)
         self._chrome = WindowChrome(self, theme=self.theme)
@@ -165,6 +165,10 @@ class ChannelsWindow(xbmcgui.WindowXML):
 
     def onClick(self, control_id):
         self._dispatcher.post(('chrome', self._chrome.capture(control_id)))
+
+    def onFocus(self, control_id):
+        if not self._chrome.capture_grid_focus(control_id):
+            self._dispatcher.leave_guide_grid()
 
     @property
     def view(self) -> str:
@@ -196,25 +200,30 @@ class ChannelsWindow(xbmcgui.WindowXML):
         if monotonic() >= self._dvr_permissions_tick:
             self._refresh_dvr_permissions()
         self._revoke_demo()
+        self._guide_input.publish_grid()
         for kind, value in self._dispatcher.dispatch():
             if self._closed:
                 break
+            if kind != 'guide_direction':
+                self._guide_input.flush_grid()  # Publish hit/command state before any ordinary input or modal.
             if kind == "initialize":
                 with modal_input(self):
                     self._initialize()
             elif not self._owns_input():
                 continue
             else:
-                if self.view == 'Guide':
-                    self._reset_guide_match()  # Clear even when a modal opens and closes in this input.
                 previous = self._hub_session.input_state()
-                if kind == "action":
+                if kind == 'guide_direction':
+                    self._guide_input.direction(value)
+                elif kind == "action":
                     self._handle_action(value)
                 elif kind == 'chrome':
                     cancel_large(self, 'click')
                     self._chrome.click(value, xbmcgui)
                 self._hub_session.note_input(previous)
+                self._guide_input.publish_grid()
         if not self._closed:
+            self._guide_input.flush_grid()  # Before worker publications can replace the current grid.
             changed = self._guide_runtime.poll()
             if self.initialized:
                 changed = self._hub_session.poll() or changed
@@ -223,7 +232,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
             changed = self._dashboard_ui.poll() or changed
             if not self._closed and (changed or self._paint_pending):
                 self.render()
-            self._poll_guide_match()
+            self._guide_input.poll()
         if not self._closed and self.initialized and self._live_session is not None and self.view not in ('Dashboard', 'Settings'):
             now = monotonic()
             if self._status_tick is None or now - self._status_tick >= 1:
@@ -232,10 +241,13 @@ class ChannelsWindow(xbmcgui.WindowXML):
                     self._search_ui.page()
                     if search_publication is not self._search_ui.publication:
                         self.render()
+                elif self.view == 'Guide':
+                    paint_guide_notice(self, self._current_data())
+                    paint_clock(self)
+                    if self._chrome.guide_record_changed():
+                        self.render()
                 else:
                     self._label(114, self._current_data().banner)
-                if self.view == 'Guide':
-                    paint_clock(self)
                 self._status_tick = now
         if not self._closed:
             self._recording_ui.poll()
@@ -257,7 +269,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
         self._dashboard_ui.close()
         self._playback_ui.close()
         self._artwork_ui.close()
-        self._guide_library_match.close()
+        self._guide_input.match.close()
         cancel_large(self, "window closed")
         self._recording_ui.close()
         self._storage_ui.close()
@@ -737,24 +749,24 @@ class ChannelsWindow(xbmcgui.WindowXML):
             return
         self._revoke_demo()
         started = perf_counter()
+        self._guide_input.before_render()
         self._render_memo.begin((self.view, self.guide, self._live_session,
                                  self._development_blocked, self.path))
         try:
             self._hit_plan = []
-            self._render()
+            retained = self._render()
             if self.view == 'Guide':
                 paint_source_notice(self)
             self._chrome.render(xbmcgui, tuple(self._hit_plan))
-            self._artwork_ui.update()
-            self._artwork_ui.draw(xbmcgui)
             self._render_memo.finish(self, xbmcgui)
+            self._guide_input.after_render(retained)
             self._paint_pending = False
         finally:
             self._render_memo.labels = None
             self.metrics.rendered((perf_counter() - started) * 1000,
                                   len(self.pool), self._visible_count)
 
-    def _render(self) -> None:
+    def _render(self) -> bool | None:
         if self.view == 'Guide':
             prepare_guide(self)
         else:
@@ -777,8 +789,14 @@ class ChannelsWindow(xbmcgui.WindowXML):
             self._search_ui.render()
             return
         data = self._current_data()
-        self._label(114, data.banner)
-        self._label(115, self.t('demo_footer') if self.demo_allowed() else self.t('listings_footer'))
+        if self.view == 'Guide':
+            paint_guide_notice(self, data)
+            keys = {'grid': 'guide_grid_keys', 'pane': 'guide_pane_keys', 'tabs': 'guide_tabs_keys'}
+            region = self._chrome.guide_region
+            self._label(115, self.t(keys[region]))
+        else:
+            self._label(114, data.banner)
+            self._label(115, self.t('demo_footer') if self.demo_allowed() else self.t('listings_footer'))
         if self.view == 'Settings':
             self._label(112, self.t('connection'))
             session = self._live_session
@@ -804,6 +822,8 @@ class ChannelsWindow(xbmcgui.WindowXML):
         if not data.can_browse and not (self.view == 'Guide' and station_rows(self, data)) and not retained:
             if self.view == 'Guide':
                 paint_empty_guide(self)
+                if self._chrome.guide_region == 'grid':
+                    self._label(115, self.t('guide_empty_keys'))
             self._ensure_pool(0)
             if self._development_blocked is not None or (self._live_session is None and not self.demo_allowed()):
                 state = 'not_connected'
@@ -829,6 +849,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
             return
         if self.view == 'Guide':
             paint_guide(self, retained)
+            return retained
         else:
             rows = self._rows()
             selected = self._render_rows(rows)
@@ -871,7 +892,8 @@ class ChannelsWindow(xbmcgui.WindowXML):
             if show_station_gap(self, channel, dialog_for(self, xbmcgui)):
                 return
         if not data.can_browse:
-            dialog_for(self, xbmcgui).ok(self.t('demo_status') if self.demo_allowed() else self.t('connection'), data.message)
+            message = self.t('guide_unavailable') if self.view == 'Guide' else data.message
+            dialog_for(self, xbmcgui).ok(self.t('demo_status') if self.demo_allowed() else self.t('connection'), message)
             return
         if self.view == "Guide":
             event = self.selected_indexed_event()
@@ -898,42 +920,9 @@ class ChannelsWindow(xbmcgui.WindowXML):
     def selected_indexed_event(self, event: Event | None = None) -> Event | None:
         return self._guide_runtime.selected(event)
 
-    def _set_guide_match(self, label):
-        if self._guide_match_text != label:
-            self._guide_match_text = label
-            self._label(LOCAL_MATCH, label)
-
-    def _reset_guide_match(self):
-        self._guide_library_match.invalidate()
-        if self.initialized and self._guide_match_text:
-            self._set_guide_match('')
-
-    def _poll_guide_match(self):
-        if not self.initialized:
-            return
-        if (self.view != 'Guide' or not self._owns_playback_foreground()
-                or not self._guide_runtime.ready or CONTENT != self._chrome.focus()):
-            self._reset_guide_match()
-            self._guide_match_enabled = None
-            return
-        if self._guide_match_enabled is None:
-            try:
-                self._guide_match_enabled = self.get_setting('guide_local_library_match') is True
-            except (AttributeError, RuntimeError, ValueError, TypeError):
-                self._guide_match_enabled = False
-        if not self._guide_match_enabled:
-            return
-        # Art/Guide redraws can be asynchronous. Require the exact published
-        # cell on the current grid and re-check the result against the same event.
-        event = self.guide.selected_event()
-        if event is None or not self._chrome.guide_airing_visible(event):
-            self._reset_guide_match()
-            return
-        key = self._guide_library_match.poll(event)
-        self._set_guide_match(self.t(key) if key else '')
-
     def _show_event_details(self, event: Event) -> None:
-        show_event_details(self, event, dialog_for(self, xbmcgui), gui=xbmcgui)
+        show_event_details(self, event, dialog_for(self, xbmcgui), gui=xbmcgui,
+                           native=self.view == 'Guide' and self._chrome.guide_region == 'pane')
 
     def _set_search_query(self, text: str) -> None:
         normalized = normalize_query(text)
@@ -972,7 +961,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
         index = self._selected_position(rows)
         return index == 0 if action_id == UP else index >= len(rows) - 1
 
-    def _navigate(self, action_id: int, *, page=False) -> None:
+    def _navigate(self, action_id: int, *, page=False, defer_guide=False) -> None:
         self._playback_ui.cancel()
         started = perf_counter()
         try:
@@ -992,23 +981,29 @@ class ChannelsWindow(xbmcgui.WindowXML):
                 self.render()
                 return
             if self.view == "Guide":
-                if action_id in (1, 2):
+                before = self.guide.bookmark()
+                if action_id in (LEFT, RIGHT):
                     if live_guide and self._live_session is not None and self._live_session.loading:
                         anchor = (self._intended_anchor if self._intended_anchor is not None
                                   else self.guide.selection.anchor)
-                        self._request_live(anchor + (-1800 if action_id == 1 else 1800))
+                        self._request_live(anchor + (-1800 if action_id == LEFT else 1800))
                     else:
-                        before = self.guide.selection
-                        self.guide.horizontal(-1 if action_id == 1 else 1)
-                        after = self.guide.selection
-                        if live_guide and before == after:
+                        self.guide.horizontal(-1 if action_id == LEFT else 1)
+                        if live_guide and before[1] == self.guide.selection:
+                            self._guide_input.flush_grid()
                             start, end = self.repository.horizon
-                            target = start - 1800 if action_id == 1 else end
+                            target = start - 1800 if action_id == LEFT else end
                             self._request_live(max(0, target))
                 elif page:
                     self.guide.page(-1 if action_id == UP else 1)
                 else:
                     self.guide.vertical(-1 if action_id == UP else 1)
+                moved = before != self.guide.bookmark()
+                if moved:
+                    self._guide_input.hold_preview()
+                if defer_guide and self._guide_runtime.ready:
+                    self._guide_input.grid_dirty |= moved
+                    return
             elif action_id in (UP, DOWN):
                 rows = self._rows()
                 self._select_list(rows, self._selected_position(rows) + (PAGE_ROWS if page else 1) * (-1 if action_id == UP else 1))

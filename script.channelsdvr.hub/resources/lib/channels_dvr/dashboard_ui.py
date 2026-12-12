@@ -6,6 +6,7 @@ from .dashboard_models import DashboardState
 from .dashboard_worker import DashboardWorker
 from .build_status_ui import current as current_status, fresh as fresh_status
 from .metadata_http import valid_status_sample
+from .time_display import short_year_pattern
 
 
 def refresh_seconds(value):
@@ -16,7 +17,7 @@ def refresh_seconds(value):
 def format_timestamp(stamp, region=None):
     """Local absolute time; optional Kodi region provider is adapter-injected."""
     local = datetime.fromtimestamp(stamp).astimezone()
-    fallback = '%Y-%m-%d %H:%M:%S %z'
+    fallback = '%y-%m-%d %H:%M:%S %z'
     if region is not None:
         try:
             date, clock = region('dateshort'), region('time')
@@ -27,7 +28,7 @@ def format_timestamp(stamp, region=None):
                 # Reject unknown directives/control characters, not regional text.
                 remainder = re.sub(r'%[-#]?[aAbBdeHIjmMpSUwWxXyYzZ%]', '', pattern)
                 if '%' not in remainder and not any(ord(c) < 32 for c in pattern):
-                    return local.strftime(pattern + ('' if '%z' in pattern else ' %z'))
+                    return local.strftime(short_year_pattern(pattern) + ('' if '%z' in pattern else ' %z'))
         except (RuntimeError, AttributeError, TypeError, ValueError, OverflowError):
             pass
     return local.strftime(fallback)

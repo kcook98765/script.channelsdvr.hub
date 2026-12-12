@@ -4,6 +4,9 @@ from contextlib import nullcontext
 
 def modal_input(window):
     # The operation presenters are also used with standalone fake owners.
+    guide_input = getattr(window, '_guide_input', None)
+    if guide_input is not None:
+        guide_input.flush_grid()
     dispatcher = getattr(window, '_dispatcher', None)
     scope = getattr(dispatcher, 'modal_input', None)
     return scope() if scope is not None else nullcontext()

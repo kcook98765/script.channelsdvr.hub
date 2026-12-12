@@ -90,11 +90,35 @@ Do not run it under the public runner's subprocess-forbidding guard or confuse i
 fixture commits with changes to the source repository. Static checks require a
 matched Omega interpreter, Kodistubs and checker/cache; `--branch omega` alone does
 not select stubs. For private qualification use the exact reviewed, committed
-add-on root (currently numeric `0.3.1`), checking for retained-version
+add-on root, checking for retained-version
 collisions first. Preserve the add-on ID, profile and operation history. Source/ZIP
 digests and native evidence stay private. Static/fake-GUI passes are not native
 qualification or a release; prior `0.1.2` / `0.1.3~issue4` evidence does not qualify
 the combined candidate.
+
+## Guide grid pacing in the 0.3.2 candidate
+
+The owner tags directional callbacks for the ready, focused Guide grid. It
+keeps up to four recent directions per consecutive queued run and drops grid
+directions older than 150 ms based on entry into the Python mailbox. Directions
+are applied individually in order, including reversals, and the owner redraws
+once for the resulting grid before handling the next ordinary command. A Back
+action revokes the trailing run, including its unapplied commands in the current
+owner batch. Click and Select retain the activation captured from the painted
+controls. Focus and view transitions invalidate earlier grid directions.
+
+The resulting frame updates title, station, episode, and airing times. The
+owner clears the old synopsis and poster before publishing the new title and
+settles the preview about 200 ms after the last move. The optional Kodi library
+hint remains subject to exact airing and grid focus checks, and can complete
+later. Channel logos follow the visible rows throughout the scroll.
+
+The guarded tests exercise Python mailbox bounds and ordering, owner redraw
+counts, click authority and preview assignments with fake Kodi controls. Kodi
+delivers focus and action callbacks through its own queue, so Python has no
+timestamp for time already spent there. Native callback timing, perceived
+scrolling speed, and asynchronous texture delivery still need an A/B run.
+See [Kodi 21.3 WindowXML callback dispatch](https://github.com/xbmc/xbmc/blob/21.3-Omega/xbmc/interfaces/legacy/WindowXML.cpp#L272-L350).
 
 ## Test boundaries
 

@@ -172,8 +172,22 @@ def _display_list(value, limit):
     return tuple(output.values())
 
 
+def _airing_kind(airing):
+    categories = _display_list(airing.get('Categories'), 24)
+    if 'Movie' in categories:
+        return 'movie'
+    season = _display_number(airing.get('SeasonNumber'), 0, 999)
+    episode = _display_number(airing.get('EpisodeNumber'), 1, 9999)
+    series_id = _guide_display_text(airing.get('SeriesID'), 256)
+    if ('Series' in categories or (season is not None and episode is not None)
+            or (series_id and (episode is not None or _guide_display_text(airing.get('EpisodeTitle'), 160)))):
+        return 'series'
+    return None
+
+
 def _airing_facts(airing, *, description=False):
     return AiringFacts(
+        kind=_airing_kind(airing),
         release_year=_display_number(airing.get('ReleaseYear'), 1870, 2200),
         genres=_display_list(airing.get('Genres'), 3),
         season=_display_number(airing.get('SeasonNumber'), 0, 999),

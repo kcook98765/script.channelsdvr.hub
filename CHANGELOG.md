@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.3.7 ALPHA for Kodi 21 Omega
+
+- Keep Guide Info, focused metadata and local playback scoped to the correct media type. A TV entry cannot link to an unrelated same-title movie.
+
+## 0.3.6 private qualification build
+
+- Other Times can widen its search through the Channels DVR XMLTV guide export, with explicit time, byte, and result limits. Export rows are read-only.
+
+## 0.3.4 private design candidate for Kodi 21 Omega
+
+- Open Guide directly in the listings with a taller programme pane. Back reveals
+  the Hub tabs, and selecting Guide resumes the same channel, airing and scroll.
+- Expand the pane over the last grid row on OK or click. Use the full-width
+  action strip, including Kodi copy when a single local match has been verified.
+- Show numeric time zone offsets when local clock times repeat by default.
+
+## 0.3.2 local alpha candidate for Kodi 21 Omega
+
+- Batch rapid Guide grid moves into one redraw per burst segment and discard stale directions. Back can interrupt a queued run.
+- Update the focused listing text on each redraw. Show its poster, ratings, synopsis and optional Kodi library match after about 200 ms of quiet. Channel logos remain visible while scrolling.
+
 ## 0.3.1 ALPHA for Kodi 21 Omega
 
 - Redesigned the full-screen Guide with a compact timeline and a larger programme pane.
