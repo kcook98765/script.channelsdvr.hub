@@ -253,11 +253,12 @@ class MetadataRepositoryTests(unittest.TestCase):
                 self.assertEqual([f.name for f in fields(DevelopmentSnapshot)],
                                  ["namespace", "version", "fetched_at", "horizon", "channels",
                                    "events", "recordings", "jobs", "artwork", "channel_source_ids", "guide_job_flags"])
-                art_field, source_field = fields(DevelopmentSnapshot)[-2:]
+                art_field, source_field, flags_field = fields(DevelopmentSnapshot)[-3:]
                 self.assertFalse(art_field.compare)
                 self.assertFalse(art_field.repr)
                 self.assertTrue(art_field.kw_only)
                 self.assertTrue(source_field.kw_only)
+                self.assertTrue(flags_field.kw_only)
                 self.assertEqual(snapshot.channel_source_ids, ('source-a',) if inventory else ())
                 with self.assertRaises(FrozenInstanceError):
                     setattr(snapshot, "namespace", "other")
@@ -512,3 +513,30 @@ class GuideJobFlagsTests(unittest.TestCase):
     def test_previous_failed_or_cancelled_job_is_never_positive(self):
         for flags in ({'failed': True}, {'cancelled': True}, {'completed': True}):
             self.assertFalse(self.snapshot(self.row(**flags))[0].guide_job_flags)
+
+    def test_positive_guide_index_proof_and_fresh_jobs_are_both_required(self):
+        from channels_dvr.guide_index import IndexInput, build_index
+        from channels_dvr.live_loader import LoadResult
+        from channels_dvr.live_session import LiveDataSession
+
+        client = FakeClient()
+        client.jobs = [self.row()]
+        client.windows = [[guide()]]
+        snapshot = replace(load_metadata(client, time_s=NOW), fetched_at=NOW)
+        now = [NOW]
+        session = LiveDataSession(snapshot.namespace, snapshot.version, clock=lambda: now[0])
+        ticket = object()
+        session.begin(1, NOW, 1, index_ticket=ticket)
+        self.assertTrue(session.apply(LoadResult(1, NOW, 1, snapshot, None)))
+        origin = session.guide_origin
+        self.assertIsNotNone(origin)
+        source = IndexInput(origin.events, origin.channels, origin.namespace, origin.version,
+                            origin.horizon, origin.fetched_at, 1, ticket, origin.owner, 1)
+        product = build_index(source)
+        self.assertEqual(session.guide_job_flags(product), snapshot.guide_job_flags)
+        self.assertTrue(session.guide_job_flags(product))
+        self.assertFalse(session.guide_job_flags(build_index(replace(source, ticket=object()))))
+        now[0] += 301
+        self.assertFalse(session.guide_job_flags(product))
+        session.begin(2, NOW, 1)
+        self.assertFalse(session.guide_job_flags(product))
