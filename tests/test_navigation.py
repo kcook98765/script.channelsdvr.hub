@@ -3381,6 +3381,39 @@ class NavigationTests(unittest.TestCase):
         worker.submit.assert_called_with('cancel', token=21, confirmed=True, event=event, job_id=job.id)
         worker.close.assert_not_called()
 
+    def test_check_series_pass_reports_unverified_without_offering_or_dispatching_cancellation(self):
+        from channels_dvr.dvr_write_controls import PASS_REMOVE
+        from channels_dvr.guide_recording import RecordingAction
+        from channels_dvr.recording_ui import RecordingUI
+        event = SimpleNamespace(facts=SimpleNamespace(kind='series'))
+        anchor, config = object(), object()
+        owner = SimpleNamespace(selected_indexed_event=lambda: event,
+            _chrome=SimpleNamespace(selection=anchor, selection_current=lambda candidate: candidate is anchor),
+            _dispatcher=SimpleNamespace(assert_owner=Mock()), _owns_playback_foreground=lambda: True,
+            dvr_write_allowed=lambda key: key == PASS_REMOVE)
+        ui = RecordingUI(owner)
+        ui._current_config = lambda: config
+        ui.pane_action = lambda _: RecordingAction('guide_cancel_rec', True, 'job')
+        ui._get_worker = Mock()
+        with (patch('channels_dvr.recording_ui.review_pass_cancellation') as review,
+              patch('channels_dvr.recording_ui.dialog_for') as dialog):
+            review.return_value = False
+            ui.request_pass_check()
+            review.assert_called_once()
+            self.assertIn('Nothing changed', dialog.return_value.ok.call_args.args[1])
+            ui._get_worker.assert_not_called()
+            dialog.reset_mock()
+            review.reset_mock()
+            review.return_value = True
+            ui.request_pass_check()
+            review.assert_called_once()
+            dialog.return_value.ok.assert_not_called()
+            ui._get_worker.assert_not_called()
+            owner.dvr_write_allowed = lambda key: False
+            review.reset_mock()
+            ui.request_pass_check()
+            review.assert_not_called()
+
     def test_more_revalidates_recording_status_after_native_dropdown(self):
         self.connected_guide_fixture()
         w = self.w

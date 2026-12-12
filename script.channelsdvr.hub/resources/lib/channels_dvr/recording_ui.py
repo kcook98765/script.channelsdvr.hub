@@ -14,7 +14,7 @@ from .recording_worker import RecordingResult, RecordingWorker
 from .operation_storage import normalize_profile
 from .ui_text import FALLBACK, text
 from dataclasses import replace
-from .dvr_write_controls import RECORD_CREATE, RECORD_CANCEL, PASS_CREATE
+from .dvr_write_controls import RECORD_CREATE, RECORD_CANCEL, PASS_CREATE, PASS_REMOVE
 from .guide_pass_review import review_pass_cancellation
 from .ui_operation_errors import error_message, state_label, uncertainty
 from .ui_menu import command
@@ -189,6 +189,24 @@ class RecordingUI:
             self._presentation = presentation_scope(w)
         else:
             dialog_for(w, xbmcgui).ok(self.t('recording'), self.t('pending_operation'))
+
+    def request_pass_check(self):
+        w = self.window
+        w._dispatcher.assert_owner()
+        event, anchor = w.selected_indexed_event(), w._chrome.selection
+        config = self._current_config()
+        if (event is None or anchor is None or config is None or event.facts.kind != 'series'
+                or not w._owns_playback_foreground() or not w.dvr_write_allowed(PASS_REMOVE)):
+            return
+        action = self.pane_action(event)
+        if not action.enabled or (action.job_id is None and action.reason != 'guide_record_scope_unverified'):
+            return
+        if review_pass_cancellation(w, xbmcgui, event, action, config):
+            return
+        if (self._current_config() == config and w._owns_playback_foreground()
+                and w._chrome.selection_current(anchor) and w.selected_indexed_event() is event
+                and self.pane_action(event) == action and w.dvr_write_allowed(PASS_REMOVE)):
+            dialog_for(w, xbmcgui).ok(self.t('guide_pass_check'), self.t('guide_pass_not_verified'))
 
     def _pane_current(self, pane, worker):
         w = self.window

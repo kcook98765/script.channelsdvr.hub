@@ -22,6 +22,7 @@ LABELS = MappingProxyType({
     **ui_recordings.LABELS, 'guide.collection': 'collection',
     'guide.source': 'guide_source', 'guide.origin_labels': 'guide_origin_labels',
     'guide.info': 'guide_other_info', 'guide.record': 'guide_record',
+    'guide.pass_check': 'guide_pass_check',
     'guide.other_times': 'guide_other_times', 'guide.episodes': 'guide_episodes', 'guide.more': 'guide_more_button', 'guide.library': 'guide_library_short',
     'guide.manual_timer': 'manual_timer_draft',
     'guide.top_navigation': 'guide_top_navigation',
@@ -52,7 +53,7 @@ MORE_COMMANDS = {
 SELECTION_COMMANDS = frozenset(('selection.activate', 'selection.open', 'selection.info', 'window.actions',
                                 'playback.play', 'playback.resume', 'recording.schedule', 'recording.status', 'programme.tools',
                                 'search.reveal', 'series.manager', 'dvr.manage', 'dvr.advanced', 'dvr.status',
-                                'guide.info', 'guide.record', 'guide.other_times', 'guide.episodes', 'guide.library', 'guide.more'))
+                                'guide.info', 'guide.record', 'guide.pass_check', 'guide.other_times', 'guide.episodes', 'guide.library', 'guide.more'))
 
 
 def more_entries(w):
@@ -60,7 +61,7 @@ def more_entries(w):
               if intent.context[0] is w._chrome.layout}
     disconnected = w._live_session is None or w._development_blocked is not None
     pane = w.view == 'Guide' and w._chrome.guide_region == 'pane'
-    codes = (*MORE_COMMANDS[w.view], 'window.back') if pane else MORE_COMMANDS[w.view]
+    codes = ('guide.pass_check', *MORE_COMMANDS[w.view], 'window.back') if pane else MORE_COMMANDS[w.view]
     for code in codes:
         if pane and code in ('selection.open', 'playback.play', 'recording.schedule', 'recording.status'):
             continue
@@ -147,26 +148,32 @@ def command_label(w, code):
         if view != 'Guide' or w._chrome.guide_region != 'pane':
             return None
         return label if w._guide_input.series_proof() is not None else None
-    if code in ('guide.info', 'guide.record', 'guide.other_times', 'guide.more'):
+    if code in ('guide.info', 'guide.record', 'guide.pass_check', 'guide.other_times', 'guide.more'):
         if view != 'Guide' or w._chrome.guide_region != 'pane':
             return None
         if code == 'guide.more':
             return label
         event = w.selected_indexed_event()
-        if code == 'guide.record':
+        if code in ('guide.record', 'guide.pass_check'):
+            from .dvr_write_controls import RECORD_CANCEL, PASS_REMOVE
             action = w._recording_ui.pane_action(event)
             if not action.enabled:
                 return None
-            from .dvr_write_controls import RECORD_CANCEL, PASS_REMOVE
-            pass_review = (event is not None and event.facts.kind == 'series'
-                           and w.dvr_write_allowed(PASS_REMOVE))
+            is_series = event is not None and event.facts.kind == 'series'
+            can_cancel = w.dvr_write_allowed(RECORD_CANCEL)
+            scope_unknown = action.reason == 'guide_record_scope_unverified'
+            if code == 'guide.pass_check':
+                # This deliberately advertises a lookup, not an operation.
+                if (is_series and w.dvr_write_allowed(PASS_REMOVE) and
+                        (scope_unknown or (action.job_id is not None and not can_cancel))):
+                    return label
+                return None
             if action.reason:
-                if action.reason == 'guide_record_scope_unverified' and pass_review:
-                    return 'guide_recording_options'
                 return None
             if action.job_id is not None:
-                if not w.dvr_write_allowed(RECORD_CANCEL):
-                    return 'guide_recording_options' if pass_review else None
+                if not can_cancel:
+                    return None
+                return 'guide_recording_options' if is_series else action.label
             return action.label
         if event is not None:
             return info_label(event) if code == 'guide.info' else label
@@ -321,6 +328,8 @@ def _execute_workflow(w, gui, selected, origin):
         w._details(allow_search_action=selected != 'selection.info', origin=origin)
     elif selected == 'guide.record':
         w._recording_ui.request_pane()
+    elif selected == 'guide.pass_check':
+        w._recording_ui.request_pass_check()
     elif selected == 'guide.other_times':
         show_other_times(w, gui)
     elif selected == 'guide.episodes':

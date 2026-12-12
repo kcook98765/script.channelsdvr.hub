@@ -174,9 +174,10 @@ class GuideRecordingVisibilityTests(unittest.TestCase):
         for kind, action, permissions, expected in (
             ('movie', exact, {PASS_REMOVE}, None),
             ('movie', exact, {RECORD_CANCEL}, 'guide_cancel_rec'),
-            ('series', exact, {PASS_REMOVE}, 'guide_recording_options'),
-            ('series', uncertain, {PASS_REMOVE}, 'guide_recording_options'),
+            ('series', exact, {PASS_REMOVE}, None),
+            ('series', uncertain, {PASS_REMOVE}, None),
             ('series', uncertain, {RECORD_CANCEL}, None),
+            ('series', exact, {RECORD_CANCEL, PASS_REMOVE}, 'guide_recording_options'),
             ('series', exact, set(), None),
             ('series', RecordingAction(), {RECORD_CANCEL, PASS_REMOVE}, None),
         ):
@@ -187,3 +188,6 @@ class GuideRecordingVisibilityTests(unittest.TestCase):
                     _recording_ui=SimpleNamespace(pane_action=lambda _: action),
                     dvr_write_allowed=lambda key: key in permissions)
                 self.assertEqual(command_label(w, 'guide.record'), expected)
+                check = (kind == 'series' and PASS_REMOVE in permissions and action.enabled
+                         and (action is uncertain or (action is exact and RECORD_CANCEL not in permissions)))
+                self.assertEqual(command_label(w, 'guide.pass_check'), 'guide_pass_check' if check else None)

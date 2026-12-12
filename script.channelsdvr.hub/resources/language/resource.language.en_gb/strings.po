@@ -3262,3 +3262,11 @@ msgstr ""
 msgctxt "#31336"
 msgid "Recording options"
 msgstr ""
+
+msgctxt "#31337"
+msgid "Check series pass"
+msgstr ""
+
+msgctxt "#31338"
+msgid "No series pass could be verified for this airing. Nothing changed."
+msgstr ""

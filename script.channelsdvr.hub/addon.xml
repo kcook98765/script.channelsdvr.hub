@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<addon id="script.channelsdvr.hub" name="Channels DVR Hub" version="0.3.10" provider-name="kcook98765">
+<addon id="script.channelsdvr.hub" name="Channels DVR Hub" version="0.3.11" provider-name="kcook98765">
   <requires>
     <import addon="xbmc.python" version="3.0.1"/>
   </requires>
@@ -18,6 +18,6 @@
       <screenshot>resources/screenshots/theme-preview.png</screenshot>
       <screenshot>resources/screenshots/passes.png</screenshot>
     </assets>
-    <news>0.3.10 Alpha for Kodi 21 Omega. Optional original source labels, compact Kodi match badges and a Library action tied to the verified item. Guide recording options respect permissions.</news>
+    <news>0.3.11 Alpha for Kodi 21 Omega. Optional original source labels, compact Kodi match badges and a Library action tied to the verified item. Guide recording options respect permissions.</news>
   </extension>
 </addon>

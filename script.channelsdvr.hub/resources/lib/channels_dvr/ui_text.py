@@ -338,6 +338,8 @@ _ROWS = (
     ('guide_origin_labels', 31329, 'Original source labels'),
     ('guide_library_short', 31335, 'Library'),
     ('guide_recording_options', 31336, 'Recording options'),
+    ('guide_pass_check', 31337, 'Check series pass'),
+    ('guide_pass_not_verified', 31338, 'No series pass could be verified for this airing. Nothing changed.'),
     ('guide_kodi_rating', 31328, 'Kodi: {rating}/10'),
     ('guide_record_series_pass', 31323, 'Series pass'),
     ('guide_record_this_episode', 31322, 'This episode'),
