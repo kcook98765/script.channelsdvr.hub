@@ -58,8 +58,7 @@ def cell_rect(cell: Cell, left: int, span: int, split: bool, *,
 
 def _set(w, ident, method, *args):
     control = w._chrome.control(ident)
-    if control is not None:
-        w._render_memo.best_effort(control, method, *args)
+    return control is not None and w._render_memo.best_effort(control, method, *args)
 
 
 def hide_guide(w):
@@ -164,7 +163,7 @@ def paint_guide(w, retained):
     end = min(guide.viewport + guide.span, horizon_end)
     w._label(RANGE, group)
     w._label(DAY, getattr(w, 'time_display', DEFAULT_TIME).date(guide.viewport, None))
-    for ident in (TITLE, METADATA, DESCRIPTION, RANGE, RATINGS, LOCAL_MATCH, DAY, STATION, EPISODE, AIRING_END,
+    for ident in (TITLE, METADATA, RANGE, RATINGS, LOCAL_MATCH, DAY, STATION, EPISODE, AIRING_END,
                   *range(140, 144)):
         _set(w, ident, 'setVisible', True)
     axis_right = timeline_x(end, guide.viewport, guide.span)
@@ -238,7 +237,7 @@ def _listing_time(w, seconds):
 def _context(w, retained):
     guide = w.guide
     channel = guide.channel(guide.selection.channel)
-    title = body = station = metadata = airing_end = episode = ratings = ''
+    title = station = metadata = airing_end = episode = ''
     if retained:
         title = w.t('guide_retained_status', status=w.t('guide_unavailable' if w._guide_runtime.error else 'preparing_guide'))
     elif channel is None:
@@ -250,7 +249,6 @@ def _context(w, retained):
             gap = station_label(channel, strings=w.strings)
             title = gap or w.t('no_listing_selected')
             metadata = _listing_time(w, guide.selection.anchor)
-            body = w.t('guide_station_detail' if gap else 'temporal_gap')
         else:
             title = display_text(event.title, 180, w.strings) or w.t('untitled')
             metadata = _listing_time(w, event.start)
@@ -259,19 +257,38 @@ def _context(w, retained):
             episode = display_text(event.episode_title, 80, w.strings)
             cue = subtitle_line(event.facts, w.strings)
             episode = ' · '.join(filter(None, (cue, episode if episode != title else '')))
+    w._label(TITLE, title)
+    w._label(METADATA, metadata)
+    w._label(AIRING_END, airing_end)
+    w._label(STATION, station)
+    w._label(EPISODE, episode)
+
+
+def clear_preview(w):
+    # Withdraw old text before the next airing's title can be published.
+    _set(w, DESCRIPTION, 'setVisible', False)
+    _set(w, DESCRIPTION, 'setText', '')
+    w._label(RATINGS, '')
+
+
+def paint_preview(w, retained=False):
+    guide = w.guide
+    body = ratings = ''
+    channel = guide.channel(guide.selection.channel) if not retained else None
+    if channel is not None:
+        event = guide.selected_event()
+        if event is None:
+            gap = station_label(channel, strings=w.strings)
+            body = w.t('guide_station_detail' if gap else 'temporal_gap')
+        else:
             rating = display_text(event.content_rating, 24, w.strings)
             quality = event.quality_rating
             score = (w.t('guide_quality_rating', rating=f'{quality:g}')
                      if type(quality) in (int, float) and 0 < quality <= 100 else '')
             ratings = '  ·  '.join(filter(None, (rating, score)))
             body = display_text(event.description, 360, w.strings) or w.t('no_description')
-    w._label(TITLE, title)
-    w._label(METADATA, metadata)
-    w._label(AIRING_END, airing_end)
-    w._label(STATION, station)
-    w._label(EPISODE, episode)
+    _set(w, DESCRIPTION, 'setVisible', _set(w, DESCRIPTION, 'setText', body))
     w._label(RATINGS, ratings)
-    _set(w, DESCRIPTION, 'setText', body)
 
 
 def day_choices(start: int, end: int, zone: tzinfo | None = None, *,

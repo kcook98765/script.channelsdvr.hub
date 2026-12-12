@@ -10,7 +10,7 @@ MOVIES = 'VideoLibrary.GetMovies'
 SHOWS = 'VideoLibrary.GetTVShows'
 EPISODES = 'VideoLibrary.GetEpisodes'
 _QUERY = {MOVIES: ('movies', 'movieid'), SHOWS: ('tvshows', 'tvshowid'), EPISODES: ('episodes', 'episodeid')}
-_DELAY_SECONDS = 2.5
+GUIDE_QUIET_SECONDS = 0.2
 _CACHE_SECONDS = 60
 _CACHE_SIZE = 64
 _UNAVAILABLE = 'local_match_unavailable'
@@ -106,7 +106,7 @@ class IdleLibraryMatch:
         self._start = start or self._background
         self._lock = Lock()
         self._focus = None
-        self._since = 0.0
+        self._ready_at = 0.0
         self._current = None
         self._result = None
         self._busy = False
@@ -142,7 +142,7 @@ class IdleLibraryMatch:
             self._closed = True
         self._cache.clear()
 
-    def poll(self, event):
+    def poll(self, event, *, quiet_elapsed=False):
         title = _clean(event.title) if event is not None else ''
         if not title or self._closed or not callable(self._rpc):
             self.invalidate()
@@ -152,11 +152,11 @@ class IdleLibraryMatch:
         now = self._clock()
         if focus != self._focus:
             self.invalidate()
-            self._focus, self._since = focus, now
+            self._focus = focus
+            self._ready_at = now if quiet_elapsed else now + GUIDE_QUIET_SECONDS
             with self._lock:
                 self._current = object()
-            return ''
-        if now - self._since < _DELAY_SECONDS:
+        if now < self._ready_at:
             return ''
         if self._status:
             return self._status

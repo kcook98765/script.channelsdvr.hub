@@ -22,6 +22,7 @@ class ArtworkUI:
         self._binding = None
         self._refs = {}
         self._selected = None
+        self._guide_preview = True
         self._logos: tuple[ArtKey, ...] = ()
         self._images = []
         self._preview = None
@@ -103,12 +104,26 @@ class ArtworkUI:
         width = GUIDE_STATUS_WIDTH if self.window.view == 'Guide' else 1760
         self._try_apply(self._control(113), 'setWidth', width)
 
-    def update(self):
+    @staticmethod
+    def _reference(inventory, config, key):
+        candidates = inventory.logos.get(key, ())
+        if not candidates:
+            primary = inventory.references.get(key)
+            candidates = (primary,) if primary else ()
+        return first_reference(config.origin, candidates)
+
+    def clear_preview(self):
+        self._guide_preview = False
+        if self._preview is not None and not self._assign(self._preview, None, None):
+            self._disable()
+
+    def update(self, *, guide_preview=True):
         binding = self._source()
         if binding != self._binding:
             self._hide()  # source/view/snapshot revocation BEFORE any new assignment
             self._binding = binding
         self._selected, self._logos, self._missing = None, (), 0
+        self._guide_preview = guide_preview
         if binding is None or self._disabled:
             return
         session, inventory, config, view = binding
@@ -118,12 +133,9 @@ class ArtworkUI:
             self._logos = tuple(channel_key(c.key) for c in w.guide.channels[w.guide.top:w.guide.top+6])
         refs = {}
         # Coalesce repeated identities in one frame. Never fetch or inspect bytes.
-        for key in dict.fromkeys(k for k in (self._selected, *self._logos) if k is not None):
-            candidates = inventory.logos.get(key, ())
-            if not candidates:
-                primary = inventory.references.get(key)
-                candidates = (primary,) if primary else ()
-            ref = first_reference(config.origin, candidates)
+        preview = (self._selected,) if guide_preview and self._selected is not None else ()
+        for key in dict.fromkeys((*preview, *self._logos)):
+            ref = self._reference(inventory, config, key)
             if ref is None:
                 self._missing += 1
             else:
@@ -146,6 +158,13 @@ class ArtworkUI:
             return None
         if self._selection(self._binding[1]) != self._selected:
             return None
+        if not self._guide_preview:
+            if key is None:
+                return None
+            if key == self._selected:
+                # An explicit Details dialog still gets the exact current art.
+                _, inventory, config, _ = self._binding
+                return self._reference(inventory, config, key)
         return self._refs.get(self._selected if key is None else key)
 
     def diagnostic_text(self):

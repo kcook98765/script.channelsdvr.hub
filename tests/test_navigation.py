@@ -11,14 +11,16 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
+from channels_dvr.artwork import ArtBuilder, channel_key, event_key
+from channels_dvr.artwork_ui import ArtworkUI
 from channels_dvr.bookmark_storage import BookmarkReadState, BookmarkStore
 from channels_dvr.dvr_ui import TABS as DVR_TABS
 from channels_dvr.guide import GuideController
 from channels_dvr.guide_fixtures import stress_repository
 from channels_dvr.guide_index import IndexInput, build_index
 from channels_dvr.guide_render import GRID_LEFT, ROW_TOP
-from channels_dvr.guide_screen import (AIRING_END, CLOCK, DAY, DESCRIPTION, GUIDE_SURFACE, HEADING, NOW, RANGE,
-                                       TITLE, day_choices, paint_clock, timeline_x)
+from channels_dvr.guide_screen import (AIRING_END, CLOCK, DAY, DESCRIPTION, GUIDE_SURFACE, HEADING, LOCAL_MATCH,
+                                       NOW, RANGE, RATINGS, TITLE, day_choices, paint_clock, timeline_x)
 from channels_dvr.guide_source_filter import SETTING as GUIDE_SOURCE, updated as saved_guide_source
 from channels_dvr.hub_bookmarks import (
     BookmarkScope, HubBookmarks, MAX_BOOKMARK_BYTES, MAX_RECENT_TERMS,
@@ -129,7 +131,8 @@ class NavigationTests(unittest.TestCase):
                                    setSettingBool=Mock(), setSettingString=Mock(), openSettings=Mock())
         w._guide_runtime.poll = Mock(return_value=False)
         w._guide_runtime.close = Mock()
-        w._artwork_ui = SimpleNamespace(poll=lambda: False, update=lambda: None, draw=lambda gui: None,
+        w._artwork_ui = SimpleNamespace(poll=lambda: False, update=lambda **kwargs: None, draw=lambda gui: None,
+                                       clear_preview=lambda: None,
                                        ready=lambda: False, reset=lambda: None, close=lambda: None, detached=lambda: None)
         w._metadata_loader.request = self.forbidden('metadata')
         w._playback_ui.request = self.forbidden('play')
@@ -856,6 +859,158 @@ class NavigationTests(unittest.TestCase):
         self.assertEqual(w.view, 'Dashboard')
         self.assertEqual(w.getFocusId(), 201)
 
+    def test_guide_burst_moves_in_order_and_paints_once(self):
+        self.seed()
+        self.enter('Guide')
+        w = self.w
+        with (patch.object(w, 'render', wraps=w.render) as render,
+              patch.object(w.guide, 'vertical', wraps=w.guide.vertical) as move):
+            for action in (DOWN, DOWN, UP, DOWN):
+                self.post_action(action)
+            w.process_pending()
+            self.assertEqual([call.args for call in move.call_args_list], [(1,), (1,), (-1,), (1,)])
+            render.assert_called_once_with()
+            self.assertEqual(w.guide.selection.channel, w.guide.channels[2].key)
+            self.action(DOWN)
+            self.assertEqual(w.guide.selection.channel, w.guide.channels[3].key)
+            self.assertEqual(render.call_count, 2)
+
+    def test_guide_burst_stops_at_focus_boundary_and_back_discards_queued_moves(self):
+        self.seed()
+        self.enter('Guide')
+        w = self.w
+        self.action(DOWN)
+        for action in (UP, UP, RIGHT, RIGHT):
+            self.post_action(action)
+        w.process_pending()
+        self.assertEqual((w.guide.selection.channel, w.getFocusId()), (w.guide.channels[0].key, 201))
+        self.action(RIGHT)  # A fresh press on the nav still has ordinary behavior.
+        self.assertEqual(w.getFocusId(), 202)
+        self.action(DOWN)
+        saved = w.guide.bookmark()
+        for _ in range(60):
+            self.post_action(DOWN)
+        self.post_action(NAV_BACK)
+        self.post_action(RIGHT)
+        w.process_pending()
+        self.assertEqual((w.view, w.getFocusId(), w.guide.bookmark()), ('Dashboard', 201, saved))
+        w.process_pending()
+        self.assertEqual((w.view, w.getFocusId()), ('Dashboard', 201))
+
+    def test_guide_direction_cannot_replay_after_leaving_and_returning_to_grid_focus(self):
+        self.seed()
+        self.enter('Guide')
+        w = self.w
+        before = w.guide.bookmark()
+        self.post_action(DOWN)
+        # Native focus notices can arrive between owner polls.
+        w.focus_id = DETAILS
+        w.onFocus(DETAILS)
+        w.focus_id = CONTENT
+        w.onFocus(CONTENT)
+        w.process_pending()
+        self.assertEqual(w.guide.bookmark(), before)
+        self.action(DOWN)
+        self.assertNotEqual(w.guide.bookmark(), before)
+
+    def test_guide_flushes_before_select_and_click_checks_the_captured_hit(self):
+        self.seed()
+        self.enter('Guide')
+        w = self.w
+        self.post_action(DOWN)
+        self.post_action(DOWN)
+        w.onClick(CONTENT)  # Select was captured against the old published selection.
+        w.process_pending()
+        self.assertEqual((w.guide.selection.channel, w.getFocusId()), (w.guide.channels[2].key, CONTENT))
+        self.click(CONTENT)
+        self.assertEqual(w.getFocusId(), DETAILS)
+        self.action(BACK)
+
+        target, hit = next((target, ident) for target, ident in self.hits('cell').items()
+                           if target[0] == w.guide.channels[3].key and target[1] is not None)
+        self.post_action(UP)
+        self.click(hit)
+        self.assertEqual((w.guide.selection.channel, w.guide.selection.event_id, w.guide.selection.event_start), target)
+        self.assertEqual(w.getFocusId(), DETAILS)
+        w._playback_ui.request.assert_not_called()
+        w._recording_ui.request.assert_not_called()
+
+    def test_guide_preview_waits_for_last_move_and_never_publishes_intermediate_art(self):
+        repo = self.seed()
+        w = self.w
+        repo.now = repo.horizon[0] + 900
+        repo.events = tuple(replace(event, description='Synopsis for ' + event.title, content_rating='TV-PG')
+                            for event in repo.events)
+        w.data_session = OfflineDataSession(repo, strings=w.strings)
+        w.guide = GuideController(repo, strings=w.strings)
+        art = w._artwork_ui = ArtworkUI(w)
+        inventory = ArtBuilder()
+        for index, channel in enumerate(repo.channels):
+            inventory.add(channel_key(channel.key), f'/logo-{index}')
+        for index, event in enumerate(repo.events):
+            inventory.add(event_key(event), f'/poster-{index}')
+        binding = object(), inventory.freeze(), SimpleNamespace(origin='http://192.0.2.10:8089'), 'Guide'
+        art._source = lambda: binding if w.view == 'Guide' else None
+        self.enter('Guide')
+        initial = w.guide.selected_event()
+        poster, logo = art._preview, art._images[0]
+        self.assertEqual(w.controls[DESCRIPTION].properties['setText'], (initial.description,))
+        self.assertTrue(poster.properties['setImage'][0])
+        self.assertEqual(logo.properties['setVisible'], (True,))
+        clock = w._guide_input.clock = Mock(return_value=10.0)
+        w._dispatcher._clock = clock
+        match = w._guide_input.match = Mock()
+        match.poll.return_value = 'local_match_movie'
+        w._guide_input.match_enabled = True
+        w.process_pending()
+        self.assertEqual(w.controls[LOCAL_MATCH].properties['setLabel'], (w.t('local_match_movie'),))
+        match.reset_mock()
+
+        title = w.controls[TITLE]
+        write_title = title.setLabel
+
+        def check_withdrawal(value):
+            self.assertEqual(w.controls[DESCRIPTION].properties['setText'], ('',))
+            self.assertEqual(w.controls[LOCAL_MATCH].properties['setLabel'], ('',))
+            self.assertEqual(poster.properties['setVisible'], (False,))
+            write_title(value)
+
+        with patch.object(title, 'setLabel', side_effect=check_withdrawal):
+            self.post_action(DOWN)
+            self.post_action(DOWN)
+            w.process_pending()
+            self.assertEqual(title.properties['setLabel'], (w.guide.selected_event().title,))
+            clock.return_value = 10.15
+            self.action(DOWN)
+        final = w.guide.selected_event()
+        self.assertIsNot(final, initial)
+        self.assertEqual(title.properties['setLabel'], (final.title,))
+        self.assertEqual(logo.properties['setVisible'], (True,))
+        self.assertEqual(w.controls[RATINGS].properties['setLabel'], ('',))
+        self.assertEqual(poster.properties['setImage'], ('',))
+        self.assertTrue(art.ready(event_key(final)))  # An explicit Details request can use current art.
+        clock.return_value = 10.34
+        w.process_pending()
+        match.poll.assert_not_called()
+        self.assertEqual(w.controls[DESCRIPTION].properties['setVisible'], (False,))
+        clock.return_value = 10.36
+        with patch.object(w, 'render', wraps=w.render) as render:
+            w.process_pending()
+            render.assert_not_called()
+        self.assertEqual(w.controls[DESCRIPTION].properties['setText'], (final.description,))
+        self.assertEqual(w.controls[RATINGS].properties['setLabel'], ('TV-PG',))
+        self.assertEqual(poster.properties['setImage'], (f'http://192.0.2.10:8089/poster-{repo.events.index(final)}',))
+        match.poll.assert_called_once_with(final, quiet_elapsed=True)
+
+        match.reset_mock()
+        self.action(DOWN)
+        self.action(BACK)
+        clock.return_value = 11.0
+        w.process_pending()
+        self.assertEqual(w.view, 'Dashboard')
+        self.assertEqual(poster.properties['setVisible'], (False,))
+        match.poll.assert_not_called()
+
     def test_guide_page_keys_move_rows_and_action_back_preserves_the_listing(self):
         self.seed()
         self.enter('Guide')
@@ -1010,6 +1165,26 @@ class NavigationTests(unittest.TestCase):
                                  'Xfinity 98335') for ident, name in (('lineup-a', 'First'), ('lineup-b', 'Second')))
         return w, publish, stations
 
+    def test_guide_burst_crosses_the_live_horizon_once(self):
+        self.w, publish, stations = self.source_filter_window({'server_origin': '192.0.2.10'})
+        w = self.w
+        publish(stations)
+        end = w.repository.horizon[1]
+        w.guide.jump(end - 1)
+        w.render()
+        w._chrome.initialize_focus(CONTENT)
+        w._request_live.reset_mock()
+
+        def request(anchor):
+            w._guide_runtime._request = object()  # Hold the index at the request boundary.
+
+        w._request_live.side_effect = request
+        for action in (RIGHT, RIGHT, LEFT, RIGHT):
+            self.post_action(action)
+        w.process_pending()
+        w._request_live.assert_called_once_with(end)
+        self.assertEqual(w.guide.selection.anchor, end - 1)
+
     def test_guide_source_picker_preserves_focus_collection_and_time_across_reopen(self):
         prefs = {'server_origin': '192.0.2.10'}
         self.w, publish, stations = self.source_filter_window(prefs)
@@ -1024,6 +1199,7 @@ class NavigationTests(unittest.TestCase):
         w.render()
 
         w.focus_id = 308
+        w.onFocus(308)
         self.action(RIGHT)
         self.assertEqual(w.getFocusId(), 309)
         self.dialog.select.return_value = 2

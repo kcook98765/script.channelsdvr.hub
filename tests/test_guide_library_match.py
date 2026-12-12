@@ -81,15 +81,15 @@ class IdleLookupTests(unittest.TestCase):
         self.ui = IdleLibraryMatch(self.rpc, clock=lambda: self.now, start=self.jobs.append)
 
     def wait(self):
-        self.now += 3
+        self.now += .25
 
     def test_waits_then_reuses_cache_only_after_new_focus_dwell(self):
         event = item('Harbor')
         self.assertFalse(self.ui.poll(event))
-        self.now += 2.4
+        self.now += .19
         self.assertFalse(self.ui.poll(event))
         self.assertFalse(self.jobs)
-        self.now += .2
+        self.now += .02
         self.assertFalse(self.ui.poll(event))
         self.assertEqual(len(self.jobs), 1)
         self.jobs.pop()()

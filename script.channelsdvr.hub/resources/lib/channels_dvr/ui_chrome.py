@@ -62,6 +62,10 @@ class WindowChrome:
     def capture_action(self, action):
         return ShortcutActivation(action, self.selection) if action in (INFO, CONTEXT) else action
 
+    def capture_grid_focus(self, ident):
+        activation = self.capture(ident)
+        return ident == CONTENT or (activation is not None and activation.command == 'selection.hit')
+
     def _withdraw(self, ident):
         if ident in self.presented:
             current = dict(self.presented)
@@ -173,10 +177,14 @@ class WindowChrome:
         try:
             if current != target:
                 self.w.setFocusId(target)
-                return True
         except Exception:
-            pass  # Unknown native/child focus is not permission for retries.
-        return False
+            return False  # Unknown native/child focus is not permission for retries.
+        if current == target:
+            return False
+        guide_input = getattr(self.w, '_guide_input', None)
+        if self.w.view == 'Guide' and guide_input is not None:
+            guide_input.publish_grid()
+        return True
 
     def _travel_focus(self, target):
         if target is not None and self._set_focus(target):

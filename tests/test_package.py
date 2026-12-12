@@ -49,7 +49,7 @@ class PackageTests(unittest.TestCase):
         root = ET.parse(ADDON / "addon.xml").getroot()
         self.assertEqual(root.tag, "addon")
         self.assertEqual(root.get("id"), "script.channelsdvr.hub")
-        self.assertEqual(root.get("version"), "0.3.1")
+        self.assertEqual(root.get("version"), "0.3.2")
         self.assertEqual([(n.get("addon"), n.get("version")) for n in root.findall("requires/import")],
                          [("xbmc.python", "3.0.1")])
         entries = {n.get("point"): n for n in root.findall("extension")}
@@ -486,6 +486,9 @@ class PackageTests(unittest.TestCase):
         window = next(node for node in tree.body if isinstance(node, ast.ClassDef)
                       and node.name == "ChannelsWindow")
         for method in window.body:
+            if isinstance(method, ast.FunctionDef) and method.name == 'onFocus':
+                self.assertEqual([ast.unparse(node) for node in method.body], [
+                    'if not self._chrome.capture_grid_focus(control_id):\n    self._dispatcher.leave_guide_grid()'])
             if isinstance(method, ast.FunctionDef) and method.name in ("onInit", "onAction", "onClick"):
                 if method.name == 'onAction':
                     read_id, raw_activation, enqueue = method.body

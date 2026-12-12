@@ -5,9 +5,24 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from threading import Lock, get_ident
+from time import monotonic
 from .ui_activation import ButtonActivation, ShortcutActivation
 
 Command = tuple[str, int | ButtonActivation | ShortcutActivation | None]
+GUIDE_BURST_LIMIT = 4
+GUIDE_DIRECTION_MAX_AGE = 0.15
+
+
+@dataclass(eq=False)
+class GuideBurst:
+    scope: object
+    revoked: bool = False
+
+
+@dataclass(frozen=True)
+class GuideDirection:
+    burst: GuideBurst
+    posted_at: float
 
 
 @dataclass(frozen=True, eq=False)
@@ -16,10 +31,16 @@ class PlaybackInput:
 
 
 class UiDispatcher:
-    def __init__(self) -> None:
+    def __init__(self, *, guide_directions=(), back_actions=(), clock=monotonic) -> None:
         self._owner = get_ident()
         self._lock = Lock()
-        self._commands: deque[tuple[int, int, Command]] = deque()
+        self._commands: deque[tuple[int, int, Command, GuideDirection | None]] = deque()
+        self._guide_directions = frozenset(guide_directions)
+        self._back_actions = frozenset(back_actions)
+        self._clock = clock
+        self._guide_scope = None
+        self._guide_token = None
+        self._guide_burst = None
         self._closed = False
         self._dropped = 0
         self._revision = 0
@@ -54,7 +75,30 @@ class UiDispatcher:
             if self._closed or (self._modal_depth and command[0] != 'initialize'):
                 self._dropped += 1
                 return False
-            if command[0] == 'initialize':
+            kind, value = command
+            direction = None
+            if kind == 'action' and type(value) is int and value in self._guide_directions and self._guide_token is not None:
+                if self._guide_burst is None:
+                    self._guide_burst = GuideBurst(self._guide_token)
+                direction = GuideDirection(self._guide_burst, self._clock())
+                # Keep the newest moves (including reversals) within this run.
+                # Ordinary commands are FIFO barriers and are never removed here.
+                if (len(self._commands) >= GUIDE_BURST_LIMIT
+                        and (oldest := self._commands[-GUIDE_BURST_LIMIT][3]) is not None
+                        and oldest.burst is direction.burst):
+                    del self._commands[-GUIDE_BURST_LIMIT]
+                    self._dropped += 1
+            else:
+                burst = self._guide_burst
+                if burst is not None and kind == 'action' and type(value) is int and value in self._back_actions:
+                    # The owner may already have taken part of this run. Revoke
+                    # that portion too, without crossing a click/Select barrier.
+                    burst.revoked = True
+                    while self._commands and (tail := self._commands[-1][3]) is not None and tail.burst is burst:
+                        self._commands.pop()
+                        self._dropped += 1
+                self._guide_burst = None
+            if kind == 'initialize':
                 self._input_epoch += 1
                 if len(self._commands) >= 128:
                     self._dropped += len(self._commands)
@@ -62,8 +106,22 @@ class UiDispatcher:
             elif len(self._commands) >= 128:
                 self._dropped += 1
                 return False
-            self._commands.append((self._revision, self._input_epoch, command))
+            self._commands.append((self._revision, self._input_epoch, command, direction))
             return True
+
+    def set_guide_grid(self, scope) -> None:
+        """Publish the owner-observed Guide grid for subsequent callbacks."""
+        self.assert_owner()
+        with self._lock:
+            if scope != self._guide_scope:
+                self._guide_scope = scope
+                self._guide_token = object() if scope is not None else None
+                self._guide_burst = None
+
+    def leave_guide_grid(self) -> None:
+        """A native focus callback may revoke ingress before the owner polls."""
+        with self._lock:
+            self._guide_scope = self._guide_token = self._guide_burst = None
 
     def note_raw_activation(self) -> None:
         """Ignore a raw companion as a command but revoke an armed live review."""
@@ -75,6 +133,7 @@ class UiDispatcher:
         self.assert_owner()
         with self._lock:
             self._input_epoch += 1
+            self._guide_burst = None
 
     def startup_idle(self) -> bool:
         """Already-posted input gets a turn before a delayed startup redirect."""
@@ -107,6 +166,7 @@ class UiDispatcher:
         self.assert_owner()
         with self._lock:
             self._input_epoch += 1
+            self._guide_burst = None
             self._modal_depth += 1
         try:
             yield
@@ -122,7 +182,7 @@ class UiDispatcher:
 
     def drain(self, max_commands: int = 16) -> tuple[Command, ...]:
         """Legacy plain snapshot consumer. Runtime command execution uses dispatch."""
-        return tuple(command for _, _, command in self._take(max_commands))
+        return tuple(command for _, _, command, _ in self._take(max_commands))
 
     def _take(self, max_commands):
         self.assert_owner()
@@ -133,7 +193,7 @@ class UiDispatcher:
                           for _ in range(min(max_commands, len(self._commands))))
 
     def dispatch(self, max_commands: int = 16) -> Iterator[Command]:
-        """At most16 commands, with the CURRENT command's posting revision.
+        """At most 16 commands, with the current command's posting revision.
 
         Locks only protect short plain-state transitions, never a yielded owner
         handler/modal. All popped-but-not-yet-applied commands remain a barrier.
@@ -146,12 +206,17 @@ class UiDispatcher:
         with self._lock:
             self._dispatch_pending = len(batch)
         try:
-            for revision, epoch, command in batch:
+            for revision, epoch, command, direction in batch:
                 with self._lock:
                     active = not self._closed and (epoch == self._input_epoch or command[0] == 'initialize')
+                    if active and direction is not None:
+                        active = (not direction.burst.revoked and direction.burst.scope is self._guide_token
+                                  and self._clock() - direction.posted_at <= GUIDE_DIRECTION_MAX_AGE)
+                        if not active:
+                            self._dropped += 1
                     self._active_revision = revision if active else None
                 if active:
-                    yield command
+                    yield ('guide_direction', command[1]) if direction is not None else command
                 with self._lock:
                     self._active_revision = None
                     self._dispatch_pending -= 1

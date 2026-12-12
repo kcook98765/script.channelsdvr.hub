@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.2 local alpha candidate for Kodi 21 Omega
+
+- Batch rapid Guide grid moves into one redraw per burst segment and discard stale directions. Back can interrupt a queued run.
+- Update the focused listing text on each redraw. Show its poster, ratings, synopsis and optional Kodi library match after about 200 ms of quiet. Channel logos remain visible while scrolling.
+
 ## 0.3.1 ALPHA for Kodi 21 Omega
 
 - Redesigned the full-screen Guide with a compact timeline and a larger programme pane.

@@ -28,6 +28,7 @@ from channels_dvr.ui_dispatch import UiDispatcher
 from channels_dvr.ui_navigation import execute_command
 from channels_dvr.ui_routes import Route, back
 from channels_dvr.ui_text import FALLBACK, IDS, capture, text
+from channels_dvr.guide_interaction import GuideInteraction
 from channels_dvr.guide_render import RenderMemo
 from channels_dvr.metrics import GuiMetrics
 from channels_dvr.session import Presentation
@@ -1347,8 +1348,7 @@ class DashboardOwnerIntegrationTests(DashboardFixture):
         w._paint_pending = False
         w._status_tick = None
         w._revoke_demo = Mock()
-        w._poll_guide_match = Mock()
-        w._reset_guide_match = Mock()
+        w._guide_input = GuideInteraction(w, sys.modules['xbmcgui'], Mock())
         w._dvr_permissions_tick = float('inf')
         w.demo_allowed = lambda: False
         w.utc_now = lambda: self.now
@@ -1586,8 +1586,7 @@ class DashboardOwnerIntegrationTests(DashboardFixture):
         w = self.w
         w._dispatcher = UiDispatcher()
         w._revoke_demo = Mock()
-        w._poll_guide_match = Mock()
-        w._reset_guide_match = Mock()
+        w._guide_input = GuideInteraction(w, sys.modules['xbmcgui'], Mock())
         w._dvr_permissions_tick = float('inf')
         w._guide_runtime.poll = Mock(return_value=False)
         w._hub_session = SimpleNamespace(poll=Mock(return_value=False))
