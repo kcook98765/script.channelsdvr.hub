@@ -1,6 +1,6 @@
 # Channels DVR Hub for Kodi
 
-**0.3.11 ALPHA · Kodi 21 Omega only · Unofficial Program add-on**
+**0.3.12 ALPHA · Kodi 21 Omega only · Unofficial Program add-on**
 
 Channels DVR Hub connects Kodi to your existing Channels DVR. It provides a
 Dashboard, a full-screen Guide, recording browsing, scheduling and pass
@@ -31,16 +31,17 @@ is available through the public catalog.
 
 [Repository installer and instructions](https://github.com/kcook98765/kcook-lab-repo)
 
-For the standalone 0.3.11 package, download the add-on ZIP from
+For the standalone package, download the add-on ZIP from
 [GitHub Releases](https://github.com/kcook98765/script.channelsdvr.hub/releases)
 and use **Install from zip file**. Do not install GitHub’s automatic source archive.
 
-## What's new in 0.3.11 Alpha
+## What's new in 0.3.12 Alpha
 
-- A **red dot** marks an upcoming airing scheduled on Channels; an **amber slashed circle** marks one Channels explicitly reports as skipped. The Guide adds a marker only when it can match the programme, start time and a single channel. Missing, stale or ambiguous jobs stay unmarked. These indicators do not change DVR state.
-- The Guide shows a compact Kodi-library match badge next to the title. Choose **Library** to open Kodi Video Info for a verified local movie or episode. Unavailable buttons are hidden. A changed Kodi library item is not opened under an earlier match, and eligible series-pass review remains available. When the Guide cannot tell whether a series airing comes from a pass, use **… → Check series pass** instead of a cancellation button.
-- Custom lineups can optionally import a display-only mapping for original source labels. This changes labels, not the source filter, listings, or tuning. See the [user guide](docs/USERGUIDE.md).
-- This release does not change live tuning. Some custom channel numbers may show correct listings but still fail playback preflight.
+- The Guide opens at Now on the last played channel, or the first visible channel. Warmed listings and ahead-of-view loading reduce pauses when navigating right. The Guide advances at half-hour boundaries when you are following Now, without interrupting browsing ahead.
+- Small icons show scheduled recordings (red dot) and explicitly skipped airings (amber slashed circle) when the DVR confirms the exact airing. Yellow indicates a possible Kodi series match, not a verified local episode.
+- Other Times can recover results from large DVR guide exports through bounded, read-only fallback requests. Custom lineups can show original source names when a unique channel match is available; those names never change tuning or scheduling.
+- Library, Scheduled and Passes now use Kodi-native lists with fewer steps. Library offers an optional poster row; Scheduled and Passes offer a compact layout. Settings uses a labeled tile grid, and Hub headers can show the time and Kodi temperature.
+- Adds a verified custom-channel route for Channels DVR playback. Real tuner playback on the Shield, including channel 716, remains unverified. The experimental two-week Guide cache is not included.
 
 ## What's new in 0.3.7 Alpha
 
