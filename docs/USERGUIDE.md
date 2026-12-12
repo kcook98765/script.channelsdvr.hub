@@ -89,12 +89,12 @@ return to Dashboard and stale statistics with automatic refresh disabled still w
 
 ## Browsing and playback
 
-- Press **OK** on a Guide programme to open **Programme actions** without
-  leaving your place in the grid. **Details** is first; use **Watch** or
-  **Schedule** when eligible, **Search programmes**, or jump to Now, Date/time
-  or a channel collection. **Back** dismisses the menu without moving the
-  Guide. The **Info** button still opens details directly. Gaps and missing
-  data do not imply that a programme is available to record or play.
+- Press **OK** on a Guide programme or click its tile to focus **Details**
+  in the lower pane. Use **Left/Right** to move between buttons and **Up**,
+  **Down**, or **Back** to return to the same listing and timeline position.
+  Press **Info** to open details directly. Open **Programme actions** from
+  the pane or with the context key to **Watch**, **Schedule** when allowed,
+  **Search programmes**, or jump to Now, Date/time, or a channel collection.
 - Open **Details** on a Guide programme. If the current Kodi video library
   has a possible match, press **Right** to reach **Kodi library copies…**. Choose **View Kodi
   copy details** or **Play Kodi copy** (Kodi uses its normal player). A match
@@ -114,11 +114,9 @@ return to Dashboard and stale statistics with automatic refresh disabled still w
 - In Kodi's add-on settings under **Playback**, **Start video in background**
   requests windowed playback on the next admitted start. It is off by default
   (fullscreen requested). Kodi still handles playback and Stop.
-- **Guide OK: Watch live (on now)** is also off by default. If enabled, OK on a
-  visible, currently airing programme from fresh eligible primary Guide listings
-  opens the same default-No Watch Live flow after a metadata check. Other OK
-  presses open Programme actions or show the Guide gap. Info still opens details
-  directly. A pointer click opens Details, never Watch Live.
+- Hub ignores saved values for the retired Guide OK settings. **Programme
+  actions → Watch** starts the live playback flow and opens the confirmation
+  with **No** selected by default.
 - There is no autoplay. Closing the Guide or changing the connected source does
   not automatically stop playback. Use Kodi's playback controls to stop it.
 
@@ -248,7 +246,7 @@ gaps, especially Series CRUD/adoption, audio, seeking and broader platforms.
 
 ### Hub-only channel favourites and hiding
 
-In the **Guide**, focus a channel's programme or time slot and open **More →
+In the **Guide**, focus a channel's programme or time slot and open **Actions →
 Hub channel preferences**. Add or remove that channel from **Hub Favourites**,
 or hide it from normal Hub Guide collections. **Hub Favourites** is separate
 from any favourites reported by Channels. These preferences are stored in the

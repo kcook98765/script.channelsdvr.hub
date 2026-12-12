@@ -150,6 +150,7 @@ class GuideController:
         self.deferred = deferred
         self._current_product: IndexProduct | None = None
         self.group = "All"
+        self.source_filter: tuple[str, str] | None = None
         self.channels: tuple[Channel, ...] = ()
         self.projection = projection if projection is not None else ChannelProjection(strings)
         self._rows_snapshot: tuple[Channel, ...] | None = None
@@ -249,6 +250,13 @@ class GuideController:
             if refresh:
                 self.refresh(fallback_row=self._rows.get(self.selection.channel, 0))
 
+    def set_source_filter(self, source: tuple[str, str] | None, *, refresh=True) -> None:
+        if self.source_filter != source:
+            self.source_filter = source
+            self._rows_snapshot = None
+            if refresh:
+                self.refresh(fallback_row=self._rows.get(self.selection.channel, 0))
+
     def _bind_channels(self) -> None:
         projection = self.projection.update(self.repository.channels)
         if projection.channels is not self._rows_snapshot or self.group != self._rows_group:
@@ -266,6 +274,9 @@ class GuideController:
                 else:
                     self.channels = tuple(c for c in self.repository.channels_for(self.group)
                                           if c.key not in hidden)
+            if self.source_filter is not None:
+                self.channels = tuple(c for c in self.channels
+                                      if (c.key.namespace, c.key.source_id) == self.source_filter)
             self._rows = {}
             for index, channel in enumerate(self.channels):
                 self._rows.setdefault(channel.key, index)

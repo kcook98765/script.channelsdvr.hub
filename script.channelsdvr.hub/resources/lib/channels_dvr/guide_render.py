@@ -8,10 +8,13 @@ Labels are coalesced per frame so clear/rebind produces only the final value.
 
 # Dedicated Guide rectangles in the Hub WindowXML's 1080i coordinates.
 # Shared by cell, hit and artwork presenters, never physical screen pixels.
-GRID_LEFT, GRID_WIDTH = 400, 1440
-ROW_TOP, ROW_PITCH = 292, 80
-AXIS_TOP = 260
-GUIDE_POSTER = (103, 786, 103, 154)
+GRID_LEFT, GRID_WIDTH = 350, 1506
+ROW_TOP, ROW_PITCH = 153, 80
+AXIS_TOP, AXIS_INSET = 102, 10
+GUIDE_POSTER = (76, 728, 202, 303)
+GUIDE_NAV_LEFT, GUIDE_NAV_TOP, GUIDE_NAV_STEP, GUIDE_NAV_WIDTH = 392, 32, 180, 172
+GUIDE_ACTION_LEFT, GUIDE_ACTION_TOP, GUIDE_ACTION_RIGHT, GUIDE_ACTION_HEIGHT = 300, 978, 1856, 54
+GUIDE_BANNER_WIDTH, GUIDE_STATUS_WIDTH = 1792, 1256
 
 
 class RenderMemo:
@@ -65,7 +68,7 @@ class RenderMemo:
             self.label(window, sdk, control_id, text)
 
 
-def draw(window, index, x, y, width, height, text, selected, gap=False, *, gutter=3):
+def draw(window, index, x, y, width, height, text, selected, gap=False, *, gutter=3, caption_top=3):
     image, label = window.pool[index]
     apply = window._render_memo.apply
     apply(image, "setPosition", x, y)
@@ -74,8 +77,8 @@ def draw(window, index, x, y, width, height, text, selected, gap=False, *, gutte
     texture = "selected.png" if selected else "gap.png" if gap else "cell.png"
     apply(image, "setImage", window._texture(texture))
     apply(image, "setVisible", True)
-    apply(label, "setPosition", x + 8, y + 3)
+    apply(label, "setPosition", x + 8, y + caption_top)
     apply(label, "setWidth", max(1, width - 16))
-    apply(label, "setHeight", height - 6)
+    apply(label, "setHeight", height - caption_top - 3)
     apply(label, "setLabel", text)
     apply(label, "setVisible", width >= 50)

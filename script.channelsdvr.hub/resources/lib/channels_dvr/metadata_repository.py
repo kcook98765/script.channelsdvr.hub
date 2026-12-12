@@ -51,6 +51,8 @@ class DevelopmentSnapshot:
     recordings: MetadataBatch[Recording]
     jobs: MetadataBatch[Job]
     artwork: ArtInventory = field(default_factory=ArtInventory, compare=False, repr=False, kw_only=True)
+    # Keep source presence for DVR-hidden rows without exposing the rows in Guide.
+    channel_source_ids: tuple[str, ...] | None = field(default=None, repr=False, kw_only=True)
 
 
 def _limits(page_size: int, max_pages: int) -> None:
@@ -254,7 +256,8 @@ def load_metadata(client: MetadataClient, *, time_s: int, guide_windows: int = 1
         jobs = MetadataBatch((), state, (warning,))
     return DevelopmentSnapshot(client.namespace, version, int(time.time()),
                                (time_s, time_s + guide_windows * 1800),
-                               channels, events, recordings, jobs, artwork=art.freeze())
+                               channels, events, recordings, jobs, artwork=art.freeze(),
+                               channel_source_ids=tuple(dict.fromkeys(c.key.source_id for c in all_channels.items)))
 
 
 # Summary is an allowlisted diagnostic projection, even for constructed snapshots.

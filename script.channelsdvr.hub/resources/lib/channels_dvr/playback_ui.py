@@ -3,7 +3,7 @@ from time import monotonic
 from dataclasses import dataclass, field, replace
 from uuid import uuid4
 
-from .models import ChannelKey, Event
+from .models import ChannelKey
 from .normalization import DataState
 from .pass_browser import display_text
 from .playback_descriptors import PlaybackSelection, LibraryRecording, LiveProviderScope, PlaybackError
@@ -12,16 +12,6 @@ from .ui_text import text
 
 
 _LIVE_INTENT_SECONDS = 300
-
-
-@dataclass(frozen=True, eq=False)
-class _GuideOk:
-    """Exact visible airing and publication; never holds a retired index product."""
-    event: Event
-    bookmark: tuple
-    updated_at: int
-    ticket: object
-    expires_at: float
 
 
 @dataclass(frozen=True, eq=False)
@@ -133,44 +123,6 @@ class PlaybackUI:
         except (AttributeError, RuntimeError, TypeError, ValueError):
             return False
 
-    def guide_ok_watch_enabled(self):
-        w = self.window
-        return (w.view == 'Guide' and w._route.parent is None and w._live_session is not None
-                and not w.transient_demo_mode and self._preference('guide_ok_watch_live'))
-
-    def _guide_ok_proof(self, data, expires_at: float) -> _GuideOk | None:
-        w = self.window
-        now = w.utc_now()
-        product = w.guide.current_product
-        if (not data.can_browse or data.loading or data.stale or data.state != DataState.READY
-                or type(data.updated_at) is not int or not 0 <= data.updated_at <= now
-                or product is None or product.events is not data.items
-                or product.source.fetched_at != data.updated_at):
-            return None
-        event = w.selected_indexed_event()
-        if (event is None or event.start != w.guide.selection.event_start or event.end is None
-                or not event.start <= now < event.end or not w._chrome.guide_airing_visible(event)):
-            return None
-        return _GuideOk(event, w.guide.bookmark(), data.updated_at, product.source.ticket, expires_at)
-
-    def request_guide_ok(self) -> bool:
-        """Only the already-dispatched, focused Guide CONTENT activation calls this."""
-        w = self.window
-        w._dispatcher.assert_owner()
-        if not self.guide_ok_watch_enabled() or not w._owns_playback_foreground():
-            return False
-        selection = self.selection()
-        if selection is None or selection.kind != 'live':
-            return False
-        data = w._current_data()
-        proof = self._guide_ok_proof(data, self._clock() + _LIVE_INTENT_SECONDS)
-        if proof is None or proof.event.channel != selection.identity:
-            return False
-        self.cancel()
-        self._detach_player()
-        self._submit(selection, data.items, proof)
-        return True
-
     def request(self, gui, *, resume=False):
         self.window._dispatcher.assert_owner()
         if not self.window._owns_playback_foreground():
@@ -184,13 +136,13 @@ class PlaybackUI:
             return
         self._submit(replace(selection, resume=resume), self.window._current_data().items)
 
-    def _submit(self, selection, items, guide_ok: _GuideOk | None = None):
+    def _submit(self, selection, items):
         if self.worker is None:
             assert self._binding is not None
             self.worker = self._factory(self._binding[0])
         token = str(uuid4())
         # Include current view + exact snapshot lease; refresh/view changes revoke.
-        context = (self.window.view, items, self.window._dispatcher.capture_playback_input(), guide_ok)
+        context = (self.window.view, items, self.window._dispatcher.capture_playback_input())
         if self.worker.submit(selection, token):
             self._pending = (selection, token, context)
             self.state = 'preparing'
@@ -222,15 +174,7 @@ class PlaybackUI:
         data = w._current_data()
         if data.items is not context[1]:
             return False
-        proof = context[3]
-        if proof is None:
-            return w._owns_playback_foreground()
-        if self._clock() >= proof.expires_at or not self.guide_ok_watch_enabled():
-            return False
-        fresh = self._guide_ok_proof(data, proof.expires_at)
-        return (fresh is not None and fresh.event is proof.event and fresh.bookmark == proof.bookmark
-                and fresh.updated_at == proof.updated_at and fresh.ticket is proof.ticket
-                and w._owns_playback_foreground())
+        return w._owns_playback_foreground()
 
     def _fresh(self, descriptor):
         return (type(descriptor.prepared_at) in (int, float)

@@ -21,7 +21,9 @@ from .guide_runtime import GuideRuntime, display_repository
 from .guide_fixture_data import FixtureMode as FixtureMode
 from .guide_gap import show_station_gap
 from .guide_render import RenderMemo, draw
-from .guide_screen import LOCAL_MATCH, hide_guide, paint_clock, paint_guide, station_rows
+from .guide_screen import (
+    LOCAL_MATCH, hide_guide, paint_clock, paint_empty_guide, paint_guide, paint_source_notice, prepare_guide, station_rows,
+)
 from .guide_library_match import IdleLibraryMatch
 from .guide_library_actions import LibraryActions
 from .guide_fixtures import cancel_large, install_fixture, tick_large
@@ -338,10 +340,10 @@ class ChannelsWindow(xbmcgui.WindowXML):
 
     def get_setting(self, key: str) -> str | bool:
         toggles = ('development_metadata_enabled', 'ShowDeveloperTools',
-                   'playback_start_windowed', 'guide_ok_watch_live', 'guide_local_library_match', *WRITE_KEYS)
+                   'playback_start_windowed', 'guide_local_library_match', *WRITE_KEYS)
         if key not in (*toggles, 'server_origin', 'server_expected_version',
-                       'dashboard_refresh_minutes', 'hub_startup_view', 'hub_guide_ok', 'hub_channel_preferences',
-                       'hub_theme'):
+                       'dashboard_refresh_minutes', 'hub_startup_view', 'hub_channel_preferences',
+                       'hub_theme', 'hub_guide_source'):
             raise ValueError("Unknown owned setting")
         if self._addon is None:
             return False if key in toggles else ""
@@ -369,6 +371,11 @@ class ChannelsWindow(xbmcgui.WindowXML):
         self._dispatcher.assert_owner()
         return (not self._closed and self._addon is not None
                 and self._addon.setSettingString('hub_channel_preferences', value) is True)
+
+    def save_guide_source(self, value):
+        self._dispatcher.assert_owner()
+        return (not self._closed and self._addon is not None
+                and self._addon.setSettingString('hub_guide_source', value) is True)
 
     def t(self, key: str, **values: object) -> str:
         return text(self.strings, key, **values)
@@ -735,6 +742,8 @@ class ChannelsWindow(xbmcgui.WindowXML):
         try:
             self._hit_plan = []
             self._render()
+            if self.view == 'Guide':
+                paint_source_notice(self)
             self._chrome.render(xbmcgui, tuple(self._hit_plan))
             self._artwork_ui.update()
             self._artwork_ui.draw(xbmcgui)
@@ -746,7 +755,9 @@ class ChannelsWindow(xbmcgui.WindowXML):
                                   len(self.pool), self._visible_count)
 
     def _render(self) -> None:
-        if self.view != 'Guide':
+        if self.view == 'Guide':
+            prepare_guide(self)
+        else:
             hide_guide(self)
         if self.view == 'Dashboard':
             self._dashboard_ui.render()
@@ -759,10 +770,6 @@ class ChannelsWindow(xbmcgui.WindowXML):
         if self.demo_allowed():
             view_label = self.t('demo_guide') if self.view == 'Guide' else self.t('demo_view', view=view_label)
         self._label(110, self.t('header', view=view_label))
-        for tick in range(4):
-            self._label(140 + tick, "")
-        for row_index in range(6):
-            self._label(120 + row_index, "")
         self._label(112, "")
         self._label(113, "")
         self._status_tick = monotonic() if self._live_session is not None else None
@@ -796,7 +803,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
                     and not self._development_blocked)
         if not data.can_browse and not (self.view == 'Guide' and station_rows(self, data)) and not retained:
             if self.view == 'Guide':
-                hide_guide(self)
+                paint_empty_guide(self)
             self._ensure_pool(0)
             if self._development_blocked is not None or (self._live_session is None and not self.demo_allowed()):
                 state = 'not_connected'

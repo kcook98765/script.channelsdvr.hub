@@ -1,6 +1,6 @@
 # Channels DVR Hub for Kodi
 
-**0.3.0 ALPHA · Kodi 21 Omega only · Unofficial Program add-on**
+**0.3.1 ALPHA · Kodi 21 Omega only · Unofficial Program add-on**
 
 Channels DVR Hub connects Kodi to your existing Channels DVR. It provides a
 Dashboard, a full-screen Guide, recording browsing, scheduling and pass
@@ -31,30 +31,24 @@ is available through the public catalog.
 
 [Repository installer and instructions](https://github.com/kcook98765/kcook-lab-repo)
 
-For the standalone 0.3.0 package, download the add-on ZIP from
+For the standalone 0.3.1 package, download the add-on ZIP from
 [GitHub Releases](https://github.com/kcook98765/script.channelsdvr.hub/releases)
 and use **Install from zip file**. Do not install GitHub’s automatic source archive.
 
-## What's new in 0.3.0 Alpha
+## What's new in 0.3.1 Alpha
 
-- A tidier Guide, clearer remote focus and Back behaviour, and a link to an exact
-  local Kodi library match from Programme details.
-- Seven themes with live previews, Purple for new profiles, and a configurable
-  12-hour, 24-hour or Kodi regional clock.
-- More programme details and recording thumbnails when the DVR supplies them,
-  plus step-by-step read-only DVR health checks.
-- Separate, off-by-default permissions for recording and Pass actions.
-  Timed recordings and expanded Pass edits were qualified on DVR build
-  `2026.10.24.0621`. Preview matches before saving and find teams by name using
-  the connected guide. No retention or completed-recording deletion controls.
+- Redesigned full-screen TV Listings with larger artwork and programme information.
+- OK or click focuses Details. Left/Right moves between pane buttons;
+  Up/Down/Back returns to the same listing.
+- **Guide source** can remember a single source per DVR, without changing DVR jobs,
+  passes or source configuration. **All sources** is the default.
 
 ## Screenshots
 
-Captured in Kodi 21.3 Omega at 1080p using fictional channels, programmes and
+Captured in Kodi 21.3 Omega at 720p or 1080p using fictional channels, programmes and
 Passes. No personal DVR or library data is shown.
 
-**Guide:** Remote focus, source names, and the focused programme's art and
-details in the lower panel.
+**Guide:** High contrast theme with the info pane focused.
 
 ![Channels DVR Hub Guide with programme details](script.channelsdvr.hub/resources/screenshots/guide.png)
 
@@ -111,24 +105,48 @@ Hub does not send Kodi viewing progress or watched changes back to Channels.
 
 ### Guide remote navigation
 
-The top bar stays visible across the Hub. **Home** opens the dashboard.
-**Library** opens recordings. In the Guide, Left/Right changes time and
-Up/Down changes channel. Press Up from the first channel to reach the top
-bar, or Down from the last channel to reach Guide actions. Moving focus to
-either bar doesn't change the selected programme. From deeper in the Guide,
-choose **More → Go to top tabs** to move focus there without scrolling the
-lineup. Press Down to return to the same programme. Back returns to Home.
+**TV Listings** has a compact Hub tab bar and clock, a day and time axis,
+and a channel lineup with logos and numbers. Its lower pane keeps the
+selected programme's poster, episode, synopsis, airtime, channel and
+available ratings beside the Hub's Guide actions.
 
-The reserved panel below the grid shows the focused programme's airtime,
-episode, summary, poster and ratings when Channels supplies them. The
-content rating is not an audience score. Missing art or ratings are left
-blank rather than reused from another programme. No separate ratings
-account is required.
+Use Left/Right to browse programmes and Up/Down to change channel. Page
+Up/Down moves one screen of channels at the same time. Up from the first
+channel reaches the Hub tabs. Down from the last channel reaches the
+pane controls.
+
+Press **OK** on a listing or click its tile to focus **Details** in the
+lower pane. The selected tile stays highlighted. Left/Right moves between
+pane buttons. **Up**, **Down**, or **Back** returns to the same listing and
+timeline position. Back from the grid returns to the previous Hub screen or
+Home.
+
+Activate **Details** or press **Info** to open programme details. Open
+**Actions** for **Watch**, **Schedule** when allowed,
+**Search programmes**, or **Go to top tabs**. The remote's context key
+also opens this menu. Hub ignores saved values from the retired
+`guide_ok_watch_live` and `hub_guide_ok` settings. Use **Actions → Watch** to start the live playback flow.
+
+Guide uses a dedicated XML control group in the existing full-screen Hub
+window and scales the layout from 1080i coordinates. It uses the current
+Hub theme and the artwork Channels supplies for the selected listing.
 
 ### Inspect sources and channels
 
+In the connected Guide, open **Guide source** and pick a source such as
+**Xfinity 98335**. The default is **All sources**, which you can select again
+at any time. Hub keeps the selected **Channel collection** and shows channels
+that match both choices. If two sources have the same name, Hub adds a source
+number to distinguish them and matches channels by the exact DVR source ID.
+
+Hub saves the filter locally in your Kodi profile for that DVR connection and
+restores it when you reopen Hub. If a successful channel catalog refresh no
+longer contains the saved source, Hub shows a notice and returns to **All
+sources**. A temporary catalog error keeps the saved choice. The filter only
+changes what Hub displays.
+
 Choose **Sources & channels** in **Settings** or from the connected Guide's
-**More** menu. The Hub lists channels from its current or retained Guide
+**Programme actions** menu. The Hub lists channels from its current or retained Guide
 snapshot by the source name reported by Channels, with Guide station mapping
 status. If no clear name is available, Hub uses a label like **Source 1**.
 Long lineups let you choose a numbered range of channels. Back returns one

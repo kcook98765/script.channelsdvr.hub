@@ -3,7 +3,7 @@ from types import MappingProxyType
 
 
 from .dvr_ui import DVR_LABELS, DVR_MORE
-from .guide_screen import choose_group, choose_time
+from .guide_screen import choose_group, choose_source, choose_time
 from .ui_menu import CONNECTION, DEVELOPER, SETTINGS, command, select
 from .dvr_write_controls import RECORD_CREATE
 from .ui_modal import ModalGui, dialog_for, modal_call
@@ -18,7 +18,7 @@ LABELS = MappingProxyType({
     'selection.page-up': 'previous_page', 'selection.page-down': 'next_page',
     **ui_search.LABELS,
     **ui_recordings.LABELS, 'guide.collection': 'collection',
-    'guide.controls': 'guide_controls',
+    'guide.source': 'guide_source',
     'guide.manual_timer': 'manual_timer_draft',
     'guide.top_navigation': 'guide_top_navigation',
     'guide.channel_preferences': 'hub_channel_prefs',
@@ -34,8 +34,9 @@ LABELS = MappingProxyType({
 CONNECTION_ACTIONS = frozenset(code for code, _ in CONNECTION)
 MORE_COMMANDS = {
     'Dashboard': ('connection.status', 'developer.menu'),
-    'Guide': ('search.programmes', 'view.search', 'playback.play', 'recording.schedule',
-              'guide.top_navigation', 'guide.controls', 'recording.status', 'guide.manual_timer', 'programme.tools',
+    'Guide': ('selection.open', 'playback.play', 'recording.schedule', 'search.programmes',
+              'guide.top_navigation', 'guide.now', 'guide.time', 'guide.collection', 'guide.source',
+              'view.search', 'recording.status', 'guide.manual_timer', 'programme.tools',
               'guide.channel_preferences', 'sources.inspect', 'series.manager',
               'guide.previous', 'guide.next', 'view.settings', 'developer.menu'),
     'Recordings': ('playback.resume', 'search.context'),
@@ -54,7 +55,8 @@ def more_entries(w):
               if intent.context[0] is w._chrome.layout}
     disconnected = w._live_session is None or w._development_blocked is not None
     for code in MORE_COMMANDS[w.view]:
-        if code in direct or (code == 'view.settings' and not disconnected):
+        # Guide's context shortcut also exposes controls from the grid.
+        if (w.view != 'Guide' and code in direct) or (code == 'view.settings' and not disconnected):
             continue
         if code == 'view.search' and command_label(w, 'search.programmes') is not None:
             continue
@@ -94,6 +96,8 @@ def command_label(w, code):
     if code == 'series.manager' and view != 'Guide':
         return None
     if code == 'window.actions':
+        if view == 'Guide':
+            return 'guide_actions_button'  # Go to top tabs is always available in Guide.
         return label if next(more_entries(w), None) is not None else None
     if code == 'developer.menu':
         return label if view in ('Dashboard', 'Guide', 'Settings') and w.developer_enabled() else None
@@ -131,7 +135,9 @@ def command_label(w, code):
     if code.startswith('guide.'):
         if view != 'Guide' or w._development_blocked is not None or (w._live_session is None and not w.demo_allowed()):
             return None
-        if code in ('guide.time', 'guide.collection', 'guide.controls', 'guide.manual_timer') and not w._guide_runtime.ready:
+        if code in ('guide.time', 'guide.collection', 'guide.manual_timer') and not w._guide_runtime.ready:
+            return None
+        if code == 'guide.source' and (w._live_session is None or not w._guide_runtime.ready):
             return None
         if code == 'guide.now' and w._route.parent == 'Search':
             if not w._guide_runtime.ready:
@@ -176,32 +182,23 @@ def command_label(w, code):
     return label
 
 
-def _guide_ok_entries(w):
-    # The six-button remote needs the same actions without leaving the grid.
-    # Unlike the footer's More menu, mirror the useful direct controls here.
-    first = ('selection.open', 'playback.play', 'recording.schedule', 'search.programmes',
-             'guide.now', 'guide.time', 'guide.collection')
-    yield from ((code, label) for code in first if (label := command_label(w, code)) is not None)
-    yield from ((code, label) for code, label in more_entries(w) if code not in first)
-
-
-def main_menu(w, gui, origin, *, guide_ok=False):
-    entries = _guide_ok_entries if guide_ok else more_entries
-    anchor = w._chrome.command_activation('selection.open', 'details') if guide_ok else None
-    captured = tuple((code, label, w._chrome.command_activation(code, label)) for code, label in entries(w))
+def main_menu(w, gui, origin):
+    guide = w.view == 'Guide'
+    anchor = w._chrome.selection if guide else None
+    captured = tuple((code, label, w._chrome.command_activation(code, label)) for code, label in more_entries(w))
     if not captured:
         return
-    heading = 'guide_programme_actions' if guide_ok else 'more'
+    heading = 'guide_programme_actions' if guide else 'more'
     selected = select(dialog_for(w, gui), w.strings, heading, ((code, label) for code, label, _ in captured))
     if selected is not None:
-        if anchor is not None and (not w._owns_input() or not w._chrome.command_current(anchor)):
+        if guide and (not w._owns_input() or not w._chrome.selection_current(anchor)):
             return
         intent = next(intent for code, _, intent in captured if code == selected)
-        if selected in dict(entries(w)) and w._chrome.command_current(intent):
+        if selected in dict(more_entries(w)) and w._chrome.command_current(intent):
             execute_command(w, gui, selected, origin=origin)
 
 
-def execute_command(w, gui, selected, *, origin=100, guide_ok=False):
+def execute_command(w, gui, selected, *, origin=100, via_button=False):
     """Owner rechecks eligibility even after a matched immutable activation."""
     w._dispatcher.assert_owner()
     if selected == 'view.scheduled':
@@ -222,6 +219,14 @@ def execute_command(w, gui, selected, *, origin=100, guide_ok=False):
         w._dvr.switch(selected, origin)
         return True
     if selected == 'window.back':
+        from .ui_chrome import ACTIONS, CONTENT
+        # The visible Back button leaves the route; the remote Back key first
+        # leaves the action pane without moving the programme selection.
+        if (not via_button and w.view == 'Guide' and origin in ACTIONS
+                and CONTENT in w._chrome.presented):
+            w._playback_ui.cancel()
+            w._chrome.initialize_focus(CONTENT)
+            return True
         back(w)
         return True
     if selected == 'window.exit':
@@ -246,9 +251,6 @@ def execute_command(w, gui, selected, *, origin=100, guide_ok=False):
     if selected == 'guide.top_navigation':
         w._chrome.focus_active_primary()
         return True
-    if selected == 'guide.controls':
-        w._chrome.initialize_focus(306)
-        return True
     if selected in ('selection.page-up', 'selection.page-down'):
         w._navigate(3 if selected == 'selection.page-up' else 4, page=True)
         return True
@@ -256,33 +258,26 @@ def execute_command(w, gui, selected, *, origin=100, guide_ok=False):
     route = w._route
     first_setup = (selected == 'connection.configure' and w.view == 'Dashboard'
                    and origin == 308 and w._saved_config() is None)
+    preferred = origin
     if selected == 'dashboard.refresh':
         w._dashboard_ui.refresh()
     else:
-        _execute_workflow(w, gui, selected, origin, guide_ok=guide_ok)
+        preferred = _execute_workflow(w, gui, selected, origin) or origin
     if not w._closed and layout is w._chrome.layout:
         w.render()
         # Address entry alone never opts into the live connection. Put focus
         # on the next explicit step only after the first valid address saved.
-        next_step = 309 if first_setup and w._saved_config() is not None else origin
+        next_step = 309 if first_setup and w._saved_config() is not None else preferred
         w._chrome.restore(next_step)
     elif not w._closed and route is w._route:
         # Child paths and collection changes can invalidate without painting.
         w.render()
-        w._chrome.initialize_focus()
+        w._chrome.initialize_focus(origin if selected == 'guide.source' else None)
     return True
 
 
-def _execute_workflow(w, gui, selected, origin, *, guide_ok=False):
+def _execute_workflow(w, gui, selected, origin):
     if selected in ('selection.activate', 'selection.open', 'selection.info'):
-        if guide_ok:
-            if w._playback_ui.request_guide_ok():
-                return
-            event = w.selected_indexed_event()
-            if (event is not None and w._current_data().can_browse
-                    and w._chrome.guide_airing_visible(event)):
-                main_menu(w, gui, origin, guide_ok=True)
-                return
         w._details(allow_search_action=selected != 'selection.info', origin=origin)
     elif selected == 'kodi.favourites':
         dialog = dialog_for(w, gui)
@@ -348,6 +343,8 @@ def _execute_workflow(w, gui, selected, origin, *, guide_ok=False):
         dialog_for(w, gui).ok(w.t('connection'), w.t('connect_first'))
     elif selected == 'guide.collection':
         choose_group(w, gui)
+    elif selected == 'guide.source':
+        choose_source(w, gui)
     elif selected == 'guide.now':
         w._jump_time(w.utc_now() if w._live_session is not None else w.repository.now)
     elif selected == 'guide.time':

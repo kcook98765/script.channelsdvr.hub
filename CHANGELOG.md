@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.1 ALPHA for Kodi 21 Omega
+
+- Redesigned the full-screen Guide with a compact timeline and a larger programme pane.
+- OK or a mouse click focuses Details without opening playback or a menu.
+  Left/Right moves across pane buttons; Up/Down/Back returns to the exact listing.
+- Added a saved per-DVR Guide source filter that combines with Channel collection.
+- Existing DVR permissions and defaults are unchanged. Qualification remains partial.
+
 ## 0.3.0 ALPHA for Kodi 21 Omega
 
 - Improved Guide actions, remote focus and Back behaviour. Programme details

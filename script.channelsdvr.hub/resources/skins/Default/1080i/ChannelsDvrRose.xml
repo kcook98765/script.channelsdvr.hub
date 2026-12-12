@@ -3,6 +3,57 @@
   <defaultcontrol always="true">100</defaultcontrol>
   <controls>
     <control type="image"><left>0</left><top>0</top><width>1920</width><height>1080</height><texture>rose-background.png</texture></control>
+    <!-- Guide-only surfaces sit below pooled programme tiles and the native Hub buttons. -->
+    <control type="group" id="450">
+      <control type="image"><left>0</left><top>0</top><width>1920</width><height>94</height><texture>rose-nav-surface.png</texture></control>
+      <control type="label" id="164"><left>64</left><top>32</top><width>302</width><height>56</height><font>font30</font><textcolor>FFFFFFFF</textcolor><align>left</align><aligny>center</aligny><label></label></control>
+      <control type="label" id="163"><left>1512</left><top>32</top><width>344</width><height>56</height><font>font13</font><textcolor>FFF3DCE4</textcolor><align>right</align><aligny>center</aligny><label></label></control>
+      <control type="image"><left>572</left><top>87</top><width>172</width><height>4</height><texture>rose-nav-active.png</texture></control>
+      <control type="image"><left>64</left><top>99</top><width>1792</width><height>48</height><texture>rose-nav-surface.png</texture></control>
+      <control type="label" id="159"><left>76</left><top>102</top><width>262</width><height>38</height><font>font13</font><textcolor>FFFFFFFF</textcolor><align>left</align><aligny>center</aligny><label></label></control>
+      <control type="label" id="140"><left>360</left><top>102</top><width>366</width><height>38</height><font>font13</font><textcolor>FFF3DCE4</textcolor><align>left</align><aligny>center</aligny><label></label></control>
+      <control type="label" id="141"><left>736</left><top>102</top><width>366</width><height>38</height><font>font13</font><textcolor>FFF3DCE4</textcolor><align>left</align><aligny>center</aligny><label></label></control>
+      <control type="label" id="142"><left>1113</left><top>102</top><width>366</width><height>38</height><font>font13</font><textcolor>FFF3DCE4</textcolor><align>left</align><aligny>center</aligny><label></label></control>
+      <control type="label" id="143"><left>1489</left><top>102</top><width>366</width><height>38</height><font>font13</font><textcolor>FFF3DCE4</textcolor><align>left</align><aligny>center</aligny><label></label></control>
+      <control type="image" id="154"><left>350</left><top>147</top><width>4</width><height>6</height><texture>rose-selected.png</texture></control>
+      <control type="image"><left>64</left><top>153</top><width>282</width><height>78</height><texture>rose-gap.png</texture></control>
+      <control type="image"><left>64</left><top>231</top><width>1792</width><height>2</height><texture>rose-cell.png</texture></control>
+      <control type="label" id="120"><left>88</left><top>162</top><width>250</width><height>34</height><font>font13</font><textcolor>FFFFFFFF</textcolor><align>left</align><aligny>center</aligny><label></label></control>
+      <control type="label" id="126"><left>88</left><top>196</top><width>250</width><height>26</height><font>font10</font><textcolor>FFF3DCE4</textcolor><align>left</align><aligny>center</aligny><label></label></control>
+      <control type="image"><left>64</left><top>233</top><width>282</width><height>78</height><texture>rose-gap.png</texture></control>
+      <control type="image"><left>64</left><top>311</top><width>1792</width><height>2</height><texture>rose-cell.png</texture></control>
+      <control type="label" id="121"><left>88</left><top>242</top><width>250</width><height>34</height><font>font13</font><textcolor>FFFFFFFF</textcolor><align>left</align><aligny>center</aligny><label></label></control>
+      <control type="label" id="127"><left>88</left><top>276</top><width>250</width><height>26</height><font>font10</font><textcolor>FFF3DCE4</textcolor><align>left</align><aligny>center</aligny><label></label></control>
+      <control type="image"><left>64</left><top>313</top><width>282</width><height>78</height><texture>rose-gap.png</texture></control>
+      <control type="image"><left>64</left><top>391</top><width>1792</width><height>2</height><texture>rose-cell.png</texture></control>
+      <control type="label" id="122"><left>88</left><top>322</top><width>250</width><height>34</height><font>font13</font><textcolor>FFFFFFFF</textcolor><align>left</align><aligny>center</aligny><label></label></control>
+      <control type="label" id="128"><left>88</left><top>356</top><width>250</width><height>26</height><font>font10</font><textcolor>FFF3DCE4</textcolor><align>left</align><aligny>center</aligny><label></label></control>
+      <control type="image"><left>64</left><top>393</top><width>282</width><height>78</height><texture>rose-gap.png</texture></control>
+      <control type="image"><left>64</left><top>471</top><width>1792</width><height>2</height><texture>rose-cell.png</texture></control>
+      <control type="label" id="123"><left>88</left><top>402</top><width>250</width><height>34</height><font>font13</font><textcolor>FFFFFFFF</textcolor><align>left</align><aligny>center</aligny><label></label></control>
+      <control type="label" id="129"><left>88</left><top>436</top><width>250</width><height>26</height><font>font10</font><textcolor>FFF3DCE4</textcolor><align>left</align><aligny>center</aligny><label></label></control>
+      <control type="image"><left>64</left><top>473</top><width>282</width><height>78</height><texture>rose-gap.png</texture></control>
+      <control type="image"><left>64</left><top>551</top><width>1792</width><height>2</height><texture>rose-cell.png</texture></control>
+      <control type="label" id="124"><left>88</left><top>482</top><width>250</width><height>34</height><font>font13</font><textcolor>FFFFFFFF</textcolor><align>left</align><aligny>center</aligny><label></label></control>
+      <control type="label" id="130"><left>88</left><top>516</top><width>250</width><height>26</height><font>font10</font><textcolor>FFF3DCE4</textcolor><align>left</align><aligny>center</aligny><label></label></control>
+      <control type="image"><left>64</left><top>553</top><width>282</width><height>78</height><texture>rose-gap.png</texture></control>
+      <control type="image"><left>64</left><top>631</top><width>1792</width><height>2</height><texture>rose-cell.png</texture></control>
+      <control type="label" id="125"><left>88</left><top>562</top><width>250</width><height>34</height><font>font13</font><textcolor>FFFFFFFF</textcolor><align>left</align><aligny>center</aligny><label></label></control>
+      <control type="label" id="131"><left>88</left><top>596</top><width>250</width><height>26</height><font>font10</font><textcolor>FFF3DCE4</textcolor><align>left</align><aligny>center</aligny><label></label></control>
+      <control type="label" id="153"><left>64</left><top>637</top><width>515</width><height>33</height><font>font13</font><textcolor>FFF3DCE4</textcolor><align>left</align><aligny>center</aligny><label></label></control>
+      <control type="image" id="155"><left>64</left><top>708</top><width>1792</width><height>340</height><texture>rose-nav-surface.png</texture></control>
+      <control type="image"><left>64</left><top>708</top><width>1792</width><height>2</height><texture>rose-cell.png</texture></control>
+      <control type="image" id="156"><left>76</left><top>728</top><width>202</width><height>303</height><texture>rose-background.png</texture></control>
+      <control type="label" id="150"><left>300</left><top>724</top><width>1000</width><height>52</height><font>font30</font><textcolor>FFFFFFFF</textcolor><align>left</align><aligny>center</aligny><label></label></control>
+      <control type="label" id="162"><left>300</left><top>779</top><width>1000</width><height>32</height><font>font13</font><textcolor>FFF3DCE4</textcolor><align>left</align><aligny>center</aligny><label></label></control>
+      <control type="textbox" id="152"><left>300</left><top>820</top><width>1000</width><height>95</height><font>font13</font><textcolor>FFFAEAF0</textcolor></control>
+      <control type="label" id="158"><left>300</left><top>920</top><width>1000</width><height>25</height><font>font10</font><textcolor>FFF3DCE4</textcolor><align>left</align><aligny>center</aligny><label></label></control>
+      <control type="image"><left>1314</left><top>733</top><width>2</width><height>185</height><texture>rose-cell.png</texture></control>
+      <control type="label" id="160"><left>1334</left><top>733</top><width>498</width><height>38</height><font>font13</font><textcolor>FFFFFFFF</textcolor><align>right</align><aligny>center</aligny><label></label></control>
+      <control type="label" id="151"><left>1334</left><top>779</top><width>498</width><height>32</height><font>font13</font><textcolor>FFF3DCE4</textcolor><align>right</align><aligny>center</aligny><label></label></control>
+      <control type="label" id="161"><left>1334</left><top>815</top><width>498</width><height>32</height><font>font13</font><textcolor>FFF3DCE4</textcolor><align>right</align><aligny>center</aligny><label></label></control>
+      <control type="label" id="157"><left>1334</left><top>867</top><width>498</width><height>33</height><font>font13</font><textcolor>FFFFD9B9</textcolor><align>right</align><aligny>center</aligny><label></label></control>
+    </control>
     <!-- All native buttons self-link. Owner routes directions without moving
          the content selection behind a focused toolbar. -->
     <control type="button" id="100">
@@ -13,7 +64,7 @@
     </control>
     <control type="label" id="110"><left>80</left><top>60</top><width>1760</width><height>60</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label></label></control>
     <!-- Stable, non-interactive navigation band; separate from focus and active route. -->
-    <control type="image"><left>64</left><top>104</top><width>1792</width><height>72</height><texture>rose-nav-surface.png</texture></control>
+    <control type="image" id="109"><left>64</left><top>104</top><width>1792</width><height>72</height><texture>rose-nav-surface.png</texture></control>
     <control type="button" id="200"><textcolor>FFFFFFFF</textcolor><focusedcolor>FFFFFFFF</focusedcolor><left>80</left><top>110</top><width>280</width><height>56</height><label></label><texturefocus border="8">rose-nav-focus.png</texturefocus><texturenofocus>rose-nav-surface.png</texturenofocus><onleft>200</onleft><onright>200</onright><onup>200</onup><ondown>200</ondown></control>
     <control type="button" id="201"><textcolor>FFFFFFFF</textcolor><focusedcolor>FFFFFFFF</focusedcolor><left>376</left><top>110</top><width>280</width><height>56</height><label></label><texturefocus border="8">rose-nav-focus.png</texturefocus><texturenofocus>rose-nav-surface.png</texturenofocus><onleft>201</onleft><onright>201</onright><onup>201</onup><ondown>201</ondown></control>
     <control type="button" id="202"><textcolor>FFFFFFFF</textcolor><focusedcolor>FFFFFFFF</focusedcolor><left>672</left><top>110</top><width>280</width><height>56</height><label></label><texturefocus border="8">rose-nav-focus.png</texturefocus><texturenofocus>rose-nav-surface.png</texturenofocus><onleft>202</onleft><onright>202</onright><onup>202</onup><ondown>202</ondown></control>
@@ -81,34 +132,6 @@
     <!-- Dashboard-only absolute last success and separate consolidated warning. -->
     <control type="label" id="116"><left>80</left><top>215</top><width>1760</width><height>20</height><font>font10</font><textcolor>FFF3DCE4</textcolor><label></label></control>
     <control type="label" id="117"><left>80</left><top>195</top><width>1760</width><height>20</height><font>font10</font><textcolor>FFFFD9B9</textcolor><label></label></control>
-    <!-- Guide surface: grid, axis and artwork all use the same 1080i space. -->
-    <control type="image" id="155"><left>80</left><top>776</top><width>1760</width><height>174</height><texture>rose-gap.png</texture></control>
-    <control type="image" id="156"><left>103</left><top>786</top><width>103</width><height>154</height><texture>rose-background.png</texture></control>
-    <control type="label" id="150"><left>234</left><top>781</top><width>1576</width><height>40</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label></label></control>
-    <control type="label" id="151"><left>234</left><top>824</top><width>1188</width><height>29</height><font>font10</font><textcolor>FFF3DCE4</textcolor><label></label></control>
-    <control type="label" id="157"><left>1425</left><top>824</top><width>385</width><height>29</height><font>font10</font><align>right</align><textcolor>FFFFD9B9</textcolor><label></label></control>
-    <control type="textbox" id="152"><left>234</left><top>860</top><width>1576</width><height>58</height><font>font10</font><textcolor>FFFFFFFF</textcolor></control>
-    <control type="label" id="158"><left>234</left><top>918</top><width>1576</width><height>29</height><font>font10</font><textcolor>FFF3DCE4</textcolor><label></label></control>
-    <control type="label" id="153"><left>80</left><top>232</top><width>1760</width><height>28</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label></label></control>
-
-    <!-- Live marker between the time axis and programme grid. -->
-    <control type="image" id="154"><left>400</left><top>286</top><width>4</width><height>6</height><texture>rose-selected.png</texture></control>
-    <control type="label" id="140"><left>400</left><top>261</top><width>355</width><height>24</height><font>font10</font><textcolor>FFF3DCE4</textcolor><label></label></control>
-    <control type="label" id="141"><left>760</left><top>261</top><width>355</width><height>24</height><font>font10</font><textcolor>FFF3DCE4</textcolor><label></label></control>
-    <control type="label" id="142"><left>1120</left><top>261</top><width>355</width><height>24</height><font>font10</font><textcolor>FFF3DCE4</textcolor><label></label></control>
-    <control type="label" id="143"><left>1480</left><top>261</top><width>355</width><height>24</height><font>font10</font><textcolor>FFF3DCE4</textcolor><label></label></control>
-    <control type="label" id="120"><left>88</left><top>301</top><width>296</width><height>34</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label></label></control>
-    <control type="label" id="121"><left>88</left><top>381</top><width>296</width><height>34</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label></label></control>
-    <control type="label" id="122"><left>88</left><top>461</top><width>296</width><height>34</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label></label></control>
-    <control type="label" id="123"><left>88</left><top>541</top><width>296</width><height>34</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label></label></control>
-    <control type="label" id="124"><left>88</left><top>621</top><width>296</width><height>34</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label></label></control>
-    <control type="label" id="125"><left>88</left><top>701</top><width>296</width><height>34</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label></label></control>
-    <control type="label" id="126"><left>88</left><top>335</top><width>296</width><height>26</height><font>font10</font><textcolor>FFF3DCE4</textcolor><label></label></control>
-    <control type="label" id="127"><left>88</left><top>415</top><width>296</width><height>26</height><font>font10</font><textcolor>FFF3DCE4</textcolor><label></label></control>
-    <control type="label" id="128"><left>88</left><top>495</top><width>296</width><height>26</height><font>font10</font><textcolor>FFF3DCE4</textcolor><label></label></control>
-    <control type="label" id="129"><left>88</left><top>575</top><width>296</width><height>26</height><font>font10</font><textcolor>FFF3DCE4</textcolor><label></label></control>
-    <control type="label" id="130"><left>88</left><top>655</top><width>296</width><height>26</height><font>font10</font><textcolor>FFF3DCE4</textcolor><label></label></control>
-    <control type="label" id="131"><left>88</left><top>735</top><width>296</width><height>26</height><font>font10</font><textcolor>FFF3DCE4</textcolor><label></label></control>
     <control type="label" id="114"><left>80</left><top>825</top><width>1760</width><height>40</height><font>font13</font><textcolor>FFFFD9B9</textcolor><label></label></control>
     <control type="label" id="113"><left>80</left><top>870</top><width>1760</width><height>80</height><font>font13</font><textcolor>FFF3DCE4</textcolor><label></label></control>
     <control type="label" id="115"><left>80</left><top>960</top><width>1760</width><height>36</height><font>font10</font><textcolor>FFF3DCE4</textcolor><label></label></control>

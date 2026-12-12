@@ -90,7 +90,8 @@ class Window:
         self._closed = False
         self._development_blocked = None
         self._development_config = CONFIG
-        self._guide_runtime = SimpleNamespace(_mode=None, incarnation=object(), latest_status=None)
+        self._guide_runtime = SimpleNamespace(_mode=None, incarnation=object(), latest_status=None,
+                                             source_filter_missing=False)
         self._live_session = SimpleNamespace(_generation=1, actual_version=VERSION,
             _version_blocked=False, summaries={}, incarnation=object(),
             summary_health=Mock(return_value=(False, False)))
@@ -1332,7 +1333,7 @@ class DashboardOwnerIntegrationTests(DashboardFixture):
         from types import MethodType
         adapter = self.adapter()
         w = self.w
-        w.controls.update({i: Control() for i in (100, 110, 112, 113, 114, 115, 116, 117,
+        w.controls.update({i: Control() for i in (100, 109, 110, 112, 113, 114, 115, 116, 117, 163, 164, 450,
                                                  *range(120, 126), *range(140, 144))})
         w.strings = strings
         w.t = lambda key, **values: text(w.strings, key, **values)
@@ -1350,6 +1351,7 @@ class DashboardOwnerIntegrationTests(DashboardFixture):
         w._reset_guide_match = Mock()
         w._dvr_permissions_tick = float('inf')
         w.demo_allowed = lambda: False
+        w.utc_now = lambda: self.now
         w.selected_indexed_event = lambda: None
         w._guide_runtime.ready = False
         w._guide_runtime.revision = 0

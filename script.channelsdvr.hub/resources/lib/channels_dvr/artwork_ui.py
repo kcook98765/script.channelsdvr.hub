@@ -5,7 +5,7 @@ cannot reliably trigger candidate fallback or text reflow through this SDK API.
 """
 from .artwork import ArtKey, channel_key, event_key
 from .artwork_refs import first_reference
-from .guide_render import GUIDE_POSTER, ROW_PITCH, ROW_TOP, RenderMemo
+from .guide_render import GRID_LEFT, GUIDE_POSTER, GUIDE_STATUS_WIDTH, ROW_PITCH, ROW_TOP, RenderMemo
 from .ui_text import text
 
 
@@ -13,7 +13,7 @@ from .ui_text import text
 # Kodi cannot tell us when an assigned valid URL later fails to decode.
 _LOGO_X, _LOGO_SIZE = 80, 48
 _STATION_TEXT_X, _STATION_WITH_LOGO_X = 88, 137
-_STATION_RIGHT = 384
+_STATION_RIGHT = GRID_LEFT - 12
 
 
 class ArtworkUI:
@@ -100,7 +100,8 @@ class ArtworkUI:
     def _restore_geometry(self):
         for index in range(6):
             self._station_geometry(index, False)
-        self._try_apply(self._control(113), 'setWidth', 1760)
+        width = GUIDE_STATUS_WIDTH if self.window.view == 'Guide' else 1760
+        self._try_apply(self._control(113), 'setWidth', width)
 
     def update(self):
         binding = self._source()
@@ -215,7 +216,7 @@ class ArtworkUI:
             elif not self._assign(self._preview, self._selected, ref):
                 self._disable()
                 return
-        self._try_apply(self._control(113), 'setWidth', 1500 if ref and not guide else 1760)
+        self._try_apply(self._control(113), 'setWidth', GUIDE_STATUS_WIDTH if guide else 1500 if ref else 1760)
 
     def close(self):
         self._hide()
