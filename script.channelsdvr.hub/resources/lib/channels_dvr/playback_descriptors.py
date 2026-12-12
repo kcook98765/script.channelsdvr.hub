@@ -241,6 +241,7 @@ def live_url(origin, key, channels, devices, playlist):
                             for c in source_channels) == 1)
 
     accepted = []
+    unambiguous_alias = None
     for attrs, value in m3u(playlist):
         try:
             url = media_url(origin, value)
@@ -258,12 +259,15 @@ def live_url(origin, key, channels, devices, playlist):
         elif number_alias and route_id == number:
             require(attrs.get('channel-id') == number and attrs.get('tvg-chno') == number)
             if parts[1] == 'ANY':
-                # ANY routes are usable only when the advertised number
-                # identifies exactly one entry in both independent inventories.
-                require(sum(c.get('number') == number or c.get('id') == number
-                            for c in catalog) == 1)
-                require(sum(c.get('GuideNumber') == number or c.get('ID') == number
-                            for d in inventories for c in rows(d.get('Channels'))) == 1)
+                # An ambiguous unscoped alias is not evidence against an
+                # otherwise exact source-scoped route in the same playlist.
+                if unambiguous_alias is None:
+                    unambiguous_alias = (
+                        sum(c.get('number') == number or c.get('id') == number for c in catalog) == 1
+                        and sum(c.get('GuideNumber') == number or c.get('ID') == number
+                                for d in inventories for c in rows(d.get('Channels'))) == 1)
+                if not unambiguous_alias:
+                    continue
         else:
             continue
         if parts[1] == 'ANY':

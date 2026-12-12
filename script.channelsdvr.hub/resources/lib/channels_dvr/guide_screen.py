@@ -82,6 +82,7 @@ def paint_empty_guide(w):
 
 
 def _hide_listings(w):
+    w._guide_marker_deadline = None
     for ident in (TITLE, METADATA, DESCRIPTION, RANGE, NOW, RATINGS, LOCAL_MATCH,
                   DAY, STATION, EPISODE, AIRING_END, *range(120, 132), *range(140, 144)):
         _set(w, ident, 'setVisible', False)
@@ -208,6 +209,14 @@ def _job_icon_texture(marker, width):
     return _JOB_ICONS.get(marker) if width >= JOB_ICON_SIZE + 12 else None
 
 
+def guide_markers_due(w):
+    """Withdraw an expired visible icon without polling the server or idle repainting."""
+    deadline = getattr(w, '_guide_marker_deadline', None)
+    return (deadline is not None and (
+        w.utc_now() >= deadline
+        or not w._live_session.guide_job_flags(w.guide.current_product)))
+
+
 def paint_guide(w, retained):
     guide = w.guide
     region = w._chrome.guide_region
@@ -273,12 +282,15 @@ def paint_guide(w, retained):
     flags_for = getattr(w._live_session, 'guide_job_flags', None)
     flags = flags_for(guide.current_product) if hittable and flags_for is not None else {}
     now = w.utc_now() if flags else None
+    deadline = None
     for index, (cell, (x, y, width, height)) in enumerate(painted):
         title = display_text(cell.title, 160, w.strings) or w.t('untitled')
         if live and cell.event_id is None and not cell.overflow:
             title = station_label(guide.channel(cell.channel), title, w.strings)
         marker = flags.get((cell.channel, cell.event_id, cell.start)) if now is not None and cell.start > now else None
         icon = _job_icon_texture(marker, width)
+        if icon is not None:
+            deadline = cell.start if deadline is None else min(deadline, cell.start)
         caption_top = 3 if cell.row in split_rows else 22
         caption = ('› ' if cell.selected else '') + ('‹ ' if cell.continues_left else '') + title
         if cell.continues_right:
@@ -286,6 +298,7 @@ def paint_guide(w, retained):
         draw(w, index, x, y, width, height + 3, caption, cell.selected,
              cell.event_id is None, gutter=0, caption_top=caption_top,
              job_icon=icon)
+    w._guide_marker_deadline = deadline
     paint_clock(w, visible=True)
     _context(w, retained)
     status = getattr(getattr(w, '_guide_input', None), 'match_text', '')

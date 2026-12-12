@@ -11,7 +11,7 @@ from channels_dvr.browser import library_rows, recording_row, scheduled_rows
 from channels_dvr.channel_preferences import GROUP_FAVOURITES, GROUP_HIDDEN
 from channels_dvr.guide import GuideController, Selection, time_label
 from channels_dvr.guide_render import GRID_LEFT, GRID_WIDTH, ROW_TOP
-from channels_dvr.guide_screen import _job_icon_texture, cell_rect, day_choices, now_position, time_axis, timeline_x
+from channels_dvr.guide_screen import _job_icon_texture, cell_rect, day_choices, guide_markers_due, now_position, time_axis, timeline_x
 from channels_dvr.guide_source_filter import match_saved, updated
 from channels_dvr.live_loader import DevelopmentConfig
 from channels_dvr.models import Channel, ChannelKey, Event, Recording
@@ -39,6 +39,24 @@ class GuideTests(unittest.TestCase):
         self.assertIsNone(_job_icon_texture('guide_flag_skip', 33))
         self.assertIsNone(_job_icon_texture(None, 50))
         self.assertIsNone(_job_icon_texture('unrecognized', 50))
+
+    def test_idle_marker_expiration_uses_existing_cache_and_ignores_unpainted(self):
+        from types import SimpleNamespace as NS
+        from unittest.mock import Mock
+        product = object()
+        flags = Mock(return_value={'verified': 'guide_flag_record'})
+        now = Mock(return_value=100)
+        w = NS(utc_now=now, _live_session=NS(guide_job_flags=flags), guide=NS(current_product=product))
+        self.assertFalse(guide_markers_due(w))
+        flags.assert_not_called()
+        w._guide_marker_deadline = 101
+        self.assertFalse(guide_markers_due(w))
+        flags.assert_called_once_with(product)
+        flags.return_value = {}
+        self.assertTrue(guide_markers_due(w))
+        flags.return_value = {'verified': 'guide_flag_record'}
+        now.return_value = 101
+        self.assertTrue(guide_markers_due(w))
 
     def test_native_library_keeps_warning_when_recordings_are_partial(self):
         from types import SimpleNamespace as NS

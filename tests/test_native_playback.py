@@ -135,6 +135,23 @@ class Descriptors(unittest.TestCase):
             with self.subTest(evidence=parts), self.assertRaises(PlaybackError):
                 live_url(ORIGIN, key, *parts)
 
+    def test_ambiguous_generic_number_does_not_poison_exact_scoped_route(self):
+        key = ChannelKey(NS, 'M3U-custom', 'internal-cooking')
+        other = 'another'
+        public = [dict(id=key.channel_id, source_id=key.source_id, number='716'),
+                  dict(id='other-id', source_id=other, number='716')]
+        devices = [dict(DeviceID=key.source_id, Channels=[dict(ID=key.channel_id, GuideNumber='716')]),
+                   dict(DeviceID=other, Channels=[dict(ID='other-id', GuideNumber='716')])]
+        scoped = ORIGIN+'/devices/M3U-custom/channels/internal-cooking/stream.mpg'
+        unscoped = ORIGIN+'/devices/ANY/channels/716/stream.mpg'
+        exact_line = f'#EXTINF:-1 channel-id="internal-cooking" tvg-chno="716",Exact\n{scoped}\n'
+        alias_line = f'#EXTINF:-1 channel-id="716" tvg-chno="716",Alias\n{unscoped}\n'
+        for lines in (alias_line+exact_line, exact_line+alias_line):
+            self.assertEqual(live_url(ORIGIN, key, public, devices, ('#EXTM3U\n'+lines).encode()),
+                             (scoped, True))
+        with self.assertRaises(PlaybackError):
+            live_url(ORIGIN, key, public, devices, ('#EXTM3U\n'+alias_line).encode())
+
     def test_playlist_bounds_bad_attributes_and_player_directives(self):
         for wire in (b'not m3u', b'#EXTM3U\n#EXTINF:-1,Missing\n',
             PLAYLIST.replace(b'channel-id="28.1"', b'channel-id="28.1" channel-id="28.1"'),

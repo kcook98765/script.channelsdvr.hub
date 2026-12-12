@@ -22,7 +22,7 @@ from .guide_fixture_data import FixtureMode as FixtureMode
 from .guide_gap import show_station_gap
 from .guide_render import RenderMemo, draw, ensure_pool
 from .guide_screen import (
-    hide_guide, paint_clock, paint_empty_guide, paint_guide, paint_guide_notice, paint_source_notice,
+    guide_markers_due, hide_guide, paint_clock, paint_empty_guide, paint_guide, paint_guide_notice, paint_source_notice,
     prepare_guide, station_rows,
 )
 from .guide_interaction import GuideInteraction
@@ -247,7 +247,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
                 elif self.view == 'Guide':
                     paint_guide_notice(self, self._current_data())
                     paint_clock(self)
-                    if self._chrome.guide_record_changed():
+                    if self._chrome.guide_record_changed() or guide_markers_due(self):
                         self.render()
                 else:
                     self._label(114, self._current_data().banner)

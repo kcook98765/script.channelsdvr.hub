@@ -7,7 +7,7 @@
 - Small icons show scheduled recordings (red dot) and explicitly skipped airings (amber slashed circle) when the DVR confirms the exact airing. Yellow indicates a possible Kodi series match, not a verified local episode.
 - Other Times can recover results from large DVR guide exports through bounded, read-only fallback requests. Custom lineups can show original source names when a unique channel match is available; those names never change tuning or scheduling.
 - Library, Scheduled and Passes now use Kodi-native lists with fewer steps. Library offers an optional poster row; Scheduled and Passes offer a compact layout. Settings uses a labeled tile grid, and Hub headers can show the time and Kodi temperature.
-- Adds a verified custom-channel route for Channels DVR playback. Real tuner playback on the Shield, including channel 716, remains unverified. The experimental two-week Guide cache is not included.
+- Adds a fixture-tested custom-channel playback preflight. Shield playback, including channel 716, remains unverified. The experimental two-week Guide cache is not included.
 
 ## 0.3.11 ALPHA for Kodi 21 Omega
 
