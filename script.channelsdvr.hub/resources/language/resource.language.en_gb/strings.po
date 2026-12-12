@@ -3594,3 +3594,59 @@ msgstr ""
 msgctxt "#31450"
 msgid "Channels requires at least one positive Is or Contains condition before Save. This draft is local only."
 msgstr ""
+
+msgctxt "#31451"
+msgid "Preview matches on DVR"
+msgstr ""
+
+msgctxt "#31452"
+msgid "Waiting for Channels DVR to match these conditions…"
+msgstr ""
+
+msgctxt "#31453"
+msgid "Preview needs at least one condition. Every field, comparison, and value in the rule must be supported."
+msgstr ""
+
+msgctxt "#31454"
+msgid "The DVR connection changed. Reopen the draft to preview on the current DVR."
+msgstr ""
+
+msgctxt "#31455"
+msgid "Could not verify a match result from Channels DVR. Your draft is still open."
+msgstr ""
+
+msgctxt "#31456"
+msgid "Channels DVR preview timed out. Your draft is still open."
+msgstr ""
+
+msgctxt "#31457"
+msgid "The DVR response exceeded the preview size limit. Try narrowing the conditions."
+msgstr ""
+
+msgctxt "#31458"
+msgid "Showing {shown} of {total} matches returned by Channels DVR."
+msgstr ""
+
+msgctxt "#31459"
+msgid "The DVR tested the conditions only. Its listings may be incomplete. This preview does not schedule or save a pass."
+msgstr ""
+
+msgctxt "#31460"
+msgid "Incomplete preview. Some airings, end times, or channel details could not be shown."
+msgstr ""
+
+msgctxt "#31461"
+msgid "{title}\nAirtime: {dates}\nDVR channel identifiers: {channels}"
+msgstr ""
+
+msgctxt "#31462"
+msgid "Original air date: {date}"
+msgstr ""
+
+msgctxt "#31463"
+msgid "Closing discards the local draft. Preview matches on DVR sends only the conditions for a match test."
+msgstr ""
+
+msgctxt "#31464"
+msgid "Channels DVR returned no matches for these conditions."
+msgstr ""

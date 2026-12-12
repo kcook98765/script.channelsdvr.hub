@@ -1,4 +1,4 @@
-"""Pure selected-SeriesID qualification and single-request cancellable worker."""
+"""Read-only match preparation for selected series and local Pass drafts."""
 
 from dataclasses import dataclass, field
 from threading import Event as Signal, Lock, Thread
@@ -111,6 +111,98 @@ def preview_matches(payload: object, series_id: str, *, observed_at: int, string
 def _client(config):
     return ChannelsPassClient(config.origin, namespace=config.namespace,
                               expected_version=config.expected_version, request_budget=4)
+
+
+_DRAFT_ROW_LIMIT = 24
+_DRAFT_CHANNEL_LIMIT = 16
+
+
+def _draft_airing(row):
+    if type(row) is not dict:
+        raise PreviewError("schema_unqualified")
+    title = _text(row.get("Title"), 4096)
+    start, duration = row.get("Time"), row.get("Duration")
+    if (type(start) is not int or not 0 <= start <= 4102444800
+            or duration is not None and (type(duration) is not int or not 1 <= duration <= 604800)):
+        raise PreviewError("schema_unqualified")
+    listed, single = row.get("Channels"), row.get("Channel")
+    channels = []
+    if listed is not None:
+        if type(listed) is not list or len(listed) > 256:
+            raise PreviewError("schema_unqualified")
+        channels = [_text(channel) for channel in listed]
+    if single not in (None, ""):
+        single = _text(single)
+        if single not in channels:
+            channels.append(single)
+    original_date = row.get("OriginalDate")
+    if original_date not in (None, ""):
+        _text(original_date, 64)
+    return start, start + duration if duration is not None else None, title, original_date, channels
+
+
+def draft_preview_text(payload, observed_at, strings, stamp):
+    """Display only DVR observations and qualify missing details and display caps."""
+    from .ui_text import text
+
+    if type(payload) is not list or len(payload) > 1000:
+        raise PreviewError("schema_unqualified")
+    airings = sorted((_draft_airing(row) for row in payload), key=lambda airing: airing[0])
+    shown = airings[:_DRAFT_ROW_LIMIT]
+    incomplete = len(shown) < len(airings)
+    unavailable = text(strings, 'unavailable')
+    rows = []
+    for start, end, title, original_date, channels in shown:
+        visible_channels = [display_text(ch, 256, strings) for ch in channels[:_DRAFT_CHANNEL_LIMIT]]
+        incomplete |= end is None or not visible_channels or not all(visible_channels) or len(channels) > _DRAFT_CHANNEL_LIMIT
+        dates = stamp(start) if end is None else f'{stamp(start)} – {stamp(end)}'
+        station = ', '.join(ch or unavailable for ch in visible_channels)
+        rows.append(text(strings, 'pass_draft_preview_row', title=display_text(title, 160, strings) or unavailable,
+                         dates=dates, channels=station or unavailable))
+        date = display_text(original_date, 64, strings)
+        if date:
+            rows.append(text(strings, 'pass_draft_preview_original', date=date))
+        rows.append('')
+    count = (text(strings, 'pass_draft_preview_count', shown=len(shown), total=len(airings))
+             if airings else text(strings, 'pass_draft_preview_empty'))
+    lines = [count,
+             text(strings, 'response_read', time=stamp(observed_at)), text(strings, 'pass_draft_preview_notice')]
+    if incomplete:
+        lines.append(text(strings, 'pass_draft_preview_incomplete'))
+    return '\n'.join((*lines, '', *rows)).rstrip()
+
+
+class DraftPreviewRun:
+    """Status plus one matcher request. The worker only uses captured data."""
+    def __init__(self, config, draft, strings, time_display):
+        self.stop, self.done = Signal(), Signal()
+        self.body = None
+        self.failure = 'pass_draft_preview_error'
+        display_strings = dict(strings)
+
+        def read():
+            try:
+                if self.stop.is_set():
+                    return
+                client = ChannelsPassClient(config.origin, namespace=config.namespace,
+                                            expected_version=config.expected_version, request_budget=2)
+                client.verify_status()
+                if self.stop.is_set():
+                    return
+                payload = client.preview_draft(draft)
+                if not self.stop.is_set():
+                    self.body = draft_preview_text(payload, int(time.time()), display_strings, time_display.stamp)
+            except MetadataError as error:
+                if error.code == 'response_timeout':
+                    self.failure = 'pass_draft_preview_timeout'
+                elif error.code == 'response_too_large':
+                    self.failure = 'pass_draft_preview_size'
+            except Exception:
+                pass  # The owner only displays fixed messages, never provider errors or URLs.
+            finally:
+                self.done.set()
+
+        self.thread = Thread(target=read, name='channels-draft-preview', daemon=True)
 
 
 @dataclass(frozen=True)

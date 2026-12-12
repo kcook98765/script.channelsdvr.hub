@@ -1,4 +1,4 @@
-"""Closed preview-only transport: named GETs and one fixed-shape preview POST.
+"""Closed preview-only transport: named GETs and one validated preview POST.
 
 No redirects, proxies, retries, media or rule/job mutations. Read deadlines are
 checked between read1 calls; a single DNS/socket operation can overrun wall time.
@@ -12,6 +12,8 @@ from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import ProxyHandler, Request, build_opener
 from .newbuild_compatibility import profile_binding, version_admitted
+from .pass_editor_draft import PassDraft
+from .series_models import SeriesContractError
 
 from .metadata_http import (
     ChannelsMetadataClient, MetadataError, _NoRedirect, _finite_float,
@@ -79,6 +81,9 @@ class ChannelsPassClient:
     def preview(self, series_id: str) -> object:
         return self._request("preview", series_id=series_id)
 
+    def preview_draft(self, draft: PassDraft) -> object:
+        return self._request("preview", draft=draft)
+
     def _request(self, operation: str, **params) -> object:
         routes = {"verify_status": "/status", "public_channels": "/api/v1/channels",
                   "guide_window": "/devices/ANY/guide", "rules": "/dvr/rules",
@@ -87,8 +92,10 @@ class ChannelsPassClient:
             raise MetadataError("unknown_operation") from None
         if operation != "verify_status" and not self._verified:
             raise MetadataError("identity_not_verified") from None
-        expected = {"time_s"} if operation == "guide_window" else {"series_id"} if operation == "preview" else set()
-        if set(params) != expected:
+        expected = ({"time_s"},) if operation == "guide_window" else (set(),)
+        if operation == "preview":
+            expected = ({"series_id"}, {"draft"})
+        if params.keys() not in expected:
             raise MetadataError("invalid_argument") from None
         path, data, method = routes[operation], None, "GET"
         if operation == "guide_window":
@@ -97,10 +104,20 @@ class ChannelsPassClient:
                 raise MetadataError("invalid_argument") from None
             path += "?" + urlencode({"time": start, "duration": 1800, "raw": "false"})
         if operation == "preview":
-            data = json.dumps(conditions(params["series_id"]), ensure_ascii=True).encode("ascii")
-            method = "POST"
             if self._preview_sent:
                 raise MetadataError("request_budget") from None
+            if "draft" in params:
+                draft = params["draft"]
+                if type(draft) is not PassDraft:
+                    raise MetadataError("invalid_argument") from None
+                try:
+                    rule = draft.preview_conditions()
+                except (ValueError, SeriesContractError, RecursionError):
+                    raise MetadataError("invalid_argument") from None
+                data = json.dumps(rule, ensure_ascii=True, separators=(",", ":")).encode("ascii")
+            else:
+                data = json.dumps(conditions(params["series_id"]), ensure_ascii=True).encode("ascii")
+            method = "POST"
         if self._remaining == 0:
             raise MetadataError("request_budget") from None
         headers = {"Accept": "application/json", "Accept-Encoding": "identity",

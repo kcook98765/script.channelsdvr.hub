@@ -85,6 +85,8 @@ def command_label(w, code):
     if label is None or w._closed:
         return None
     view = w.view
+    if code == 'pass.rules_draft':
+        return label if view == 'Settings' else None
     if code in ('dvr.scheduled', 'dvr.passes'):
         return label if view == 'DVR' and not w._dvr.child else None
     if code == 'dvr.new_pass':

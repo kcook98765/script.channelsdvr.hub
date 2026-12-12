@@ -8,9 +8,11 @@ ownership and fresh rule, then seals the proposal for a separate default-No
 confirmation. It owns dispatch, readback and receipts.
 
 **Settings → Try pass editor** runs the same controls as a local exact-title
-draft. The Settings More menu still offers the arbitrary draft tool. Guide
+draft against the loaded Guide. **Settings → More → Draft pass options (no DVR
+changes)** opens the arbitrary draft. Guide
 based Series creation and signed Series padding use their existing actions.
-Retention and other options are read-only in this editor.
+The exact-title trial edits title and scope. The arbitrary draft can stage
+recording options locally.
 
 ## Read-only run in disposable Kodi
 
@@ -79,6 +81,46 @@ timer or DVR call. The time range and match counts are estimates for the loaded
 listings. Missing IDs or tags, ambiguous channels and partial coverage limit
 what can be counted. Reopen the editor to see a new Guide snapshot.
 
+## DVR match preview for arbitrary drafts
+
+With a simulated, connected DVR and all pass write permissions disabled, open
+**Settings → More → Draft pass options (no DVR changes)**. Choose **Advanced
+pass**, add one or more filters under **Edit condition**, then choose **Preview
+matches on DVR**. The draft is bound to the connection active when it opens.
+After a connection change, reopen the draft to preview against the new DVR.
+Back dismisses the loading dialog or the results and returns to the draft.
+
+The fake backend should observe `GET /status` followed by one `POST
+/dvr/rules/test` for a valid explicit preview. The POST carries every condition
+from `EQ`, `NE`, `GT`, `LT`, `IN`, and `NI` with its original value shape. The
+test rejects unsupported fields, operator combinations, and values before
+sending a request. Name, recording options, and pass identity stay local.
+Return `[]` for zero matches or an array of simulated airings with `Title`,
+`Time`, `Duration`, `Channels` and/or `Channel`, and `OriginalDate` where
+available. Airtimes use the Hub's time format. Channel identifiers and
+original air dates come from the DVR reply.
+
+The result shows the earliest 24 returned airings and up to 16 channel
+identifiers per airing. The view flags these display caps and missing end
+times or channel details. The response limits are 4 MiB and 1,000 airings.
+Malformed replies and failed reads produce an error without a match count.
+The loading dialog is cancellable and stops waiting after 12 seconds. A request
+already dispatched can finish on its worker, and Hub discards the late result.
+Counts describe only the DVR's reply for those conditions. Options such as
+recording limits and retention are outside the match test.
+
+The offline suite exercises the Settings route through simulated Kodi controls
+and HTTP responses. It checks exact mixed comparisons, scalar and list shapes,
+unchanged drafts, timeout and size bounds, malformed results, cancellation during
+status, and stale results after a connection change. It also exercises the
+existing live-scope code with simulated backends.
+
+A disposable Kodi 21.3 check also entered the Settings draft, applied
+**Title Contains Copper**, and showed the fixture's matches in Kodi's native
+viewer. Back returned to the intact draft. The isolated backend accepted exactly
+one matcher POST and no pass writes. This verifies the native interaction,
+not the matcher on a production DVR.
+
 ## Native web editor parity
 
 Reference: [Channels Passes documentation](https://getchannels.com/docs/channels-dvr-server/how-to/passes/).
@@ -95,10 +137,21 @@ a separate Kodi regex matcher or invent a new endpoint.
 | --- | --- |
 | Series, Team, exact Advanced creation and supported scope edits | Pass Studio consolidates the reviewed Team/Advanced create and managed scope flows. Guide-based Series creation still uses its verified existing path. |
 | Name, padding, episode mode, channel, retention, limit, re-record | Preserve existing qualified writes. The advanced draft can stage native options. Keep transitions can move recordings to Trash and need their own explicitly authorized and verified write behavior. |
-| All native condition fields, combined conditions and Smart Rule | Use only web-editor operator/field combinations. The advanced draft uses native comparison labels. Keep arbitrary rules local until exact provider preview and returned-rule preservation are qualified. |
-| Upcoming matches | Common rules use the bounded local Guide preview. Before adding advanced saves, use Channels' existing non-mutating matcher for the exact draft, including missing fields, literal matching, list combinations and errors. |
+| All native condition fields and combined conditions | The advanced draft uses native comparison labels and previews the entire validated condition set together. Smart Rule shorthand and persistence remain pending. |
+| Upcoming matches | Common rules use the bounded local Guide preview. The Settings draft calls the DVR's non-mutating matcher on request. |
 | Pause, resume, priority and Delete | Keep the existing separate actions and confirmations. Priority and deletion are not editable side effects of saving a rule. |
 
-Qualification for each new save must preserve the entire native rule, including
-unknown and absent fields, bind the preview to the exact rule and DVR, refuse
-stale changes, and verify the result on a disposable server without recording.
+## Next parity checks before opening any new write scope
+
+The checklist below is for future qualification. The current offline suite
+covers native matcher transport and existing qualified workflows. The observed
+web controls are the starting reference for each remaining check.
+
+| Capability | Evidence required before enabling it |
+| --- | --- |
+| Padding | Capture the native start/end preset lists, sign conventions and units. Check zero, negative trimming, positive padding, extremes and reset independently at both ends. Compare the exact saved and read-back values and verify the expected planned start/end changes. Keep the existing signed Series padding tests as regression coverage. |
+| Series and Team options | Capture native Series and Team ID selection and the payloads for New and All, specific and Any channel, and re-record on and off. Test mixed options, clearing each setting, ambiguous or missing Team/Series IDs and channel identities, and round-tripping the complete native rule. Keep the existing Guide Series and managed Team scope routes under regression coverage. |
+| Limits | Capture the web choices and verify what `Limit` counts. Test every draft choice (`0`, `3`, `5`, `10`, `20`, `50`, `100`), absence versus zero, the effect of reaching a cap, and combinations with re-record and retention. Verify the complete saved/read-back rule and the native scheduling effect independently of the matcher. |
+| Smart Rule shorthand | Capture the actual web grammar and the exact parsed maps on the verified build. Test quoting and delimiters, multi-value and mixed operators, repeated fields, mixed shorthand and form edits, malformed input and literal punctuation such as `^` and `$`. Require a full round trip to the same native conditions or an explicit rejection. |
+| Retention, separate proposed permission | Verify native `KeepOnly`/`KeepNum` transitions among All, Unwatched plus a count of watched, and Most recent, including zero, reductions and increases. Qualify which associated recordings can move to Trash, when that happens, and the readback and recovery behavior. Require a dedicated opt-in permission and a separate default-No confirmation describing the specific retention change and Trash impact. Recheck permission, ownership, rule and affected recordings at dispatch. Block the write if those effects cannot be qualified. |
+| Full native Save eligibility | Capture the native name, positive Is/Contains, family-specific and field/value requirements, including the behavior of a valid rule with zero matches. For new writes qualify create and update separately, preserve all fields including unknown, null, and absent values, and block unsupported payloads. Bind a fresh review to the exact proposed full rule, DVR and current predecessor. Exercise the existing ownership, permission, default-No confirmation, stale/revoked authority, readback and receipt gates. Test duplicate or ambiguous outcomes and reconciliation without repeating Save. The Settings preview cannot authorize any write. |

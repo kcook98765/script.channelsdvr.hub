@@ -7,6 +7,7 @@ from pathlib import Path
 import runpy
 import sys
 from tempfile import TemporaryDirectory
+from threading import Event as Signal, get_ident
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
@@ -4002,6 +4003,147 @@ class NavigationTests(unittest.TestCase):
         self.assertTrue(all(call.kwargs['defaultbutton'] == 10 for call in self.dialog.yesno.call_args_list))
         w._addon.setSettingBool.assert_not_called()
         w._addon.setSettingString.assert_not_called()
+
+    def draft_preview_settings(self):
+        w = self.w
+        self.enter('Settings')
+        config = DevelopmentConfig.from_address('192.0.2.50')
+        w._development_config = config
+        w._live_session = SimpleNamespace(incarnation=object(), _catalog_epoch=1, loading=False, close=Mock())
+        w._addon.getSettingBool = lambda key: key == 'development_metadata_enabled'
+        w._addon.getSettingString = Mock(side_effect=lambda key: config.origin if key == 'server_origin' else '')
+        w._dashboard_ui.poll = Mock(return_value=False)
+        w._series_manager = self.forbidden('Series control')
+        w.render()
+        self.assertEqual(w._recording_ui._current_config(), config)
+        progress = SimpleNamespace(create=Mock(), iscanceled=Mock(return_value=False), close=Mock())
+        self.gui.DialogProgress = Mock(return_value=progress)
+        return progress
+
+    def choose_draft_commands(self, *keys):
+        selections = iter(keys)
+
+        def choose(title, options):
+            key = next(selections)
+            return options.index(self.w.t(key)) if key in self.w.strings else options.index(key)
+
+        self.dialog.select.side_effect = choose
+
+    def test_settings_native_draft_reads_on_explicit_preview_and_preserves_local_edits(self):
+        from test_metadata_http import FakeOpener, FakeResponse, status_response
+
+        w = self.w
+        self.assertIsNone(command_label(w, 'pass.rules_draft'))
+        progress = self.draft_preview_settings()
+        row = dict(Title='Matched airing', Time=2000000900, Duration=1800, Channel='29.1', OriginalDate='2026-12-10')
+        opener = FakeOpener(status_response('2026.12.10.1340'), FakeResponse(json.dumps([row]).encode()))
+        transport_threads = []
+        opener.on_open = lambda: transport_threads.append(get_ident())
+        progress.create.side_effect = lambda *_: self.assertTrue(w._dispatcher.modal_active)
+        self.choose_draft_commands('pass_draft', 'pass_draft_advanced', 'pass_draft_condition', 'Title',
+                                   'pass_rule_contains', 'pass_draft_condition', 'pass_draft_retention',
+                                   'pass_draft_last', '5', 'pass_draft_review', 'pass_draft_preview',
+                                   'pass_draft_review', 'close')
+
+        def value(*args, **kwargs):
+            self.assertEqual(opener.calls, [])
+            return 'Copper'
+
+        def viewer(title, body):
+            self.assertEqual(get_ident(), owner)
+            if title == w.t('pass_draft_review') and self.dialog.textviewer.call_count == 1:
+                self.assertEqual(opener.calls, [])
+
+        owner = get_ident()
+        self.dialog.input.side_effect = value
+        self.dialog.textviewer.side_effect = viewer
+        with patch('channels_dvr.pass_http.build_opener', return_value=opener):
+            self.click(304)  # Settings More, actual parent command and draft dialogs.
+        self.assertEqual([(req.method, req.full_url) for req, _ in opener.calls],
+                         [('GET', 'http://192.0.2.50:8089/status'), ('POST', 'http://192.0.2.50:8089/dvr/rules/test')])
+        self.assertEqual(json.loads(opener.calls[1][0].data), {'EQ': {}, 'IN': {'Title': 'Copper'}})
+        self.assertEqual(len(transport_threads), 2)
+        self.assertTrue(all(thread != owner for thread in transport_threads))
+        before, result, after = (call.args[1] for call in self.dialog.textviewer.call_args_list)
+        self.assertEqual(before, after)
+        self.assertIn('last / 5', after)
+        self.assertIn('Matched airing', result)
+        self.assertIn('29.1', result)
+        self.assertIn('2026-12-10', result)
+        progress.create.assert_called_once_with(w.t('pass_draft_preview'), w.t('pass_draft_preview_loading'))
+        progress.close.assert_called_once()
+        self.dialog.ok.assert_not_called()
+        self.dialog.yesno.assert_not_called()
+        w._addon.setSettingBool.assert_not_called()
+        w._addon.setSettingString.assert_not_called()
+        w._series_manager.assert_not_called()
+        self.assertEqual(w.view, 'Settings')
+
+    def test_settings_draft_empty_rule_and_failed_native_response_do_not_show_matches(self):
+        from test_metadata_http import FakeOpener, FakeResponse, status_response
+
+        w = self.w
+        progress = self.draft_preview_settings()
+        opener = FakeOpener(status_response('2026.12.10.1340'), FakeResponse(b'{"private":"error"}'))
+        self.choose_draft_commands('pass_draft', 'pass_draft_advanced', 'pass_draft_preview',
+                                   'pass_draft_channel', 'pass_draft_channel',
+                                   'pass_draft_preview', 'pass_draft_review', 'close')
+        self.dialog.input.return_value = '29.1'
+        with patch('channels_dvr.pass_http.build_opener', return_value=opener):
+            self.click(304)
+        self.assertEqual(len(opener.calls), 2)
+        self.assertEqual([c.args[1] for c in self.dialog.ok.call_args_list],
+                         [w.t('pass_draft_preview_invalid'), w.t('pass_draft_preview_error')])
+        progress.create.assert_called_once()
+        self.dialog.textviewer.assert_called_once()
+        self.assertIn('Channel is 29.1', self.dialog.textviewer.call_args.args[1])
+
+    def test_settings_draft_rejects_late_result_and_rebind_after_connection_change(self):
+        from test_metadata_http import FakeOpener, FakeResponse, status_response
+
+        w = self.w
+        progress = self.draft_preview_settings()
+        opener = FakeOpener(status_response('2026.12.10.1340'), FakeResponse())
+        progress.close.side_effect = lambda: setattr(w._addon.getSettingString, 'side_effect',
+                                                     lambda _: '192.0.2.51')
+        self.choose_draft_commands('pass_draft', 'pass_draft_team', 'pass_draft_preview', 'pass_draft_preview', 'close')
+        self.dialog.input.return_value = 'TEAM-fixture'
+        with patch('channels_dvr.pass_http.build_opener', return_value=opener):
+            self.click(304)
+        self.assertEqual([req.selector for req, _ in opener.calls], ['/status', '/dvr/rules/test'])
+        self.dialog.textviewer.assert_not_called()
+        self.assertEqual([c.args[1] for c in self.dialog.ok.call_args_list], [w.t('pass_draft_preview_stale')] * 2)
+
+    def test_settings_draft_cancel_during_status_prevents_matcher_post_and_overlap(self):
+        from test_metadata_http import FakeOpener, status_response
+
+        w = self.w
+        progress = self.draft_preview_settings()
+        entered, release = Signal(), Signal()
+
+        def hold_status():
+            entered.set()
+            if not release.wait(2):
+                raise AssertionError('test did not release the fake status response')
+
+        opener = FakeOpener(status_response('2026.12.10.1340'))
+        opener.on_open = hold_status
+        progress.iscanceled.side_effect = lambda: entered.is_set()
+        self.choose_draft_commands('pass_draft', 'pass_draft_series', 'pass_draft_preview', 'pass_draft_preview', 'close')
+        self.dialog.input.return_value = 'SH-fixture'
+        try:
+            with patch('channels_dvr.pass_http.build_opener', return_value=opener):
+                self.click(304)
+            run = w._draft_preview_run
+            self.assertTrue(run.stop.is_set())
+            self.assertFalse(run.done.is_set())
+        finally:
+            release.set()
+        self.assertTrue(run.done.wait(1))
+        self.assertEqual([req.selector for req, _ in opener.calls], ['/status'])
+        progress.close.assert_called_once()
+        self.dialog.ok.assert_called_once_with(w.t('pass_draft_preview'), w.t('preview_pending'))
+        self.dialog.textviewer.assert_not_called()
 
     def test_late_pass_reads_do_not_publish_or_replay_and_refresh_restores_exact_id(self):
         workers, rows = self.connected_pass_fixture()

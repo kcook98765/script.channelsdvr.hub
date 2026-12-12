@@ -2,7 +2,7 @@
 from dataclasses import dataclass, field
 import json
 
-from .series_models import canonical
+from .series_models import FULL_FIELDS, MAX_JSON_BYTES, canonical
 
 OPS = ('EQ', 'NE', 'IN', 'NI', 'LT', 'GT')
 TEXT_OPS = ('EQ', 'NE', 'IN', 'NI')
@@ -38,23 +38,28 @@ def _known(value, allowed):
     return type(value) is int and value in allowed
 
 
+def _condition_text(value):
+    return type(value) is str and 0 < len(value) <= 512 and bool(value.strip()) and value.isprintable()
+
+
+def _native_value(op, key, value):
+    if op in ('IN', 'NI') and type(value) is list:
+        return 1 <= len(value) <= 16 and all(_condition_text(item) for item in value)
+    if op not in ('IN', 'NI') and key in ('SeasonNumber', 'EpisodeNumber'):
+        return type(value) is int and 0 <= value <= 9999
+    return _condition_text(value)
+
+
 def _condition(op, key, value):
     if op not in FIELDS.get(key, ()):
         raise ValueError('unsupported condition')
     if value is None:
         return None
-    if op in ('IN', 'NI'):
-        if type(value) is list and 1 <= len(value) <= 16:
-            if not all(type(v) is str and 0 < len(v.strip()) <= 512 and v.isprintable() for v in value):
-                raise ValueError('invalid condition')
-            return [v.strip() for v in value] if len(value) > 1 else value[0].strip()
-    elif key in ('SeasonNumber', 'EpisodeNumber'):
-        if type(value) is int and 0 <= value <= 9999:
-            return value
-        raise ValueError('invalid numeric condition')
-    if type(value) is str and 0 < len(value.strip()) <= 512 and value.isprintable():
-        return value.strip()
-    raise ValueError('invalid condition')
+    if not _native_value(op, key, value):
+        raise ValueError('invalid condition')
+    if type(value) is list:
+        return [v.strip() for v in value] if len(value) > 1 else value[0].strip()
+    return value.strip() if type(value) is str else value
 
 
 @dataclass(frozen=True)
@@ -69,6 +74,25 @@ class PassDraft:
 
     def payload(self):
         return json.loads(self._json)
+
+    def preview_conditions(self):
+        """Project the entire native condition set, keeping its exact JSON shapes."""
+        if type(self._json) is not str or len(self._json) > MAX_JSON_BYTES:
+            raise ValueError('unsupported rule')
+        raw = self.payload()
+        if type(raw) is not dict or raw.keys() - FULL_FIELDS or canonical(raw) != self._json:
+            raise ValueError('unsupported rule fields')
+        maps = {op: raw[op] for op in OPS if op in raw}
+        for op, cells in maps.items():
+            if cells is None:
+                continue
+            if type(cells) is not dict or len(cells) > len(FIELDS) or any(
+                    op not in FIELDS.get(key, ()) or not _native_value(op, key, value)
+                    for key, value in cells.items()):
+                raise ValueError('unsupported rule conditions')
+        if not any(maps.values()):
+            raise ValueError('empty rule')
+        return maps
 
     def condition(self, op, name, value):
         checked = _condition(op, name, value)
@@ -113,31 +137,16 @@ class PassDraft:
 
     def has_positive_condition(self):
         """The web editor requires at least one known Is or Contains rule."""
-        raw = self.payload()
-        for op in ('EQ', 'IN'):
-            cells = raw.get(op)
-            if type(cells) is not dict:
-                continue
-            for key, value in cells.items():
-                # A single contains value is stored natively as a string.
-                value = [value] if op == 'IN' and type(value) is str else value
-                try:
-                    if _condition(op, key, value) is not None:
-                        return True
-                except ValueError:
-                    continue
-        return False
+        return self._has_condition(('EQ', 'IN'))
 
     def has_condition(self):
+        return self._has_condition(OPS)
+
+    def _has_condition(self, operators):
         raw = self.payload()
-        for op in OPS:
+        for op in operators:
             cells = raw.get(op)
-            if type(cells) is not dict:
-                continue
-            for key, value in cells.items():
-                try:
-                    if _condition(op, key, value) is not None:
-                        return True
-                except ValueError:
-                    pass
+            if type(cells) is dict and any(op in FIELDS.get(key, ()) and _native_value(op, key, value)
+                                           for key, value in cells.items()):
+                return True
         return False
