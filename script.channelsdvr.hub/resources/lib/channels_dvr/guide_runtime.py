@@ -51,8 +51,9 @@ class TicketContext:
     source: IndexInput | None = None
     applied: bool = False
     staged_focus: int | None = None
+    staged_bookmark: tuple[str, Selection, int, int] | None = None
     right_boundary: int | None = None
-    queued_right_from: int | None = None
+    queued_right_from: tuple[str, Selection, int, int] | None = None
     queued_right_pan: tuple[str, Selection, int, int] | None = None
     saved_connect: object = None
     saved_developer: object = None
@@ -244,6 +245,7 @@ class GuideRuntime:
         self.context = self._context(receipt) if receipt is not None else None
         if background and self.context is not None:
             self.context.staged_focus = focus
+            self.context.staged_bookmark = w.guide.bookmark()
             previous_start, previous_end = w.guide.repository.horizon
             if (previous_end - previous_start == DAY_SECONDS
                     and start == previous_end - _RIGHT_OVERLAP and start <= focus < previous_end):
@@ -310,7 +312,7 @@ class GuideRuntime:
             elif context.right_boundary == end and context.queued_right_from is None:
                 # One explicit crossing is enough. Never replay held repeats
                 # after publishing, and don't jump if the user changed course.
-                context.queued_right_from = self.window.guide.selection.anchor
+                context.queued_right_from = self.window.guide.bookmark()
         else:
             now = self.window.utc_now()
             current_window = now - now % SLOT
@@ -460,6 +462,25 @@ class GuideRuntime:
             self.prepare()
         return changed
 
+    def _staged_anchor(self, context: TicketContext, horizon: tuple[int, int]) -> int | None:
+        """A speculative window must not yank a viewer back toward its request."""
+        guide = self.window.guide
+        begin, end = horizon
+        current = guide.selection.anchor
+        bookmark = guide.bookmark()
+        if (context.queued_right_from == bookmark and context.right_boundary is not None
+                and begin <= context.right_boundary < end):
+            return context.right_boundary
+        if begin <= guide.viewport and begin <= current < end:
+            return current
+        focus = context.staged_focus
+        if (context.right_boundary is None and context.staged_bookmark == bookmark
+                and focus is not None and begin <= focus < end):
+            # Explicit edge/Now movement or a due refresh; use the planned
+            # focus only when the user has not moved since the request.
+            return focus
+        return None
+
     def _consume(self) -> bool:
         w = self.window
         result, context = self.result, self.context
@@ -468,17 +489,34 @@ class GuideRuntime:
         if isinstance(result, IndexedLoadResult) and context is not None and not context.applied:
             staged = context.staged_focus is not None
             snapshot = result.snapshot
-            staged_ready = (staged and snapshot is not None and result.index_product is not None
-                            and self._same_context(context))
             incomplete_day = (result.guide_windows == DAY_SLOTS and snapshot is not None
                               and snapshot.channels.state in (DataState.READY, DataState.EMPTY)
                               and snapshot.events.state not in (DataState.READY, DataState.EMPTY))
-            token = self._hold_caches(result if (staged and not staged_ready) or incomplete_day else None)
+            current_stage = (staged and self._same_context(context)
+                             and w._metadata_loader.owns_result(result, context.receipt))
+            staged_anchor = (self._staged_anchor(context, snapshot.horizon)
+                             if current_stage and not incomplete_day and snapshot is not None
+                             and result.index_product is not None
+                             and snapshot.events.state in (DataState.READY, DataState.EMPTY) else None)
+            discard_stage = staged and staged_anchor is None
+            token = self._hold_caches(result if discard_stage or incomplete_day else None)
             if token is None:
                 return False
-            if staged and not staged_ready:
-                # Discard the unsuccessful background snapshot, not the active
-                # guide or search. The scheduled retry has a 15-minute backoff.
+            if discard_stage:
+                if current_stage and incomplete_day:
+                    # The next explicit edge movement uses a compact read.
+                    # Keep the active Guide instead of replacing it with failed
+                    # coverage or repeatedly trying an oversized day window.
+                    self._prefer_day = False
+                    self._next_edge_attempt = 0.0
+                    bookmark = w.guide.bookmark()
+                    if context.queued_right_from == bookmark and context.right_boundary is not None:
+                        boundary = context.right_boundary
+                        self._request = (self._source_epoch, context.config, boundary, boundary, True)
+                    elif context.queued_right_pan == bookmark:
+                        viewport = w.guide.viewport + SLOT
+                        focus = max(viewport, w.guide.selection.anchor)
+                        self._request = (self._source_epoch, context.config, viewport, focus, True)
                 self.result = self.context = None
                 del result, context, snapshot
                 w._metadata_loader.commit_retirement(token)
@@ -492,17 +530,7 @@ class GuideRuntime:
                     and w.get_setting('development_metadata_enabled') is True
                     and w._metadata_loader.owns_result(result, context.receipt)):
                 if staged:
-                    # Publish only after verified background preparation. Keep
-                    # the newest in-range user selection rather than the old
-                    # cursor from when the scheduled read was started.
-                    current = w.guide.selection.anchor
-                    begin, end = snapshot.horizon
-                    w._intended_anchor = current if begin <= current < end else context.staged_focus
-                    if (context.queued_right_from is not None
-                            and current >= context.queued_right_from
-                            and context.right_boundary is not None
-                            and begin <= context.right_boundary < end):
-                        w._intended_anchor = context.right_boundary
+                    w._intended_anchor = staged_anchor
                     w._live_session.begin(result.generation, result.requested_start,
                                           result.guide_windows, index_ticket=context.receipt.ticket)
                 if incomplete_day:

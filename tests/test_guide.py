@@ -40,6 +40,21 @@ class GuideTests(unittest.TestCase):
         self.assertIsNone(_job_icon_texture(None, 50))
         self.assertIsNone(_job_icon_texture('unrecognized', 50))
 
+    def test_native_library_keeps_warning_when_recordings_are_partial(self):
+        from types import SimpleNamespace as NS
+        from unittest.mock import Mock
+        from channels_dvr.library_list_ui import render
+        labels = {}
+        lib = NS(position=0, breadcrumb='Recordings', mode='All', truncated=False, coverage_limited=True)
+        w = NS(library=lib, _label=labels.__setitem__, t=Mock(
+            side_effect=lambda key, **_: ' | Some results are not shown' if key == 'results_limited' else key))
+        with patch('channels_dvr.library_list_ui._list'):
+            render(w, NS(ListItem=object()), [object()])
+            self.assertIn('Some results are not shown', labels[112])
+            lib.coverage_limited = False
+            render(w, NS(ListItem=object()), [object()])
+            self.assertNotIn('Some results are not shown', labels[112])
+
     def setUp(self):
         self.repo = repository()
         self.repo.events = tuple(Event("same-id", c.key, 1800, 7200, c.name)

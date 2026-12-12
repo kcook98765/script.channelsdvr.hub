@@ -119,12 +119,13 @@ class DailyGuideTests(unittest.TestCase):
 
     def test_repeated_right_at_pending_edge_records_at_most_one_advance(self):
         w=NS(repository=NS(horizon=(NOW,NOW+DAY_SECONDS)),_request_live=Mock(),
-             guide=NS(selection=NS(anchor=NOW+DAY_SECONDS-1), continues_right=lambda: False))
+             guide=NS(selection=NS(anchor=NOW+DAY_SECONDS-1), continues_right=lambda: False,
+                      bookmark=lambda: ('same cursor',)))
         runtime=GuideRuntime(w)
         runtime.context=NS(staged_focus=NOW+18*3600,right_boundary=NOW+DAY_SECONDS,queued_right_from=None)
         for _ in range(8):
             runtime.cross_edge(False)
-        self.assertEqual(runtime.context.queued_right_from,NOW+DAY_SECONDS-1)
+        self.assertEqual(runtime.context.queued_right_from, ('same cursor',))
         w._request_live.assert_not_called()
 
     def test_continuation_edge_only_queues_one_exact_bookmark(self):
@@ -149,6 +150,76 @@ class DailyGuideTests(unittest.TestCase):
                 runtime.cross_edge(False)
         runtime.request.assert_called_once_with(NOW+1800, focus=NOW+1800, background=True)
         w._request_live.assert_not_called()
+
+    def staged(self, *, incomplete=False):
+        from channels_dvr.guide_index import IndexInput
+        from channels_dvr.live_loader import IndexedLoadResult, MetadataSubmission
+        from channels_dvr.models import Channel, ChannelKey
+        config = object()
+        session = NS(incarnation=object(), begin=Mock(), apply=Mock(return_value=False))
+        repo = DevelopmentRepository(NOW, (NOW, NOW + DAY_SECONDS))
+        repo.channels = (Channel(ChannelKey('synthetic', 'source-a', '001'), '07.1', 'First'),)
+        ctrl = GuideController(repo)
+        w = NS(_closed=False, _live_session=session, _development_config=config, view='Guide',
+               guide=ctrl, repository=repo, _intended_anchor=None, _saved_config=lambda: config,
+               get_setting=lambda _: True,
+               _metadata_loader=NS(owns_result=lambda *_: True, commit_retirement=Mock()),
+               _clear_search_cache=Mock(), library=NS(update=Mock()))
+        rt = GuideRuntime(w)
+        rt._prefer_day = True
+        receipt = MetadataSubmission(1, 1, session.incarnation, object(), 0)
+        rt._hold_caches = Mock(return_value=object())
+        ctrl.jump(NOW + 18 * 3600)
+        ctx = rt.context = rt._context(receipt)
+        ctx.staged_focus, ctx.staged_bookmark = ctrl.selection.anchor, ctrl.bookmark()
+        ctx.right_boundary = NOW + DAY_SECONDS
+        c = FakeClient()
+        start = NOW + 16 * 3600
+        c.windows = [[guide(start=start+i*DAY_BATCH, duration=DAY_BATCH)] for i in range(4)]
+        if incomplete:
+            c.windows[1] = MetadataError('response_too_large')
+        snap = load_metadata(c, time_s=start, guide_windows=DAY_SLOTS)
+        src = IndexInput(snap.events.items, snap.channels.items, snap.namespace, snap.version,
+                         snap.horizon, snap.fetched_at, 1, receipt.ticket, receipt.owner, 1)
+        rt.result = IndexedLoadResult(1, start, DAY_SLOTS, snap, None, len(c.calls), 1, receipt, src,
+                                      None if incomplete else build_index(src))
+        return w, rt, ctx
+
+    def test_staged_preload_never_moves_focus_after_reversal_outside_overlap(self):
+        w, rt, _ = self.staged()
+        w.guide.jump(NOW + 15 * 3600)
+        old = w.guide.bookmark()
+        self.assertFalse(rt._consume())
+        self.assertEqual(w.guide.bookmark(), old)
+        self.assertIsNone(w._intended_anchor)
+        w._live_session.begin.assert_not_called()
+        self.assertIsNone(rt.context)
+
+    def test_staged_right_crossing_is_tied_to_the_full_bookmark(self):
+        w, rt, ctx = self.staged()
+        horizon = rt.result.snapshot.horizon
+        ctx.queued_right_from = w.guide.bookmark()
+        self.assertEqual(rt._staged_anchor(ctx, horizon), NOW + DAY_SECONDS)
+        w.guide.jump(NOW + 19 * 3600)
+        self.assertEqual(rt._staged_anchor(ctx, horizon), w.guide.selection.anchor)
+
+    def test_failed_staged_day_keeps_current_guide_and_switches_to_compact(self):
+        w, rt, _ = self.staged(incomplete=True)
+        old = w.guide.bookmark()
+        self.assertFalse(rt._consume())
+        self.assertFalse(rt._prefer_day)
+        self.assertEqual(rt._next_edge_attempt, 0.0)
+        self.assertIsNone(rt._request)
+        self.assertEqual(w.guide.bookmark(), old)
+        w._live_session.begin.assert_not_called()
+
+    def test_queued_boundary_on_failed_stage_tries_one_compact_window(self):
+        w, rt, ctx = self.staged(incomplete=True)
+        ctx.queued_right_from = w.guide.bookmark()
+        self.assertFalse(rt._consume())
+        self.assertFalse(rt._prefer_day)
+        self.assertEqual(rt._request[-3:], (NOW + DAY_SECONDS, NOW + DAY_SECONDS, True))
+        w._live_session.begin.assert_not_called()
 
     def test_refresh_settings_are_bounded(self):
         self.assertEqual([86400, 86400, 43200, 21600, 0, 86400],

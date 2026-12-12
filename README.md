@@ -38,6 +38,7 @@ and use **Install from zip file**. Do not install GitHub’s automatic source ar
 ## What's new in 0.3.12 Alpha
 
 - The Guide opens at Now on the last played channel, or the first visible channel. Warmed listings and ahead-of-view loading reduce pauses when navigating right. The Guide advances at half-hour boundaries when you are following Now, without interrupting browsing ahead.
+- An unfinished Guide preload no longer jumps ahead if you reverse course. Oversized day loads fall back to short requests. The Library keeps the warning when some results are missing.
 - Small icons show scheduled recordings (red dot) and explicitly skipped airings (amber slashed circle) when the DVR confirms the exact airing. Yellow indicates a possible Kodi series match, not a verified local episode.
 - Other Times can recover results from large DVR guide exports through bounded, read-only fallback requests. Custom lineups can show original source names when a unique channel match is available; those names never change tuning or scheduling.
 - Library, Scheduled and Passes now use Kodi-native lists with fewer steps. Library offers an optional poster row; Scheduled and Passes offer a compact layout. Settings uses a labeled tile grid, and Hub headers can show the time and Kodi temperature.
