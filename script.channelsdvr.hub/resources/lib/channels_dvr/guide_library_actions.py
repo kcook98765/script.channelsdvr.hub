@@ -4,6 +4,7 @@ from threading import Event, Thread
 import re
 
 from .guide_library_match import EPISODES, SHOWS, _clean, _key, _library_rows, has_episode_numbers, movie_evidence, numbered_episode_rows, rpc_result
+from .native_video_info import show as show_native_info
 from .pass_browser import display_text
 from .ui_menu import command
 from .ui_modal import dialog_for, modal_call, modal_input
@@ -118,7 +119,7 @@ def current_copy(rpc, copy, *, plot=False, native=False):
     return row if native else row.get('plot') if plot else True
 
 
-def _native_info(w, gui, copy, detail, plot):
+def _native_info(w, gui, copy, detail, plot, host=None):
     # Accept file paths from the freshly verified library row. Plugin, HTTP and
     # other executable or streaming URLs are ineligible for this native handoff.
     path = detail.get('file')
@@ -141,6 +142,8 @@ def _native_info(w, gui, copy, detail, plot):
                 tag.setSeason(copy.season)
             if copy.episode is not None:
                 tag.setEpisode(copy.episode)
+        if host is not None and w.view == 'Guide':
+            return show_native_info(w, host, gui, gui.Dialog(), item)
         return modal_call(w, gui.Dialog().info, item) is True
     except Exception:
         return False
@@ -149,8 +152,8 @@ def _native_info(w, gui, copy, detail, plot):
 class LibraryActions:
     """One bounded wait on explicit choice; late readers never drive GUI or playback."""
 
-    def __init__(self, rpc, *, wait=2.0):
-        self.rpc, self.wait = rpc, wait
+    def __init__(self, rpc, *, wait=2.0, host=None):
+        self.rpc, self.wait, self.host = rpc, wait, host
         self._reader = None
 
     def _read(self, w, operation):
@@ -194,7 +197,7 @@ class LibraryActions:
             dialog.ok(w.t('guide_library_short'), w.t('library_copy_changed'))
             return
         plot = display_text(detail.get('plot'), 3500, w.strings) or w.t('no_description')
-        if not _native_info(w, gui, copy, detail, plot) and current():
+        if not _native_info(w, gui, copy, detail, plot, self.host) and current():
             dialog.textviewer(copy.caption(w), plot)
 
     def show(self, w, gui, copies, current, *, native=False):
@@ -225,7 +228,7 @@ class LibraryActions:
             dialog.ok(w.t('guide_library_copies'), w.t('library_copy_changed'))
         elif action == 'view':
             plot = display_text(detail.get('plot') if native else detail, 3500, w.strings) or w.t('no_description')
-            if not native or not _native_info(w, gui, copy, detail, plot):
+            if not native or not _native_info(w, gui, copy, detail, plot, self.host):
                 if current():
                     dialog.textviewer(copy.caption(w), plot)
         elif detail is True and w._owns_playback_foreground():

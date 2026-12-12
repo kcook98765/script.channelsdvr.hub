@@ -58,14 +58,22 @@ class WindowChrome:
         self.dashboard_rail_origin = None
         self.reset_guide()
 
-    def reset(self):
+    def reset(self, *, resume=False):
         self.memo.reset()
         self.presented = MappingProxyType({})
         self.selection = None
         self.layout = object()
         self.hits.clear()
         self.dashboard_rail_origin = None
-        self.reset_guide()
+        focus = None
+        if resume:
+            saved = getattr(self.w, '_video_info_return', None)
+            self.w._video_info_return = None
+            if saved is not None and saved[0] is self.w._route:
+                focus = saved[1]
+                self.w._guide_runtime.note_input()
+        self.reset_guide(focus)
+        return focus
 
     def reset_guide(self, preferred=None):
         self.guide_region = 'pane' if preferred in GUIDE_ACTIONS else 'grid'

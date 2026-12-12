@@ -4,7 +4,7 @@ from types import MappingProxyType
 
 from .dvr_ui import DVR_LABELS, DVR_MORE
 from .guide_screen import choose_group, choose_source, choose_time
-from .guide_episode_link import open_episodes
+from .guide_episode_link import open_episodes, open_series_info
 from .guide_programme_ui import info_label, open_library, show_other_times
 from .ui_menu import CONNECTION, DEVELOPER, SETTINGS, command, select
 from .dvr_write_controls import RECORD_CREATE
@@ -332,7 +332,10 @@ def execute_command(w, gui, selected, *, origin=100, via_button=False):
 
 
 def _execute_workflow(w, gui, selected, origin):
-    if selected in ('selection.activate', 'selection.open', 'selection.info', 'guide.info'):
+    if selected == 'guide.info' and w._guide_input.series_proof() is not None:
+        if not open_series_info(w, gui) and w._owns_input():
+            w._details(allow_search_action=True, origin=origin)
+    elif selected in ('selection.activate', 'selection.open', 'selection.info', 'guide.info'):
         w._details(allow_search_action=selected != 'selection.info', origin=origin)
     elif selected == 'guide.record':
         w._recording_ui.request_pane()

@@ -197,3 +197,63 @@ class DetailsLinkTests(unittest.TestCase):
                 show_event_details(window, event, Mock(), gui=object(), native=native)
                 self.assertNotIn('library_label', scope.call_args.kwargs)
         self.assertEqual(calls, ['VideoLibrary.GetTVShows'] * 2)
+
+
+class NativeGuideInfoTests(unittest.TestCase):
+    def test_hub_yields_and_only_restores_on_plain_back(self):
+        from channels_dvr.native_video_info import show
+        for outcome in ('back', 'play', 'browse', 'background'):
+            with self.subTest(outcome=outcome):
+                state = {'window': 13000, 'playing': False}
+                w = Mock(view='Guide', _closed=False, _route=object(), _guide_input=None)
+                w._dispatcher = SimpleNamespace(assert_owner=lambda: None)
+                w._owns_playback_foreground.return_value = outcome != 'background'
+                w._chrome.focus.return_value = 313
+                native_close = Mock(side_effect=lambda w: state.update(window=10000))
+                gui = SimpleNamespace(getCurrentWindowId=lambda: state['window'],
+                                      WindowXML=SimpleNamespace(close=native_close))
+                monitor = Mock()
+                monitor.abortRequested.return_value = False
+                host = SimpleNamespace(Monitor=lambda: monitor,
+                                       getCondVisibility=lambda _: state['playing'],
+                                       getInfoLabel=lambda _: 'synthetic media')
+
+                def info(_):
+                    self.assertEqual(state['window'], 10000)
+                    if outcome == 'play':
+                        state['playing'] = True
+                    if outcome == 'browse':
+                        state['window'] = 10025
+                    return True
+
+                dialog = SimpleNamespace(info=Mock(side_effect=info))
+                self.assertEqual(show(w, host, gui, dialog, object()), outcome != 'background')
+                self.assertEqual(native_close.called, outcome != 'background')
+                self.assertEqual(dialog.info.called, outcome != 'background')
+                if outcome == 'back':
+                    self.assertEqual(w._video_info_return, (w._route, 313))
+                    w.show.assert_called_once_with()
+                else:
+                    w.show.assert_not_called()
+                if outcome in ('play', 'browse'):
+                    w.shutdown.assert_called_once_with(close_native=False)
+                else:
+                    w.shutdown.assert_not_called()
+
+    def test_native_series_revalidates_same_id_and_rejects_ambiguity(self):
+        from channels_dvr.guide_episode_link import current_series
+        row = {'tvshowid': 4, 'title': 'Series', 'plot': 'Test plot'}
+        for ids, detail, expected in [([4], row, row), ([5], row, None),
+                                      ([4, 5], row, None), ([4], dict(row, title='Changed'), None),
+                                      ([4], dict(row, tvshowid=True), None)]:
+            def rpc(raw):
+                req = json.loads(raw)
+                if req['method'] == 'VideoLibrary.GetTVShows':
+                    result = {'tvshows': [{'tvshowid': i, 'title': 'Series'} for i in ids],
+                              'limits': {'start': 0, 'end': len(ids), 'total': len(ids)}}
+                else:
+                    self.assertEqual(req['method'], 'VideoLibrary.GetTVShowDetails')
+                    result = {'tvshowdetails': detail}
+                return json.dumps({'id': 1, 'result': result})
+            with self.subTest(ids=ids, detail=detail):
+                self.assertEqual(current_series(rpc, 'Series', 4), expected)

@@ -142,7 +142,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
         self._guide_runtime = GuideRuntime(self)
         self._artwork_ui = ArtworkUI(self)
         self._guide_input = GuideInteraction(self, xbmcgui, IdleLibraryMatch(getattr(xbmc, "executeJSONRPC", None)))
-        self._library_actions = LibraryActions(getattr(xbmc, "executeJSONRPC", None))
+        self._library_actions = LibraryActions(getattr(xbmc, "executeJSONRPC", None), host=xbmc)
         self._playback_ui = PlaybackUI(self)
         self._dashboard_ui = DashboardUI(self, timestamp=self._dashboard_timestamp)
         self._chrome = WindowChrome(self, theme=self.theme)
@@ -265,7 +265,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
                 self._series_ui.poll()
             tick_large(self)
 
-    def shutdown(self) -> None:
+    def shutdown(self, *, close_native=True) -> None:
         self._dispatcher.assert_owner()
         if self._closed:
             return
@@ -285,7 +285,8 @@ class ChannelsWindow(xbmcgui.WindowXML):
         self._guide_runtime.close()
         self._dispatcher.close()
         self._chrome.reset()
-        super().close()
+        if close_native:
+            super().close()
         self._artwork_ui.detached()
 
     def close(self):
@@ -341,7 +342,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
                 self._live_session.channel_projection.snapshot = None
         cancel_large(self, "window initialized")
         self._render_memo.reset()
-        self._chrome.reset()
+        resume = self._chrome.reset(resume=True)
         self._artwork_ui.reset()
         self.metrics.initialized()
         first_setup = (not self.initialized and self._automatic_launch and self.view == 'Dashboard'
@@ -360,7 +361,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
                 else:
                     self._suspend_development()
         self.render()
-        self._chrome.initialize_focus(308 if first_setup else None)
+        self._chrome.initialize_focus(308 if first_setup else resume)
 
     def get_setting(self, key: str) -> str | bool:
         toggles = ('development_metadata_enabled', 'ShowDeveloperTools',
