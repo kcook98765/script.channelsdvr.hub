@@ -123,6 +123,13 @@ each shortcut separately. Selecting it again leaves it in place. Rename
 or remove it from Kodi Favourites. Shortcuts belong to the current Kodi
 profile and store no server address or credentials.
 
+### Browse the Channels Library
+
+The Library shows DVR recordings and imported media in a Kodi list, with
+details and available artwork beside the selected row. Show and season rows
+open folders; recording rows open details. Use the separate playback button
+to play an eligible recording. Back returns to the previous folder and row.
+
 ### Resume a recording from Channels
 
 Select a recording and choose **More → Resume from Channels position**.

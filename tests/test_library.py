@@ -706,3 +706,48 @@ class LibraryTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class NativeLibraryPresentationTests(unittest.TestCase):
+    def test_folders_and_media_are_distinct_and_never_autoplay(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from channels_dvr.library_list_ui import item
+        from channels_dvr.models import AiringFacts
+        from channels_dvr.ui_text import FALLBACK, text
+        w = SimpleNamespace(strings=FALLBACK, t=lambda key, **kw: text(FALLBACK, key, **kw))
+        gui = Mock()
+        record_ = record(facts=AiringFacts(release_year=2024, genres=('Drama',), description='Sample'),
+                         watched_known=False)
+        leaf = recording_row(record_)
+        folder = Row('folder', 'Series folder', 'Browse', (leaf,))
+        item(gui, w, folder, None, True)
+        control = gui.ListItem.return_value
+        control.setProperty.assert_any_call('HubFolder', '1')
+        control.setProperty.assert_any_call('IsPlayable', 'false')
+        control.getVideoInfoTag.assert_not_called()
+        self.assertNotIn('path', gui.ListItem.call_args.kwargs)
+        control.reset_mock()
+        item(gui, w, leaf, record_, False)
+        control.setProperty.assert_any_call('HubFolder', '0')
+        control.setProperty.assert_any_call('IsPlayable', 'false')
+        tag = control.getVideoInfoTag.return_value
+        tag.setMediaType.assert_called_once_with('episode')
+        tag.setSeason.assert_called_once_with(1)
+        tag.setYear.assert_called_once_with(2024)
+        tag.setGenres.assert_called_once_with(['Drama'])
+        tag.setPlot.assert_called_once_with('Sample')
+        tag.setPlaycount.assert_not_called()
+        self.assertNotIn('path', gui.ListItem.call_args.kwargs)
+
+    def test_metadata_only_refresh_preserves_row_identity(self):
+        from channels_dvr.models import AiringFacts
+
+        episode = record(facts=AiringFacts(description='Old details'))
+        browser = LibraryBrowser((episode,))
+        browser.set_mode('All')
+        before = browser.selected.id
+        browser.update((replace(episode, facts=AiringFacts(description='New details')),))
+        self.assertEqual(browser.selected.id, before)
+        self.assertIn('New details', browser.selected.detail)
+        self.assertEqual(browser.selected_recording().facts.description, 'New details')

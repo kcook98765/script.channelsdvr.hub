@@ -53,7 +53,7 @@ from .ui_navigation import execute_command
 from .ui_routes import Route, SearchReturn, VIEW_KEYS, enter, launch_view, presentation_scope
 from .ui_hits import Hit
 from .ui_modal import ModalGui, dialog_for, modal_input
-from .ui_recordings import rows_status
+from . import library_list_ui
 from .ui_search import SearchUI
 from .ui_status import STATUS_KEYS
 from .artwork_ui import ArtworkUI, show_media_details
@@ -772,6 +772,8 @@ class ChannelsWindow(xbmcgui.WindowXML):
                                   len(self.pool), self._visible_count)
 
     def _render(self) -> bool | None:
+        if self.view != 'Recordings':
+            library_list_ui.leave(self)
         if self.view == 'Guide':
             prepare_guide(self)
         else:
@@ -829,6 +831,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
                 paint_empty_guide(self)
                 if self._chrome.guide_region == 'grid':
                     self._label(115, self.t('guide_empty_keys'))
+            library_list_ui.leave(self)
             self._ensure_pool(0)
             if self._development_blocked is not None or (self._live_session is None and not self.demo_allowed()):
                 state = 'not_connected'
@@ -855,18 +858,12 @@ class ChannelsWindow(xbmcgui.WindowXML):
         if self.view == 'Guide':
             paint_guide(self, retained)
             return retained
-        else:
-            rows = self._rows()
-            selected = self._render_rows(rows)
-            if self.view == "Recordings":
-                self._label(112, self.library.breadcrumb)
-                self._label(113, rows_status(self, rows, selected))
+        library_list_ui.render(self, xbmcgui, self._rows())
 
     def _render_rows(self, rows):
         selected = self._selected_position(rows)
-        recordings = self.view == 'Recordings'
-        first = self.library.top if recordings else selected // PAGE_ROWS * PAGE_ROWS
-        y, stride, height = (311, 82, 72) if recordings or self.view == 'Search' else (250, 95, 85)
+        first = selected // PAGE_ROWS * PAGE_ROWS
+        y, stride, height = (311, 82, 72) if self.view in ('Recordings', 'Search') else (250, 95, 85)
         visible = rows[first:first + PAGE_ROWS]
         self._ensure_pool(len(visible))
         for index, row in enumerate(visible):
