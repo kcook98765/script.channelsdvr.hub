@@ -127,3 +127,50 @@ class DailyGuideTests(unittest.TestCase):
     def test_refresh_settings_are_bounded(self):
         self.assertEqual([86400, 86400, 43200, 21600, 0, 86400],
                          [refresh_interval(v) for v in ('','24','12','6','0','99999')])
+
+class GuideNowFollowTests(unittest.TestCase):
+    def controller(self):
+        from channels_dvr.models import Channel, ChannelKey, Event
+        repo = DevelopmentRepository(NOW+10, (NOW,NOW+DAY_SECONDS))
+        a,b=ChannelKey('d','s','1'),ChannelKey('d','s','2')
+        repo.channels=(Channel(a,'1','One'), Channel(b,'2','Two'))
+        repo.events=(Event('first', b, NOW, NOW+1800,'First'),
+                     Event('long', b, NOW+1800, NOW+10800,'Long'),
+                     Event('next', b, NOW+10800, NOW+12600,'Next'))
+        guide = GuideController(repo)
+        guide.vertical(1)
+        return guide,b
+
+    def test_advances_at_each_half_hour_and_preserves_channel_and_visible_airing(self):
+        from channels_dvr.guide_now_follow import advance
+        guide, b = self.controller()
+        self.assertFalse(advance(guide,NOW+1799))
+        self.assertTrue(advance(guide,NOW+1800))
+        self.assertEqual((guide.viewport, guide.selection.channel, guide.selection.event_id),
+                         (NOW+1800,b,'long'))
+        self.assertTrue(advance(guide,NOW+3600))
+        self.assertEqual((guide.viewport, guide.selection.event_start, guide.selection.anchor),
+                         (NOW+3600,NOW+1800,NOW+3600))
+        self.assertFalse(advance(guide,NOW+3601))
+        guide.jump(NOW+14400)
+        self.assertFalse(advance(guide,NOW+7200))
+        self.assertEqual(guide.viewport,NOW+14400)
+
+    def test_pane_and_input_defer_and_horizon_request_is_bounded(self):
+        from channels_dvr.guide_now_follow import GuideNowFollow
+        guide,_=self.controller()
+        runtime=NS(ready=True,_last_input=0,context=None,_request=None,request=Mock())
+        w=NS(view='Guide',_live_session=NS(incarnation=object()),_route=NS(parent=None),
+             _development_blocked=None,guide=guide,_guide_runtime=runtime,
+             _chrome=NS(guide_region='pane'),_metadata_loader=NS(work_quiet=True),
+             _owns_playback_foreground=lambda:True,utc_now=lambda:NOW+DAY_SECONDS)
+        clock=GuideNowFollow()
+        self.assertFalse(clock.poll(w,100))
+        w._chrome.guide_region='grid'
+        runtime._last_input=99
+        self.assertFalse(clock.poll(w,100))
+        runtime.request.assert_not_called()
+        self.assertFalse(clock.poll(w,102))
+        runtime.request.assert_called_once_with(NOW+DAY_SECONDS,focus=NOW+DAY_SECONDS,background=True)
+        self.assertFalse(clock.poll(w,105))
+        self.assertEqual(runtime.request.call_count,1)

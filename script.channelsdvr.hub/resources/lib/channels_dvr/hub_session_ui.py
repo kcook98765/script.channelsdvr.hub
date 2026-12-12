@@ -8,6 +8,7 @@ from .bookmark_storage import BookmarkReadState, BookmarkStore
 from .browser import recording_key
 from .guide import Selection
 from .hub_header import paint_header
+from .guide_now_follow import GuideNowFollow
 from .hub_bookmarks import BookmarkScope, HubBookmarks, StartupAdmission, startup_destination
 from .live_session import LiveDataSession
 from .normalization import DataState
@@ -125,6 +126,7 @@ class HubSessionUI:
         self.w = window
         self._worker = BookmarkWorker() if worker is None else worker
         self._header_tick = 0.0
+        self._guide_follow = GuideNowFollow()
         self._startup = None
         self._live_hint = None
         self._guide_entry = False
@@ -243,6 +245,8 @@ class HubSessionUI:
         if tick >= self._header_tick:
             self._header_tick = tick + 1
             paint_header(w)
+            if self._guide_follow.poll(w, tick):
+                w._paint_pending = True
         binding, admission = self._source()
         self._sync_touches(binding)
         if self._binding is not None and binding != self._binding:
