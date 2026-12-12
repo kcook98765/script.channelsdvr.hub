@@ -40,6 +40,8 @@ def paint_header(w, gui=None):
         temp = weather_label(gui if gui is not None else getattr(w, '_weather', None))
         if temp:
             values.append(temp)
+    if w.view == 'Guide':
+        values.reverse()  # Keep the clock in the rightmost slot.
     ident = GUIDE_HEADER if w.view == 'Guide' else HUB_HEADER
     if w._chrome.control(ident) is not None:
         w._label(ident, '  ·  '.join(values))

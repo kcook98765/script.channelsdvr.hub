@@ -15,8 +15,17 @@ class HeaderWidgetsTests(unittest.TestCase):
                           _chrome=SimpleNamespace(control=lambda i:object()),
                           time_display=SimpleNamespace(clock=Mock(return_value='4:55 PM')))
         paint_header(w,kodi)
-        w._label.assert_called_once_with(GUIDE_HEADER,'4:55 PM  ·  68°F')
+        w._label.assert_called_once_with(GUIDE_HEADER,'68°F  ·  4:55 PM')
         w.time_display.clock.assert_called_once_with(123)
+        values['hub_header_clock'] = False
+        kodi.getInfoLabel.side_effect = ['20 °C']
+        paint_header(w,kodi)
+        self.assertEqual(w._label.call_args.args,(GUIDE_HEADER,'20 °C'))
+        values['hub_header_clock'] = True
+        kodi.getCondVisibility.return_value = False
+        paint_header(w,kodi)
+        self.assertEqual(w._label.call_args.args,(GUIDE_HEADER,'4:55 PM'))
+        kodi.getCondVisibility.return_value = True
         w.view='Recordings'
         w._label.reset_mock()
         kodi.getInfoLabel.side_effect=['20 °C']
