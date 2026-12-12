@@ -295,6 +295,11 @@ verified, rather than opening Home and switching views afterward.
 
 Hub opens with a small two-hour window, then prepares up to 24 hours in the background.
 Moving through that window does not ask the server for each new time slot.
+Right shifts the whole grid by 30 minutes when a selected programme continues
+past the visible edge. It keeps that programme selected until its end is visible.
+On the idle live grid, the timeline follows the clock at each half-hour boundary.
+It stays on the same channel, keeps a still-visible selection, and does not pull
+you away from a future time you have scrolled to.
 **Search → Guide programmes** and the loaded part of **Other Times** use the same
 window. This is not the DVR's entire multi-day schedule. Moving Right near the end preloads the next range before it is needed.
 If that read is still pending, the current Guide stays in place and one
