@@ -53,7 +53,7 @@ from .ui_navigation import execute_command
 from .ui_routes import Route, SearchReturn, VIEW_KEYS, enter, launch_view, presentation_scope
 from .ui_hits import Hit
 from .ui_modal import ModalGui, dialog_for, modal_input
-from . import library_list_ui, settings_grid
+from . import dvr_list_ui, library_list_ui, settings_grid
 from .ui_search import SearchUI
 from .ui_status import STATUS_KEYS
 from .artwork_ui import ArtworkUI, show_media_details
@@ -773,6 +773,8 @@ class ChannelsWindow(xbmcgui.WindowXML):
 
     def _render(self) -> bool | None:
         settings_grid.leave(self)
+        if self.view != 'DVR':
+            dvr_list_ui.leave(self)
         if self.view != 'Recordings':
             library_list_ui.leave(self)
         if self.view == 'Guide':
@@ -819,7 +821,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
             settings_grid.render(self, xbmcgui)
             return
         if self.view == 'DVR':
-            self._dvr.render(data)
+            self._dvr.render(data, xbmcgui)
             return
         retained = ((self._live_session is not None or self.demo_allowed())
                     and self.view == "Guide" and self.guide.prepared_ready
@@ -848,7 +850,6 @@ class ChannelsWindow(xbmcgui.WindowXML):
                 state = 'guide_unavailable' if self._guide_runtime.error else 'preparing_guide'
             else:
                 state = 'no_listings'
-            # Deferred source retirement can leave the old breadcrumb in memory.
             accepted_empty = (self.view == 'Recordings' and state == 'empty_update'
                               and self._guide_runtime._mode is None)
             self._label(112, self.library.breadcrumb if accepted_empty else

@@ -219,7 +219,8 @@ class ArtworkUI:
                     return
         ref = self.ready()
         rect = (guide_poster(region) if guide else (96, 885, 222, 145)
-                if self.window.view == 'Recordings' else (1600, 870, 240, 80))
+                if self.window.view == 'Recordings' else (100, 874, 220, 80)
+                if self.window.view == 'DVR' else (1600, 870, 240, 80))
         if ref and self._preview is None:
             try:
                 self._preview = sdk.ControlImage(*rect, '', aspectRatio=2)

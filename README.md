@@ -131,6 +131,13 @@ each shortcut separately. Selecting it again leaves it in place. Rename
 or remove it from Kodi Favourites. Shortcuts belong to the current Kodi
 profile and store no server address or credentials.
 
+### Browse upcoming recordings and passes
+
+Open **DVR → Scheduled** or **Passes** to browse the DVR's lists. The selected row
+shows a short preview below; **Details** opens the full read-only information.
+Available actions appear beside the tabs at the top. Use the remote's Back
+button to leave. Browsing does not change recording or pass permissions.
+
 ### Browse the Channels Library
 
 The Library shows DVR recordings and imported media in a Kodi list, with

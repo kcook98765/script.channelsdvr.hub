@@ -14,6 +14,7 @@ from .ui_recordings import ACTION_SLOTS as RECORDINGS_ACTIONS, SOURCE, TABS as R
 from .ui_recordings import active_tab as recordings_active_tab
 from .ui_search import TABS as SEARCH_TABS
 
+DVR_ACTIONS = (300, 303, 306, 304)
 CONTENT = 100
 DETAILS = 300
 GUIDE_WATCH, GUIDE_RECORD, GUIDE_OTHER_TIMES, GUIDE_MORE = 301, 302, 311, 304
@@ -270,7 +271,7 @@ class WindowChrome:
             'Dashboard': (308, 309, 310, 304, 305),
             'Guide': GUIDE_ACTIONS if self.guide_region == 'pane' else (),
             'Recordings': RECORDINGS_ACTIONS,
-            'DVR': (300, 303, 306, 304, 305),
+            'DVR': DVR_ACTIONS,
             'Search': (306, 307, 300, 302, 301, 304, 305),
             'Settings': (300, 304, 305),
         }[w.view]
@@ -296,7 +297,8 @@ class WindowChrome:
         library = w.view == 'Recordings'
         guide = w.view == 'Guide'
         pane = guide and self.guide_region == 'pane'
-        previous_focus = self.focus() if pane else None
+        dvr = w.view == 'DVR'
+        previous_focus = self.focus() if pane or dvr else None
         available = self.available()
         rail = RECORDINGS_ACTIONS if w.view == 'Recordings' else tuple(ident for ident in available if ident in ACTIONS)
         spacing, width = (290, 280) if len(rail) <= 6 else (252, 242)
@@ -320,6 +322,8 @@ class WindowChrome:
                                          if guide else (80, 1000, 50))
                     if library:
                         left, top, height, spacing, width = 1060, 242, 56, 196, 192
+                    elif dvr:
+                        left, top, height, spacing, width = 688, 242, 56, 285, 275
                     x = GUIDE_ACTION_RIGHT - more_width if pane and ident == GUIDE_MORE else left + rail.index(ident)*spacing
                     required.extend((('setPosition', (x, top)),
                                      ('setWidth', (more_width if pane and ident == GUIDE_MORE else width,)),
@@ -329,6 +333,8 @@ class WindowChrome:
                     tab_spacing, tab_width = (196, 188) if library else (356, 336)
                     required.extend((('setPosition', (80 + (ident - 220) * tab_spacing, 242)),
                                      ('setWidth', (tab_width,))))
+                if dvr and ident in DVR_TABS:
+                    required.append(('setPosition', (80 + (ident - 230) * 296, 242)))
                 if ident in NAV:
                     left, top, step, nav_width = ((GUIDE_NAV_LEFT, GUIDE_NAV_TOP, GUIDE_NAV_STEP, GUIDE_NAV_WIDTH)
                                                    if guide else (80, 110, 296, 280))
@@ -380,7 +386,7 @@ class WindowChrome:
         self.selection = anchor
         # A changed job or loading snapshot can withdraw a focused action.
         # Only recover within the current pane, never across an owned modal.
-        if pane and previous_focus in ACTIONS and previous_focus not in state and w._owns_input():
+        if (pane or dvr) and previous_focus in ACTIONS and previous_focus not in state and w._owns_input():
             self.initialize_focus()
 
     def _focus_guide_pane(self):
@@ -469,6 +475,9 @@ class WindowChrome:
         if self.w.view == 'Recordings':
             tabs += tuple(i for i in RECORDINGS_ACTIONS if i in rail)
             rail = ()
+        elif self.w.view == 'DVR':
+            tabs += tuple(i for i in DVR_ACTIONS if i in rail)
+            rail = ()
         # Don't reverse direction at the top or bottom of the shared layout.
         # Guide content still owns its own time/channel movement and viewport.
         if (focus in nav and action == UP) or (focus in rail and action == DOWN):
@@ -498,7 +507,8 @@ class WindowChrome:
         elif tabs and action in (LEFT, RIGHT):
             # Reach tabs and local selectors from any page without traversing
             # a large catalogue or changing the content cursor behind focus.
-            target = SOURCE if action == RIGHT and SOURCE in (*tabs, *rail) else category
+            shortcut = DETAILS if self.w.view == 'DVR' else SOURCE
+            target = shortcut if action == RIGHT and shortcut in (*tabs, *rail) else category
         elif action == UP and nav and self._at_top_content():
             target = category
         elif action == DOWN and rail and self.w._content_edge(DOWN):

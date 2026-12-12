@@ -273,6 +273,8 @@ class NavigationTests(unittest.TestCase):
                     w.render()
                     self.action(DOWN)
                     self.assertEqual(w.getFocusId(), CONTENT)
+                elif view == 'DVR':
+                    self.assertEqual(w.getFocusId(), CONTENT)
                 else:
                     self.assertEqual(w.getFocusId(), footer)
                 self.action(UP)
@@ -3843,13 +3845,14 @@ class NavigationTests(unittest.TestCase):
         self.assertEqual(w.controls[303].properties['setLabel'], (w.t('dvr_manage'),))
         self.assertEqual(w.controls[306].properties['setLabel'], (w.t('refresh'),))
         previous_right = 0
-        for ident in (300, 303, 306, 304, 305):
+        self.assertNotIn(305, w._chrome.presented)  # Remote Back stays available.
+        for ident in (230, 231, 300, 303, 306, 304):
             props = w.controls[ident].properties
             x, y = props['setPosition']
-            right = (x + props['setWidth'][0]) / 3
+            right = (x + props.get('setWidth', (280,))[0]) / 3
             self.assertLess(previous_right, x/3)
             self.assertLessEqual(right, 640)
-            self.assertLessEqual((y+50)/3, 360)
+            self.assertEqual(y, 242)
             previous_right = right
         w._dvr.notice = 'dvr_series_verified'
         self.click(303)
@@ -4205,3 +4208,16 @@ class SourcesInspectTests(unittest.TestCase):
         self.assertEqual(calls[2].args[0], 'Source 1 | 155 listed')
         self.assertEqual(calls[3].args[0], 'Sources & channels')
         self.dialog.textviewer.assert_called_once()
+
+
+class DvrNativeRowTests(unittest.TestCase):
+    def test_native_dvr_observations_are_not_playable_or_folder_items(self):
+        from channels_dvr.browser import Row
+        from channels_dvr.dvr_list_ui import item
+        gui = Mock()
+        row = Row('internal-id', 'Combined', 'Read-only detail', headline='Example', caption='6:00 PM')
+        native = item(gui, row, True)
+        gui.ListItem.assert_called_once_with(label='Example', label2='6:00 PM', offscreen=True)
+        native.setProperty.assert_any_call('IsPlayable', 'false')
+        native.setProperty.assert_any_call('HubSelected', '1')
+        native.getVideoInfoTag.assert_not_called()

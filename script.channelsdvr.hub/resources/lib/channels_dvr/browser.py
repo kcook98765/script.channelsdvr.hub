@@ -16,6 +16,8 @@ class Row:
     label: str
     detail: str
     children: tuple["Row", ...] = ()
+    headline: str | None = None
+    caption: str | None = None
 
 
 def recording_row(record: Recording, strings=FALLBACK, *, stamp=time_label) -> Row:
@@ -101,7 +103,9 @@ def scheduled_row(job: Job, events: tuple[Event, ...], projection: ChannelProjec
     else:
         padding = text(strings, 'scheduled_padding_unknown')
     status = text(strings, 'match_' + match.status.value)
+    start = stamp(job.start)
     return Row(job.id, text(strings, 'scheduled_row', title=job.title, match=status),
-        text(strings, 'scheduled_detail', start=stamp(job.start), end=stamp(job.end),
+        text(strings, 'scheduled_detail', start=start, end=stamp(job.end),
              padding=padding, channels=channel_detail, match=status,
-             policy=text(strings, 'scheduled_demo_policy' if demo else 'scheduled_policy')))
+             policy=text(strings, 'scheduled_demo_policy' if demo else 'scheduled_policy')),
+        headline=job.title, caption=f'{start} · {status}')
