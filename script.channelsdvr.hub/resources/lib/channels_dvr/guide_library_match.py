@@ -184,13 +184,18 @@ def movie_evidence(rpc, title, release_year, *, active=lambda: True, check_show=
     return MovieEvidence(tuple(matches.values()), bool(unresolved.difference(matches, conflicts)))
 
 
-def lookup(rpc, title, subtitle, active=lambda: True, *, release_year=None, facts_sink=None):
+def lookup(rpc, title, subtitle, active=lambda: True, *, release_year=None, facts_sink=None, verified_kind=None):
     """Return only a closed status key; never pass library items to the UI/cache."""
     try:
         shows = _query(rpc, SHOWS, title) if active() else ()
         if not active():
             return None
         if len(shows) > 1:
+            return _AMBIGUOUS
+        if (verified_kind == 'episode' and not shows
+                or (verified_kind is None and not shows and subtitle and _key(subtitle) != _key(title))):
+            return _STATUS['none']
+        if verified_kind == 'movie' and shows:
             return _AMBIGUOUS
         movies = movie_evidence(rpc, title, release_year, active=active, check_show=not shows)
         if movies is None or not active():
@@ -248,7 +253,7 @@ class IdleLibraryMatch:
             return self._current is token and not self._closed
 
     def _run(self, token, key):
-        title, subtitle, year = key
+        title, subtitle, year, kind = key
         facts = []
         active = lambda: self._active(token)
 
@@ -262,7 +267,8 @@ class IdleLibraryMatch:
             except Exception:
                 pass  # Optional metadata never blocks a valid match badge.
 
-        status = lookup(self._rpc, title, subtitle, active=active, release_year=year, facts_sink=load_facts)
+        status = lookup(self._rpc, title, subtitle, active=active, release_year=year,
+                        facts_sink=load_facts, verified_kind=kind)
         with self._lock:
             self._busy = False
             if not self._closed and self._current is token and status:
@@ -290,7 +296,8 @@ class IdleLibraryMatch:
         if not title or self._closed or not callable(self._rpc):
             self.invalidate()
             return ''
-        key = (title, _clean(event.episode_title), event.facts.release_year)
+        kind = {'series': 'episode', 'movie': 'movie'}.get(event.facts.kind)
+        key = (title, _clean(event.episode_title), event.facts.release_year, kind)
         focus = (event.channel, event.id, event.start, key)
         now = self._clock()
         if focus != self._focus:

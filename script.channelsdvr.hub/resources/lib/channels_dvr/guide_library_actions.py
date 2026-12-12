@@ -76,6 +76,10 @@ def candidates(rpc, title, subtitle, release_year=None, *, verified_kind=None):
                 return (), 'library_copy_too_many'
             copies.extend(_episode(row, show['title'], show['tvshowid']) for row in rows)
         return tuple(copies), 'library_copy_show_only'
+    # A subtitle on an unclassified airing is not enough to assume a film.
+    # Known movies may have broadcaster subtitles; known episodes never fall back.
+    if verified_kind != 'movie' and subtitle and _key(subtitle) != _key(title):
+        return (), 'library_copy_none'
     movies = movie_evidence(rpc, title, release_year)
     if movies.incomplete or movies.uncertain or movies.show_collision:
         return (), 'local_match_unavailable'

@@ -81,7 +81,7 @@ def show_event_details(window, event: Event, dialog, *, gui=None, native=False) 
                         and window.selected_indexed_event() is event
                         and window._chrome.command_current(anchor))
 
-            kind = {'movie': 'movie', 'series': 'episode'}.get(event.facts.kind) if native else None
+            kind = {'movie': 'movie', 'series': 'episode'}.get(event.facts.kind)
             copies = (actions.preview(window, event, verified_kind=kind) if kind
                       else actions.preview(window, event))
             if not current():

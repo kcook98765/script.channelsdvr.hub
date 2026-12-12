@@ -109,9 +109,9 @@ class LibraryLookupTests(unittest.TestCase):
         ):
             with self.subTest(title=title, year=year, movies=movies):
                 rpc = Rpc({MOVIES: movies})
-                self.assertEqual(lookup(rpc, title, 'Broadcaster caption', release_year=year),
+                self.assertEqual(lookup(rpc, title, 'Broadcaster caption', release_year=year, verified_kind='movie'),
                                  'local_match_movie' if expected else 'local_match_none')
-                copies, _ = candidates(rpc, title, 'Broadcaster caption', year)
+                copies, _ = candidates(rpc, title, 'Broadcaster caption', year, verified_kind='movie')
                 self.assertEqual(len(copies), expected)
                 for request in rpc.calls:
                     if request['method'] == MOVIES:
@@ -148,8 +148,8 @@ class LibraryLookupTests(unittest.TestCase):
         from channels_dvr.guide_library_actions import candidates
 
         rpc = Rpc({SHOWS: ['Harbor - Frost'], MOVIES: ['Harbor: Frost (2025)']})
-        self.assertEqual(lookup(rpc, 'Harbor: Frost', 'Caption'), 'local_match_ambiguous')
-        self.assertEqual(candidates(rpc, 'Harbor: Frost', 'Caption'), ((), 'local_match_unavailable'))
+        self.assertEqual(lookup(rpc, 'Harbor: Frost', 'Caption', verified_kind='movie'), 'local_match_ambiguous')
+        self.assertEqual(candidates(rpc, 'Harbor: Frost', 'Caption', verified_kind='movie'), ((), 'local_match_unavailable'))
         self.assertFalse(any(req['method'] == EPISODES for req in rpc.calls))
 
 
@@ -229,3 +229,16 @@ class IdleLookupTests(unittest.TestCase):
         self.assertEqual(self.ui.poll(b), 'local_match_none')
         self.ui.close()
         self.assertFalse(self.ui.poll(b))
+
+
+class GuideMediaTypeRegressionTests(unittest.TestCase):
+    def test_previews_never_label_an_episode_as_a_movie(self):
+        from test_guide_library_actions import fake
+        rpc = fake(movies=[{'movieid': 2, 'title': 'Same'}])
+        facts = []
+        self.assertEqual(lookup(rpc, 'Same', 'Pilot', verified_kind='episode',
+                                facts_sink=lambda **row: facts.append(row)), 'local_match_none')
+        self.assertEqual(lookup(rpc, 'Same', '', verified_kind='episode'), 'local_match_none')
+        self.assertEqual(lookup(rpc, 'Same', 'Pilot'), 'local_match_none')
+        self.assertFalse(facts)
+        self.assertEqual(lookup(rpc, 'Same', 'Caption', verified_kind='movie'), 'local_match_movie')

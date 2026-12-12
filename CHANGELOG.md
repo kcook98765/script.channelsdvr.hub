@@ -1,6 +1,10 @@
 # Changelog
 
-## 0.3.6 ALPHA for Kodi 21 Omega
+## 0.3.7 ALPHA for Kodi 21 Omega
+
+- Keep Guide Info, focused metadata and local playback scoped to the correct media type. A TV entry cannot link to an unrelated same-title movie.
+
+## 0.3.6 private qualification build
 
 - Other Times can widen its search through the Channels DVR XMLTV guide export, with explicit time, byte, and result limits. Export rows are read-only.
 

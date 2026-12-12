@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<addon id="script.channelsdvr.hub" name="Channels DVR Hub" version="0.3.6" provider-name="kcook98765">
+<addon id="script.channelsdvr.hub" name="Channels DVR Hub" version="0.3.7" provider-name="kcook98765">
   <requires>
     <import addon="xbmc.python" version="3.0.1"/>
   </requires>
@@ -18,6 +18,6 @@
       <screenshot>resources/screenshots/theme-preview.png</screenshot>
       <screenshot>resources/screenshots/passes.png</screenshot>
     </assets>
-    <news>0.3.6 private design candidate. The Guide opens with more room for programme details. OK opens the action strip, and Back from the listings reveals the Hub tabs. Kodi 21 Omega only.</news>
+    <news>0.3.7 Alpha for Kodi 21 Omega. Faster scrolling, expanded programme actions and Other Times. A TV listing cannot offer a same-title movie as its library copy.</news>
   </extension>
 </addon>

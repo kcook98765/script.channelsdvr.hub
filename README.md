@@ -1,6 +1,6 @@
 # Channels DVR Hub for Kodi
 
-**0.3.6 ALPHA · Kodi 21 Omega only · Unofficial Program add-on**
+**0.3.7 ALPHA · Kodi 21 Omega only · Unofficial Program add-on**
 
 Channels DVR Hub connects Kodi to your existing Channels DVR. It provides a
 Dashboard, a full-screen Guide, recording browsing, scheduling and pass
@@ -31,11 +31,11 @@ is available through the public catalog.
 
 [Repository installer and instructions](https://github.com/kcook98765/kcook-lab-repo)
 
-For the standalone 0.3.6 package, download the add-on ZIP from
+For the standalone 0.3.7 package, download the add-on ZIP from
 [GitHub Releases](https://github.com/kcook98765/script.channelsdvr.hub/releases)
 and use **Install from zip file**. Do not install GitHub’s automatic source archive.
 
-## What's new in 0.3.6 Alpha
+## What's new in 0.3.7 Alpha
 
 - Faster rapid scrolling and more reliable local library matches.
 - Full-screen listings leave room for programme art and details. Press OK to
@@ -132,18 +132,18 @@ listings to reveal the Hub tabs with **Guide** focused. Select **Guide** to
 resume at the same listing and timeline position, or press **Back** again
 to return to the previous Hub screen.
 
-Press **OK** on a listing or click its tile to focus **Details** in the
-lower pane. The pane expands over the sixth grid row and shows its buttons
-beneath the poster. Left/Right moves between buttons. **Up**, **Down**,
-or **Back** collapses the pane and returns to the same listing and timeline
-position. With local library matching enabled, a verified single movie or
-episode can also show **Kodi copy** in the pane.
+Press **OK** or click a listing to expand the pane over the last grid row
+and focus **Watch** without tuning. **Left/Right** changes actions;
+**Up**, **Down**, or **Back** returns to the same listing. **Other Times**
+looks for more airings, and **…** opens less-used options.
 
-Activate **Details** or press **Info** to open programme details. Open
-**Actions** for **Watch**, **Schedule** when allowed,
-**Search programmes**, or **Go to top tabs**. The remote's context key
-also opens this menu. Hub ignores saved values from the retired
-`guide_ok_watch_live` and `hub_guide_ok` settings. Use **Actions → Watch** to start the live playback flow.
+Choose **Movie Info**, **Series Info** or **Other Info**, or press **Info**
+directly from the guide. When a local copy is verified, press **Right** in
+that details window to find **Kodi library copies…**. **Episodes** opens
+the native Kodi series list when the series itself is matched. A TV listing
+does not fall back to a movie of the same name. Watch requires a deliberate
+selection and confirmation; Hub ignores the retired `guide_ok_watch_live`
+and `hub_guide_ok` settings.
 
 Guide uses a dedicated XML control group in the existing full-screen Hub
 window and scales the layout from 1080i coordinates. It uses the current

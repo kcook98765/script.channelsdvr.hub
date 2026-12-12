@@ -45,7 +45,10 @@ class CopyTests(unittest.TestCase):
         row = {'title': 'Pilot', 'episodeid': 2, 'tvshowid': 1, 'season': 1, 'episode': 2}
         rpc = fake(shows=[show], movies=[movie], episodes=[row])
         self.assertEqual(candidates(rpc, 'Same', ''), ((), 'library_copy_show_only'))
-        self.assertEqual(candidates(fake(movies=[movie]), 'Same', 'Pilot')[0], (LibraryCopy('Same', 2),))
+        movie_rpc = fake(movies=[movie])
+        self.assertEqual(candidates(movie_rpc, 'Same', 'Pilot'), ((), 'library_copy_none'))
+        self.assertEqual(candidates(movie_rpc, 'Same', 'Pilot', verified_kind='movie')[0], (LibraryCopy('Same', 2),))
+        self.assertFalse(candidates(movie_rpc, 'Same', 'Pilot', verified_kind='episode')[0])
         copies, _ = candidates(rpc, 'Same', 'Pilot')
         self.assertEqual(copies, (LibraryCopy('Pilot', 2, show_id=1, show='Same', season=1, episode=2),))
         with self.assertRaises(ValueError):
@@ -63,7 +66,7 @@ class CopyTests(unittest.TestCase):
 
     def test_alias_requires_reconfirmation_by_movie_id(self):
         row = {'title': 'Bahía', 'originaltitle': 'Moon Harbor', 'movieid': 2, 'year': 2025}
-        copies, _ = candidates(fake(movies=[row]), 'Moon Harbor', 'Caption', 2025)
+        copies, _ = candidates(fake(movies=[row]), 'Moon Harbor', 'Caption', 2025, verified_kind='movie')
         self.assertEqual(copies, (LibraryCopy('Bahía', 2, 2025, original_title='Moon Harbor'),))
         calls = []
 
@@ -169,3 +172,28 @@ class DetailsLinkTests(unittest.TestCase):
                 self.assertEqual('library_label' in scope.call_args.kwargs, bool(possible))
                 self.assertEqual(scope.call_count, 2 if possible else 1)
                 self.assertEqual(library.show.call_count, int(bool(possible)))
+
+    def test_tv_listing_type_is_enforced_for_grid_info_and_pane(self):
+        from channels_dvr.event_details_ui import show_event_details
+        from channels_dvr.models import AiringFacts, ChannelKey, Event
+        event = Event('a', ChannelKey('test', 'source', 'one'), 100, 200,
+                      'Same', episode_title='Pilot', facts=AiringFacts(kind='series'))
+        calls = []
+        fixture = fake(movies=[{'movieid': 2, 'title': 'Same'}])
+
+        def rpc(raw):
+            calls.append(json.loads(raw)['method'])
+            return fixture(raw)
+
+        library = LibraryActions(rpc)
+        window = SimpleNamespace(_dispatcher=SimpleNamespace(assert_owner=Mock()),
+            selected_indexed_event=Mock(return_value=event), strings=FALLBACK,
+            _library_actions=library, _chrome=Mock(), _closed=False,
+            _owns_input=lambda: True, view='Guide', path='fixture')
+        for native in (False, True):
+            with (patch('channels_dvr.event_details_ui.selected_text', return_value='Details'),
+                  patch('channels_dvr.event_details_ui.show_scope', return_value=True) as scope,
+                  patch('channels_dvr.guide_library_actions.modal_input')):
+                show_event_details(window, event, Mock(), gui=object(), native=native)
+                self.assertNotIn('library_label', scope.call_args.kwargs)
+        self.assertEqual(calls, ['VideoLibrary.GetTVShows'] * 2)
