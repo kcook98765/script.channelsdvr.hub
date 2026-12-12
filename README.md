@@ -37,6 +37,7 @@ and use **Install from zip file**. Do not install GitHub’s automatic source ar
 
 ## What's new in 0.3.11 Alpha
 
+- A **red dot** marks an upcoming airing scheduled on Channels; an **amber slashed circle** marks one Channels explicitly reports as skipped. The Guide adds a marker only when it can match the programme, start time and a single channel. Missing, stale or ambiguous jobs stay unmarked. These indicators do not change DVR state.
 - The Guide shows a compact Kodi-library match badge next to the title. Choose **Library** to open Kodi Video Info for a verified local movie or episode. Unavailable buttons are hidden. A changed Kodi library item is not opened under an earlier match, and eligible series-pass review remains available. When the Guide cannot tell whether a series airing comes from a pass, use **… → Check series pass** instead of a cancellation button.
 - Custom lineups can optionally import a display-only mapping for original source labels. This changes labels, not the source filter, listings, or tuning. See the [user guide](docs/USERGUIDE.md).
 - This release does not change live tuning. Some custom channel numbers may show correct listings but still fail playback preflight.
@@ -80,6 +81,16 @@ save or Back to keep the current theme.
 
 ![Forest theme preview in Channels DVR Hub](script.channelsdvr.hub/resources/screenshots/theme-preview.png)
 
+In **Library**, use the **Search** tab above the list to find recordings.
+The same top row holds available actions such as **Play**, **Source**, and
+**Sort**. The lower pane follows the highlighted recording. Use your remote’s
+**Back** button to leave a season or show.
+
+**Hub header:** The clock is on by default and follows the Hub time format.
+Turn **Show clock** or **Show temperature** on or off separately in the add-on
+settings. Temperature appears only when Kodi Weather has a reading and uses
+Kodi’s temperature units.
+
 **DVR Passes:** Browse Series, Team and Advanced Passes and their status.
 Changes require a separately enabled permission and confirmation.
 
@@ -88,6 +99,14 @@ Changes require a separately enabled permission and confirmation.
 [See the Dashboard screenshot](script.channelsdvr.hub/resources/screenshots/dashboard.png).
 
 ## Configure your DVR
+
+Use **Layout** above the list to preview and choose a layout. Library
+offers **Details** or a horizontal **Poster row**. DVR's **Scheduled** and
+**Passes** each offer **Details** or **Compact** and keep their choices
+independently. Move to preview, press OK to save, or Back to cancel.
+
+**Settings** shows all Hub tools in one icon grid. Use the arrow keys to
+move between tiles and OK to open the highlighted tool.
 
 The DVR address starts blank. In Hub **Settings → Configure DVR address**, enter
 an authorized DVR's numeric IP address and select **Connect**. HTTP port 8089 is
@@ -117,6 +136,20 @@ Kodi Favourites. Back returns through the Hub Dashboard as usual. Choose
 each shortcut separately. Selecting it again leaves it in place. Rename
 or remove it from Kodi Favourites. Shortcuts belong to the current Kodi
 profile and store no server address or credentials.
+
+### Browse upcoming recordings and passes
+
+Open **DVR → Scheduled** or **Passes** to browse the DVR's lists. The selected row
+shows a short preview below; **Details** opens the full read-only information.
+Available actions appear beside the tabs at the top. Use the remote's Back
+button to leave. Browsing does not change recording or pass permissions.
+
+### Browse the Channels Library
+
+The Library shows DVR recordings and imported media in a Kodi list, with
+details and available artwork beside the selected row. Show and season rows
+open folders; recording rows open details. Use the separate playback button
+to play an eligible recording. Back returns to the previous folder and row.
 
 ### Resume a recording from Channels
 

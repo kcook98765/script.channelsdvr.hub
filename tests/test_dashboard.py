@@ -92,7 +92,7 @@ class Window:
         self._development_blocked = None
         self._development_config = CONFIG
         self._guide_runtime = SimpleNamespace(_mode=None, incarnation=object(), latest_status=None,
-                                             source_filter_missing=False)
+                                             source_filter_missing=False, note_input=lambda: None, automatic_refresh=lambda: None)
         self._live_session = SimpleNamespace(_generation=1, actual_version=VERSION,
             _version_blocked=False, summaries={}, incarnation=object(),
             summary_health=Mock(return_value=(False, False)))
@@ -1341,6 +1341,7 @@ class DashboardOwnerIntegrationTests(DashboardFixture):
         w.t = lambda key, **values: text(w.strings, key, **values)
         w._render_memo = RenderMemo()
         w.pool = [(Control(), Control())]  # previously displayed listing row
+        w._guide_job_icons = [Control()]
         w._guide_ticks = []
         w.path = ''
         w.guide = SimpleNamespace(prepared_ready=False, selection=object(), group='All')
@@ -1363,6 +1364,7 @@ class DashboardOwnerIntegrationTests(DashboardFixture):
         w._guide_runtime.presentation = lambda data: data
         w._guide_runtime.poll = Mock(return_value=False)
         w._hub_session = SimpleNamespace(poll=Mock(return_value=False), input_state=Mock(),
+                                         enter_guide_now=Mock(),
                                          note_input=Mock(), cancel_startup=Mock(), startup_failed=False)
         w._artwork_ui = SimpleNamespace(poll=Mock(return_value=False), update=Mock(), draw=Mock())
         w._recording_ui = SimpleNamespace(poll=Mock(), _current_config=lambda: None)

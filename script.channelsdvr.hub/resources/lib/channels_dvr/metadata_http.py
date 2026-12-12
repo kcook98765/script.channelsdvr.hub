@@ -12,6 +12,7 @@ from urllib.error import HTTPError
 from urllib.parse import urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 from .newbuild_compatibility import parse_build, version_admitted
+from .guide_limits import valid_duration
 
 
 _CODES = frozenset({
@@ -229,12 +230,12 @@ class ChannelsMetadataClient:
         if operation == "guide_window":
             if (set(params) != {"time_s", "duration"}
                     or not _integer(params["time_s"], 0)
-                    or type(params["duration"]) is not int or params["duration"] != 1800):
+                    or not valid_duration(params["duration"])):
                 raise MetadataError("invalid_argument") from None
-            query = {"time": params["time_s"], "duration": 1800, "raw": "false"}
+            query = {"time": params["time_s"], "duration": params["duration"], "raw": "false"}
         elif operation == "guide_xmltv":
-            # An explicit extended request only. Restrict work to 24h through 14 days.
-            if set(params) != {"duration"} or not _integer(params["duration"], 86400, 1209600):
+            # An explicit extended request only. Restrict work to 1h through 14 days.
+            if set(params) != {"duration"} or not _integer(params["duration"], 3600, 1209600):
                 raise MetadataError("invalid_argument") from None
             query = {"duration": params["duration"]}
         elif operation == "files_page":

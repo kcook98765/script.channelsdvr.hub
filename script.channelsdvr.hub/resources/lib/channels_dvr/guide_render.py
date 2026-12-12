@@ -19,6 +19,7 @@ GUIDE_POSTER = (76, GUIDE_PANEL_TOP + 20, 236, 354)
 GUIDE_NAV_LEFT, GUIDE_NAV_TOP, GUIDE_NAV_STEP, GUIDE_NAV_WIDTH = 392, 32, 180, 172
 GUIDE_ACTION_LEFT, GUIDE_ACTION_TOP, GUIDE_ACTION_RIGHT, GUIDE_ACTION_HEIGHT = 76, 970, 1844, 58
 GUIDE_STATUS_WIDTH = 498
+JOB_ICON_SIZE = 22
 
 
 def guide_inset(region):
@@ -85,7 +86,28 @@ class RenderMemo:
             self.label(window, sdk, control_id, text)
 
 
-def draw(window, index, x, y, width, height, text, selected, gap=False, *, gutter=3, caption_top=3):
+def ensure_pool(window, sdk, count):
+    window._visible_count = count
+    added = []
+    while len(window.pool) < count:
+        image = sdk.ControlImage(0, 0, 1, 1, window._texture("cell.png"))
+        label = sdk.ControlLabel(0, 0, 1, 1, "", font="font13", textColor="FFFFFFFF")
+        icon = sdk.ControlImage(0, 0, JOB_ICON_SIZE, JOB_ICON_SIZE,
+                                window._texture_file("guide-record-dot.png"))
+        window.pool.append((image, label))
+        window._guide_job_icons.append(icon)
+        added.extend((image, label, icon))
+    if added:
+        window.addControls(added)
+    apply = window._render_memo.apply
+    for index, (image, label) in enumerate(window.pool[count:], count):
+        apply(image, "setVisible", False)
+        apply(label, "setVisible", False)
+        apply(window._guide_job_icons[index], "setVisible", False)
+
+
+def draw(window, index, x, y, width, height, text, selected, gap=False, *, gutter=3, caption_top=3, job_icon=None):
+    label_inset = JOB_ICON_SIZE + 6 if job_icon else 0
     image, label = window.pool[index]
     apply = window._render_memo.apply
     apply(image, "setPosition", x, y)
@@ -94,8 +116,15 @@ def draw(window, index, x, y, width, height, text, selected, gap=False, *, gutte
     texture = "selected.png" if selected else "gap.png" if gap else "cell.png"
     apply(image, "setImage", window._texture(texture))
     apply(image, "setVisible", True)
-    apply(label, "setPosition", x + 8, y + caption_top)
-    apply(label, "setWidth", max(1, width - 16))
+    apply(label, "setPosition", x + 8 + label_inset, y + caption_top)
+    apply(label, "setWidth", max(1, width - 16 - label_inset))
     apply(label, "setHeight", height - caption_top - 3)
     apply(label, "setLabel", text)
-    apply(label, "setVisible", width >= 50)
+    apply(label, "setVisible", width - label_inset >= 50)
+    icons = getattr(window, "_guide_job_icons", ())
+    if index < len(icons):
+        icon = icons[index]
+        if job_icon:
+            apply(icon, "setPosition", x + 8, y + caption_top + 2)
+            apply(icon, "setImage", window._texture_file(job_icon))
+        apply(icon, "setVisible", bool(job_icon))

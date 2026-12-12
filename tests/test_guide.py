@@ -11,7 +11,7 @@ from channels_dvr.browser import library_rows, recording_row, scheduled_rows
 from channels_dvr.channel_preferences import GROUP_FAVOURITES, GROUP_HIDDEN
 from channels_dvr.guide import GuideController, Selection, time_label
 from channels_dvr.guide_render import GRID_LEFT, GRID_WIDTH, ROW_TOP
-from channels_dvr.guide_screen import cell_rect, day_choices, now_position, time_axis, timeline_x
+from channels_dvr.guide_screen import _job_icon_texture, cell_rect, day_choices, now_position, time_axis, timeline_x
 from channels_dvr.guide_source_filter import match_saved, updated
 from channels_dvr.live_loader import DevelopmentConfig
 from channels_dvr.models import Channel, ChannelKey, Event, Recording
@@ -33,6 +33,13 @@ def repository(count=10, events=(), now=3600):
 
 
 class GuideTests(unittest.TestCase):
+    def test_guide_job_icons_fit_without_using_programme_title_glyphs(self):
+        self.assertEqual(_job_icon_texture('guide_flag_record', 50), 'guide-record-dot.png')
+        self.assertEqual(_job_icon_texture('guide_flag_skip', 50), 'guide-skip-circle.png')
+        self.assertIsNone(_job_icon_texture('guide_flag_skip', 33))
+        self.assertIsNone(_job_icon_texture(None, 50))
+        self.assertIsNone(_job_icon_texture('unrecognized', 50))
+
     def setUp(self):
         self.repo = repository()
         self.repo.events = tuple(Event("same-id", c.key, 1800, 7200, c.name)
@@ -183,6 +190,36 @@ class GuideTests(unittest.TestCase):
         self.guide.jump(5000)
         self.guide.horizontal(-1)
         self.assertEqual(self.guide.selection.event_id, "0")
+
+    def test_right_pans_when_entering_and_crossing_a_clipped_airing(self):
+        key = self.repo.channels[0].key
+        short = Event("short", key, 3600, 5400, "Short")
+        long = Event("repeat", key, 5400, 16200, "Feature")
+        overlap = Event("overlap", key, 8100, 10000, "Overlap")
+        later = Event("repeat", key, 16200, 18000, "Later showing")
+        self.repo.events = (short, long, overlap, later)
+        self.guide.jump(3600)
+        for view in (5400, 7200, 9000):
+            self.assertFalse(self.guide.horizontal(1))
+            self.assertEqual(self.guide.viewport, view)
+            self.assertEqual(self.guide.selected_event(), long)
+            self.assertEqual(self.guide.selection, Selection(key, "repeat", view, 5400))
+        # Overlap did not replace the selected airing during the pan.
+        self.assertFalse(self.guide.horizontal(1))
+        self.assertEqual(self.guide.selected_event(), overlap)
+
+    def test_right_requests_more_only_if_accepted_horizon_blocks_pan(self):
+        key = self.repo.channels[0].key
+        self.repo.horizon = (3600, 10800)
+        first = Event("first", key, 3600, 5400, "Lead in")
+        long = Event("feature", key, 5400, 16200, "Feature")
+        self.repo.events = (first, long)
+        self.guide.jump(3600)
+        self.assertTrue(self.guide.horizontal(1))
+        book = self.guide.bookmark()
+        self.assertEqual(self.guide.selected_event(), long)
+        self.assertTrue(self.guide.horizontal(1))
+        self.assertEqual(self.guide.bookmark(), book)
 
     def test_horizon_is_half_open_and_empty_filter_stays_navigable(self):
         for value, expected in ((-999, 0), (10**9, self.repo.horizon[1] - 1)):

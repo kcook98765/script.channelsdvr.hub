@@ -33,6 +33,7 @@ LABELS = MappingProxyType({
     'programme.tools': 'programme_tools', 'series.manager': 'series_manager',
     'connection.menu': 'connection', 'addon.settings': 'connection_settings', **dict(SETTINGS),
     'dashboard.refresh': 'dashboard_refresh', 'developer.menu': 'developer',
+    'view.layout': 'list_layout_button',
     'window.actions': 'more', 'window.back': 'back', 'window.exit': 'exit',
     **DVR_LABELS, 'dvr.new_pass': 'series_new',
 })
@@ -105,6 +106,9 @@ def command_label(w, code):
                                                and w._development_blocked is None) else None
     if code == 'series.manager' and view != 'Guide':
         return None
+    if code == 'view.layout':
+        from .list_layouts import current
+        return label if current(w) is not None else None
     if code == 'window.actions':
         if view == 'Guide':
             return 'guide_actions_button'  # Go to top tabs is always available in Guide.
@@ -211,7 +215,7 @@ def command_label(w, code):
                 return None
             if view == 'Guide' and w._chrome.guide_region == 'pane':
                 return 'guide_watch'
-            return 'watch_short' if view in ('Guide', 'Search') else label
+            return 'watch_short' if view in ('Guide', 'Search') else 'recording_play_compact'
         if code == 'recording.schedule':
             if (view != 'Guide' or w._live_session is None or w.demo_allowed()
                     or not w._dvr_write_policy.allows(RECORD_CREATE)):
@@ -258,6 +262,8 @@ def execute_command(w, gui, selected, *, origin=100, via_button=False):
         destination = DESTINATIONS[selected]
         if w.view == destination == 'Guide' and via_button:
             from .ui_chrome import CONTENT
+            if w._chrome.guide_region == 'tabs' and w._route.parent is None:
+                w._hub_session.enter_guide_now()
             w._chrome.show_guide_region('grid', CONTENT)
             return True
         # The active top tab does not leave a nested view. Re-entering it
@@ -365,6 +371,9 @@ def _execute_workflow(w, gui, selected, origin):
         execute_connection(w, gui, selected)
     elif selected == 'connection.menu':
         connection_menu(w, gui)
+    elif selected == 'view.layout':
+        from .list_layouts import show
+        show(w, gui, origin)
     elif selected == 'appearance.theme':
         from .theme_picker import show_picker
         show_picker(w, gui)

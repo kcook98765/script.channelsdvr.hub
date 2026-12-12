@@ -8,7 +8,8 @@ from .live_loader import DevelopmentConfig
 from .pass_browser import display_text
 from .ui_modal import dialog_for, modal_input
 
-FULL_SECONDS, SHORT_SECONDS = 14 * 86400, 86400
+FULL_SECONDS = 14 * 86400
+EXPORT_WINDOWS = (FULL_SECONDS, 86400, 6 * 3600, 3600)
 MAX_BYTES = 8 * 1024 * 1024
 
 
@@ -25,24 +26,24 @@ def export_config(w):
 def _receive(config, selected, now, stop):
     client = ChannelsMetadataClient(
         config.origin, namespace=config.namespace, expected_version=config.expected_version,
-        timeout=6, max_bytes=MAX_BYTES, request_budget=3)
+        timeout=6, max_bytes=MAX_BYTES, request_budget=1 + len(EXPORT_WINDOWS))
     client.verify_status()
     if stop.is_set():
         return None
-    size_limited = False
-    try:
-        body = client.guide_xmltv(FULL_SECONDS)
-    except MetadataError as exc:
-        if exc.code != 'response_too_large' or stop.is_set():
-            raise
-        size_limited = True
-        body = client.guide_xmltv(SHORT_SECONDS)
-    if stop.is_set():
-        return None
-    duration = SHORT_SECONDS if size_limited else FULL_SECONDS
-    parsed = parse_other_times_xmltv(body, selected, now=now,
-                                    requested_range=(now, now + duration))
-    return parsed, size_limited
+    for index, duration in enumerate(EXPORT_WINDOWS):
+        if stop.is_set():
+            return None
+        try:
+            body = client.guide_xmltv(duration)
+        except MetadataError as exc:
+            if exc.code != 'response_too_large' or index + 1 == len(EXPORT_WINDOWS):
+                raise
+            continue
+        if stop.is_set():
+            return None
+        parsed = parse_other_times_xmltv(body, selected, now=now,
+                                        requested_range=(now, now + duration))
+        return parsed, duration
 
 
 def search_dvr_guide(w, gui, selected):
@@ -95,13 +96,15 @@ def search_dvr_guide(w, gui, selected):
     if not outcome or stop.is_set():
         dialog.ok(heading, w.t('guide_export_unavailable'))
         return
-    page, size_limited = outcome[0]
+    page, duration = outcome[0]
     fmt = w.time_display.stamp
     lines = []
     if page.observed_range:
         lines.append(w.t('guide_export_range', start=fmt(page.observed_range[0]), end=fmt(page.observed_range[1])))
     lines.append(w.t('guide_export_partial'))
-    if size_limited or page.programme_cap_reached or page.results_truncated:
+    if duration < FULL_SECONDS:
+        lines.append(w.t('guide_export_shorter', hours=duration // 3600))
+    if page.programme_cap_reached or page.results_truncated:
         lines.append(w.t('guide_export_limited'))
     lines.append('')
     for row in page.airings:

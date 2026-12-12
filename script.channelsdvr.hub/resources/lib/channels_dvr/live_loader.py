@@ -12,6 +12,7 @@ from typing import Callable, Sized
 
 from .metadata_http import ChannelsMetadataClient, MetadataError, StatusSample, status_sample, _CODES, _origin
 from .metadata_repository import DevelopmentSnapshot, MetadataClient, load_metadata
+from .guide_limits import valid_slots
 from .guide_index import IndexInput, IndexProduct, build_index, matches_input
 from .guide_fixture_data import FixtureMode, FixtureSnapshot, generate_fixture
 from .models import Channel, Event
@@ -284,8 +285,7 @@ class MetadataLoader:
                 index_ticket: object | None = None) -> int:
         # Validate/copy before touching tokens, pending work or the result slot.
         if (type(config) is not DevelopmentConfig or type(time_s) is not int
-                or time_s < 0 or type(guide_windows) is not int
-                or not 1 <= guide_windows <= 4
+                or time_s < 0 or not valid_slots(guide_windows)
                 or not self._tokens(index_owner, index_ticket, optional=True)):
             raise MetadataError("invalid_argument") from None
         captured = DevelopmentConfig(config.origin, config.namespace, config.expected_version)

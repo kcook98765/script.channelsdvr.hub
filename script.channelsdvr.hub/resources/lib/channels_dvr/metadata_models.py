@@ -12,7 +12,9 @@ from typing import Generic, TypeVar, cast
 from .models import AiringFacts, Channel, ChannelKey, Event, Job, Recording, recording_duration
 from .normalization import DataState
 from .source_labels import clean_source_name
+from .guide_catalog_sources import infer, logo_hint
 from .artwork import ArtBuilder, channel_key, event_key, recording_key, job_key
+from .guide_limits import valid_duration
 
 T = TypeVar("T")
 
@@ -76,6 +78,7 @@ def public_channels(payload: object, namespace: str, *,
                   duplicates=0, conflicts=0, invalid_rows=0, missing_names=0)
     warnings: list[str] = []
     channels: dict[ChannelKey, Channel] = {}
+    logos: dict[ChannelKey, str] = {}
     source_names: dict[tuple[str, str], set[str]] = {}
     if (not isinstance(payload, list) or not isinstance(namespace, str)
             or not namespace.strip() or type(include_hidden) is not bool):
@@ -114,6 +117,12 @@ def public_channels(payload: object, namespace: str, *,
                 names = source_names.setdefault((key.namespace, key.source_id), set())
                 if len(names) < 2:
                     names.add(label)
+        if not include_hidden:
+            logo = logo_hint(row.get('logo_url'))
+            if key not in channels:
+                logos[key] = logo
+            elif logos.get(key) != logo:
+                logos[key] = ''  # Conflicting duplicate metadata is not evidence.
         if key in channels:
             counts["duplicates"] += 1
             if channels[key] != channel:
@@ -129,10 +138,12 @@ def public_channels(payload: object, namespace: str, *,
     counts["accepted"] = len(channels)
     counts["hidden"] = sum("Hidden" in c.groups for c in channels.values())
     items = [c for c in channels.values() if include_hidden or "Hidden" not in c.groups]
+    hints = infer(channels.values(), logos) if logos and not counts["conflicts"] else {}
     for index, channel in enumerate(items):
         names = source_names.get((channel.key.namespace, channel.key.source_id), ())
-        if len(names) == 1:
-            items[index] = replace(channel, source_name=next(iter(names)))
+        if len(names) == 1 or channel.key in hints:
+            items[index] = replace(channel, source_name=next(iter(names)) if len(names) == 1 else '',
+                                   inferred_source_id=hints.get(channel.key, ''))
     counts["channels"] = len(items)
     counts["filtered"] = counts["accepted"] - len(items)
     return _batch(items, counts, warnings, partial=bool(counts["conflicts"]))
@@ -201,7 +212,7 @@ def _airing_facts(airing, *, description=False):
 def guide_window(payload: object, channels: tuple[Channel, ...], namespace: str,
                   time_s: int, duration: int = 1800, *,
                   require_station: bool = False, art: ArtBuilder | None = None) -> MetadataBatch[Event]:
-    """Strict full-key joins and half-open overlap for the qualified 1800s window.
+    """Strict full-key joins and half-open overlap for the supported Guide windows.
 
     Current development HDHR build policy: an explicitly blank Station leaves
     joined airings unqualified, even with ProgramIDs. This known setup gap is a
@@ -218,7 +229,7 @@ def guide_window(payload: object, channels: tuple[Channel, ...], namespace: str,
     warnings: list[str] = []
     try:
         start = _integer(time_s)
-        if type(duration) is not int or duration != 1800:
+        if not valid_duration(duration):
             raise ValueError("invalid_window")
         _boolean(require_station)
         _text(namespace, required=True)

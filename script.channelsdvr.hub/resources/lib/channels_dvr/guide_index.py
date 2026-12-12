@@ -16,6 +16,8 @@ from types import MappingProxyType
 from typing import Callable, Iterator, Mapping, TypeVar
 
 from .models import Channel, ChannelKey, Event
+from .guide_limits import DAY_SECONDS, DAY_EVENT_LIMIT
+from .search import ProgrammeSearchIndex
 
 _SEAL = object()
 _CHUNK = 1024
@@ -91,6 +93,7 @@ class IndexProduct:
     input_events: int
     indexed_events: int
     tree_entries: int
+    search_index: ProgrammeSearchIndex | None
     _seal: object
 
     def __init__(self) -> None:
@@ -256,6 +259,11 @@ def build_index(source: IndexInput, *, check: Callable[[], None] = _noop) -> Ind
     object.__setattr__(product, "input_events", len(source.events))
     object.__setattr__(product, "indexed_events", indexed)
     object.__setattr__(product, "tree_entries", tree_entries)
+    search_index = None
+    if source.metadata_generation is not None and source.horizon[1] - source.horizon[0] == DAY_SECONDS:
+        search_index = ProgrammeSearchIndex(source.events, source.channels, max_events=DAY_EVENT_LIMIT)
+        check()
+    object.__setattr__(product, "search_index", search_index)
     object.__setattr__(product, "_seal", _SEAL)
     check()
     return product

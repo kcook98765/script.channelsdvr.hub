@@ -8,9 +8,11 @@ No schedule construction, Event iteration, wait, join or I/O belongs here.
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 from threading import get_ident
+from time import monotonic
 
 from . import guide_source_filter
-from .guide import GuideController
+from .guide import GuideController, Selection
+from .guide_limits import COMPACT_SLOTS, DAY_BATCH, DAY_SLOTS, DAY_SECONDS, SLOT, refresh_interval
 from .guide_fixture_data import FixtureMode
 from .guide_index import IndexInput, IndexProduct, matches_input
 from .library import LibraryBrowser
@@ -29,6 +31,8 @@ from .session import OfflineDataSession, Presentation
 from .ui_text import text
 from .time_display import DEFAULT as DEFAULT_TIME
 
+_RIGHT_OVERLAP = DAY_BATCH + 7200  # Preserve the entire visible two-hour grid.
+
 if TYPE_CHECKING:
     from .kodi_ui import ChannelsWindow
 
@@ -46,6 +50,10 @@ class TicketContext:
     receipt: MetadataSubmission | FixtureSubmission | IndexInput
     source: IndexInput | None = None
     applied: bool = False
+    staged_focus: int | None = None
+    right_boundary: int | None = None
+    queued_right_from: int | None = None
+    queued_right_pan: tuple[str, Selection, int, int] | None = None
     saved_connect: object = None
     saved_developer: object = None
 
@@ -73,7 +81,9 @@ class GuideRuntime:
         self._needs_prepare = True
         self._fixture: FixtureMode | None = None
         self._cancelled_fixture_ticket: object | None = None
-        self._request: tuple[object, DevelopmentConfig, int] | None = None
+        self._request: tuple[object, DevelopmentConfig, int, int, bool] | None = None
+        self._prefer_day = False
+        self._last_input = self._next_auto_check = self._next_auto_attempt = self._next_edge_attempt = 0.0
         self._source_epoch = object()
         self._mode: tuple[str, DevelopmentConfig | None] | None = None
         self._attempted: tuple[int, int, int, int | None, tuple[int, int]] | None = None
@@ -163,13 +173,14 @@ class GuideRuntime:
             self.window._metadata_loader.cancel_index(self.context.receipt.ticket)
         self._needs_prepare = True
 
-    def request(self, anchor: int) -> None:
+    def request(self, anchor: int, *, focus: int | None = None, background: bool = False) -> None:
         mode = self._mode
         config = self.window._development_config if mode is None else mode[1] if mode[0] == 'live' else None
         if config is None:
             return
         self.latest_status = None  # at intent admission, including deferred submissions
-        self._request = self._source_epoch, config, max(0, anchor)
+        self._request = (self._source_epoch, config, max(0, anchor),
+                         max(0, anchor if focus is None else focus), background)
         self.error = None
         self._needs_prepare = False
         self._start_request()
@@ -192,10 +203,10 @@ class GuideRuntime:
         self.prepare()
         return True
 
-    def _hold_caches(self) -> object | None:
+    def _hold_caches(self, result=None) -> object | None:
         w = self.window
         return w._metadata_loader.offer_retirement(RetirementBundle(
-            events=w.repository.events,
+            result=result, events=w.repository.events,
             cached_events=(w._live_session.cached_event_refs() if w._live_session
                            else (w.data_session._events,)), search=self._search_hold(),
             resources=w._live_session.cached_resource_refs() if w._live_session else ()))
@@ -211,7 +222,7 @@ class GuideRuntime:
         if request is None or self.result is not None or self._mode is not None:
             return
         session, config = w._live_session, w._development_config
-        epoch, requested_config, anchor = request
+        epoch, requested_config, anchor, focus, background = request
         if (epoch is not self._source_epoch or session is None or config is None
                 or config != requested_config or w._development_blocked is not None
                 or w._recording_ui._current_config() != config):
@@ -220,21 +231,123 @@ class GuideRuntime:
         token = self._hold_caches()
         if token is None:
             return
-        if session._generation is None:
-            # A new live incarnation has no qualified Guide time, even when an
-            # old controller was still displayed when the request was queued.
-            anchor = w.utc_now()
-        start = anchor - anchor % 1800
+        cold = session._generation is None
+        if cold:
+            # Keep the first useful Guide small regardless of preload policy.
+            anchor = focus = w.utc_now()
+        start = anchor - anchor % SLOT
+        slots = DAY_SLOTS if self._prefer_day and not cold else COMPACT_SLOTS
         ticket = object()
-        generation = w._metadata_loader.request(config, start, index_owner=session.incarnation,
+        generation = w._metadata_loader.request(config, start, guide_windows=slots, index_owner=session.incarnation,
                                                  index_ticket=ticket)
         receipt = w._metadata_loader.submitted(generation)
-        session.begin(generation, start, index_ticket=ticket)
-        w._intended_anchor = anchor
         self.context = self._context(receipt) if receipt is not None else None
+        if background and self.context is not None:
+            self.context.staged_focus = focus
+            previous_start, previous_end = w.guide.repository.horizon
+            if (previous_end - previous_start == DAY_SECONDS
+                    and start == previous_end - _RIGHT_OVERLAP and start <= focus < previous_end):
+                self.context.right_boundary = previous_end
+        else:
+            session.begin(generation, start, guide_windows=slots, index_ticket=ticket)
+            w._intended_anchor = focus
+            w._clear_search_cache()
         self._request = None
-        w._clear_search_cache()
         w._metadata_loader.commit_retirement(token)
+
+    def at_now_edge(self) -> bool:
+        w = self.window
+        if w._live_session is None:
+            return False
+        now = w.utc_now()
+        return w.guide.viewport <= now - now % SLOT and w.guide.selection.anchor <= now
+
+    def extend_right(self) -> None:
+        """Stage the next window ahead of an actual Right move, with overlap."""
+        w = self.window
+        if (not self._prefer_day or self.context is not None
+                or not self.ready or not w._metadata_loader.work_quiet):
+            return
+        start, end = w.guide.repository.horizon
+        current = w.guide.selection.anchor
+        if end - start != DAY_SECONDS or not end - DAY_BATCH <= current < end:
+            return
+        tick = monotonic()
+        if tick < self._next_edge_attempt:
+            return
+        self._next_edge_attempt = tick + 15
+        self.request(end - _RIGHT_OVERLAP, focus=current, background=True)
+
+    def _pan_at_edge(self) -> None:
+        """Extend a clipped programme without crossing to the next airing."""
+        w = self.window
+        context = self.context
+        if context is not None:
+            if context.staged_focus is not None and context.queued_right_pan is None:
+                # One repeat-proof gesture, revoked by any changed bookmark.
+                context.queued_right_pan = w.guide.bookmark()
+                context.queued_right_from = None
+            return
+        # Compact coverage or an unavailable preload: use a single bounded,
+        # overlapping worker request starting at the next visible tick.
+        tick = monotonic()
+        if self._request is None and w._metadata_loader.work_quiet and tick >= self._next_edge_attempt:
+            self._next_edge_attempt = tick + 15
+            viewport = w.guide.viewport + SLOT
+            self.request(viewport, focus=max(viewport, w.guide.selection.anchor), background=True)
+
+    def cross_edge(self, left: bool) -> None:
+        start, end = self.window.repository.horizon
+        if not left:
+            if self.window.guide.continues_right():
+                self._pan_at_edge()
+                return
+            # The preload already covers this next time; do not restart it on
+            # rapid Right repeats. Moving forward works after its bounded swap.
+            context = self.context
+            if context is None or context.staged_focus is None:
+                self.window._request_live(end)
+            elif context.right_boundary == end and context.queued_right_from is None:
+                # One explicit crossing is enough. Never replay held repeats
+                # after publishing, and don't jump if the user changed course.
+                context.queued_right_from = self.window.guide.selection.anchor
+        else:
+            now = self.window.utc_now()
+            current_window = now - now % SLOT
+            if start > current_window:
+                self.request(max(current_window, start - (end - start)), focus=max(now, start - SLOT))
+
+    def note_input(self) -> None:
+        self._last_input = monotonic()
+
+    def automatic_refresh(self) -> None:
+        """Refresh once due while Hub is open; no timer or background service."""
+        tick = monotonic()
+        if tick < self._next_auto_check:
+            return
+        self._next_auto_check = tick + 5
+        w = self.window
+        if (w._live_session is None or not self.ready
+                or tick < self._next_auto_attempt
+                or w.view not in ('Dashboard', 'Guide', 'Search', 'Settings')
+                or self.context is not None or not w._metadata_loader.work_quiet
+                or w._route.parent is not None or not w._owns_input()
+                or (w.view == 'Guide' and w._chrome.guide_region != 'grid')):
+            return
+        interval = refresh_interval(w.get_setting('guide_refresh_hours'))
+        product = w.guide.current_product
+        now = w.utc_now()
+        start, end = product.source.horizon
+        warming = self._prefer_day and end - start < DAY_SECONDS
+        if not warming and (not interval or now - product.source.fetched_at < interval
+                            or tick - self._last_input < 3):
+            return
+        # Back off if a due refresh cannot replace the accepted snapshot.
+        self._next_auto_attempt = tick + 900
+        selection = w.guide.selection.anchor
+        # Day rollover opens at Now unless there's a newer visible selection.
+        focus = selection if now <= selection < now + DAY_SECONDS else now
+        self.request(start if warming else now, focus=focus, background=True)
 
     def fixture(self, mode: FixtureMode) -> None:
         self.latest_status = None
@@ -353,8 +466,22 @@ class GuideRuntime:
         if result is None:
             return False
         if isinstance(result, IndexedLoadResult) and context is not None and not context.applied:
-            token = self._hold_caches()
+            staged = context.staged_focus is not None
+            snapshot = result.snapshot
+            staged_ready = (staged and snapshot is not None and result.index_product is not None
+                            and self._same_context(context))
+            incomplete_day = (result.guide_windows == DAY_SLOTS and snapshot is not None
+                              and snapshot.channels.state in (DataState.READY, DataState.EMPTY)
+                              and snapshot.events.state not in (DataState.READY, DataState.EMPTY))
+            token = self._hold_caches(result if (staged and not staged_ready) or incomplete_day else None)
             if token is None:
+                return False
+            if staged and not staged_ready:
+                # Discard the unsuccessful background snapshot, not the active
+                # guide or search. The scheduled retry has a 15-minute backoff.
+                self.result = self.context = None
+                del result, context, snapshot
+                w._metadata_loader.commit_retirement(token)
                 return False
             if (w._live_session is context.session
                     and context.config is w._development_config
@@ -364,6 +491,31 @@ class GuideRuntime:
                     and w._saved_config() == context.config
                     and w.get_setting('development_metadata_enabled') is True
                     and w._metadata_loader.owns_result(result, context.receipt)):
+                if staged:
+                    # Publish only after verified background preparation. Keep
+                    # the newest in-range user selection rather than the old
+                    # cursor from when the scheduled read was started.
+                    current = w.guide.selection.anchor
+                    begin, end = snapshot.horizon
+                    w._intended_anchor = current if begin <= current < end else context.staged_focus
+                    if (context.queued_right_from is not None
+                            and current >= context.queued_right_from
+                            and context.right_boundary is not None
+                            and begin <= context.right_boundary < end):
+                        w._intended_anchor = context.right_boundary
+                    w._live_session.begin(result.generation, result.requested_start,
+                                          result.guide_windows, index_ticket=context.receipt.ticket)
+                if incomplete_day:
+                    # A large or incompatible provider range must not strand
+                    # an installation. Fall back to its original 30-min reads.
+                    self._prefer_day = False
+                    focus = w._intended_anchor
+                    self.result = self.context = None
+                    self._request = (self._source_epoch, context.config, result.requested_start,
+                                     result.requested_start if focus is None else focus, False)
+                    del result, context, snapshot
+                    w._metadata_loader.commit_retirement(token)
+                    return False
                 accepted = w._live_session.apply(result)
                 if accepted and result.snapshot is not None:
                     self._apply_source_catalog(result.snapshot)
@@ -489,6 +641,9 @@ class GuideRuntime:
         if not controller.adopt_prepared(product, source):
             self.error = "index_unavailable"
             return False
+        if (self.context is not None and self.context.queued_right_pan == w.guide.bookmark()
+                and controller.selection == w.guide.selection and controller.viewport == w.guide.viewport):
+            controller.pan_right_continuation()
         if fixture is None and w._live_session is None and not source.events:
             # Preserve the synthetic scenario bookmark independently of the
             # accepted empty index; selected() still rejects an empty schedule.
@@ -517,6 +672,8 @@ class GuideRuntime:
             w._reset_dvr()
         w.guide = controller
         if self.context is not None:
+            if self.context.right_boundary is not None:
+                self._next_edge_attempt = 0.0   # Success: allow the next advance immediately.
             # _consume's local context must not keep the old controller/maps
             # alive beyond commit and later destroy them on the owner thread.
             self.context.controller = controller
@@ -549,6 +706,8 @@ class GuideRuntime:
         self._request = None
         self.window._intended_anchor = None
         self._mode = (kind, config)
+        self._prefer_day = kind == "live"
+        self._next_auto_check = self._next_auto_attempt = self._next_edge_attempt = 0.0
         # Invalidate only scalar return intent at the switch boundary. Large
         # search/index references still follow the worker retirement handoff.
         self.window._guide_return = None

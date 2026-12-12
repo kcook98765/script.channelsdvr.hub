@@ -3176,7 +3176,7 @@ msgid "Searching the DVR’s exported listings across all channels. Back cancels
 msgstr ""
 
 msgctxt "#31313"
-msgid "Could not read a bounded DVR guide export. The loaded Guide results are still available."
+msgid "Could not read the DVR guide export. You can still review results from the loaded Guide."
 msgstr ""
 
 msgctxt "#31314"
@@ -3197,6 +3197,10 @@ msgstr ""
 
 msgctxt "#31318"
 msgid "No verified alternate airings were found in this export."
+msgstr ""
+
+msgctxt "#31319"
+msgid "The larger export was too big, so this search requested a shorter range ({hours}h)."
 msgstr ""
 
 msgctxt "#31320"
@@ -3240,11 +3244,11 @@ msgid "Import original source labels…"
 msgstr ""
 
 msgctxt "#31331"
-msgid "Restore DVR source names"
+msgid "Clear imported source labels"
 msgstr ""
 
 msgctxt "#31332"
-msgid "Showing the DVR’s source names again."
+msgid "Imported source labels cleared."
 msgstr ""
 
 msgctxt "#31333"
@@ -3269,4 +3273,120 @@ msgstr ""
 
 msgctxt "#31338"
 msgid "No series pass could be verified for this airing. Nothing changed."
+msgstr ""
+
+msgctxt "#31340"
+msgid "Guide refresh"
+msgstr ""
+
+msgctxt "#31341"
+msgid "Recheck the cached Guide while Hub is open. You can also refresh it manually."
+msgstr ""
+
+msgctxt "#31342"
+msgid "Daily (default)"
+msgstr ""
+
+msgctxt "#31343"
+msgid "Every 12 hours"
+msgstr ""
+
+msgctxt "#31344"
+msgid "Every 6 hours"
+msgstr ""
+
+msgctxt "#31345"
+msgid "Manual only"
+msgstr ""
+
+msgctxt "#31360"
+msgid "Show clock in Hub header"
+msgstr ""
+
+msgctxt "#31361"
+msgid "Show temperature in Hub header"
+msgstr ""
+
+msgctxt "#31362"
+msgid "Use current temperature and units from Kodi Weather. Hidden when weather data is unavailable."
+msgstr ""
+
+msgctxt "#31363"
+msgid "Play"
+msgstr ""
+
+msgctxt "#31364"
+msgid "DVR address"
+msgstr ""
+
+msgctxt "#31365"
+msgid "Add-on preferences"
+msgstr ""
+
+msgctxt "#31366"
+msgid "Diagnostics"
+msgstr ""
+
+msgctxt "#31367"
+msgid "Kodi shortcuts"
+msgstr ""
+
+msgctxt "#31368"
+msgid "DVR health check"
+msgstr ""
+
+msgctxt "#31369"
+msgid "Pass drafts"
+msgstr ""
+
+msgctxt "#31370"
+msgid "View layout"
+msgstr ""
+
+msgctxt "#31371"
+msgid "Move to preview · OK to save · Back to cancel"
+msgstr ""
+
+msgctxt "#31372"
+msgid "Details"
+msgstr ""
+
+msgctxt "#31373"
+msgid "Poster row"
+msgstr ""
+
+msgctxt "#31374"
+msgid "Compact"
+msgstr ""
+
+msgctxt "#31375"
+msgid "Larger rows with room for a title and subtitle."
+msgstr ""
+
+msgctxt "#31376"
+msgid "Browse sideways by poster; the lower pane follows your selection."
+msgstr ""
+
+msgctxt "#31377"
+msgid "See more entries at once, with their time or status."
+msgstr ""
+
+msgctxt "#31378"
+msgid "The layout could not be saved. The previous layout is unchanged."
+msgstr ""
+
+msgctxt "#31379"
+msgid "Layout"
+msgstr ""
+
+msgctxt "#31380"
+msgid "Show matched source names in a custom lineup"
+msgstr ""
+
+msgctxt "#31381"
+msgid "Use a unique name or name-and-logo match for display only. Ties keep the DVR source name."
+msgstr ""
+
+msgctxt "#31382"
+msgid "Kodi library: possible series match"
 msgstr ""

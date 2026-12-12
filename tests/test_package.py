@@ -86,6 +86,19 @@ class PackageTests(unittest.TestCase):
             total += len(raw)
         self.assertLess(total, 768 * 1024)
 
+    def assert_library_poster_texture(self, root):
+        # The only dynamic theme texture is the native thumb of the poster
+        # container. Both layouts use the same packaged no-cover fallback.
+        poster = root.find(".//control[@id='350']")
+        expected = {'$INFO[ListItem.Art(thumb)]'}
+        nodes = [n for n in root.iter('texture') if n.text in expected]
+        self.assertEqual(len(nodes), 2)
+        self.assertEqual(nodes, [n for n in poster.iter('texture') if n.text in expected])
+        for node in nodes:
+            self.assertEqual(node.get('fallback'), 'settings-dvr.png')
+            self.assert_exact_file('resources/skins/Default/media/' + node.get('fallback'))
+        return expected
+
     def test_window_xml_path_and_texture_references_exist_with_exact_case(self):
         self.assert_exact_file("resources/skins/Default/1080i/ChannelsDvr.xml")
         root = ET.parse(SKIN / "1080i/ChannelsDvr.xml").getroot()
@@ -98,9 +111,17 @@ class PackageTests(unittest.TestCase):
                 if node.value.endswith(".png"):
                     textures.add(node.value)
         self.assertTrue(textures)
-        for texture in sorted(textures):
+        for texture in sorted(textures - self.assert_library_poster_texture(root)):
             with self.subTest(texture=texture):
                 self.assert_exact_file(f"resources/skins/Default/media/{texture}")
+
+    def test_settings_grid_glyphs_cover_exact_commands(self):
+        from channels_dvr.settings_grid import ICONS
+        from channels_dvr.ui_menu import SETTINGS
+        self.assertEqual(set(ICONS), {code for code, _ in SETTINGS})
+        self.assertEqual(len(set(ICONS.values())), len(SETTINGS))
+        for name in ICONS.values():
+            self.assert_exact_file(f'resources/skins/Default/media/settings-{name}.png')
 
     def test_themes_are_closed_exact_layout_variants(self):
         import runpy
@@ -131,9 +152,11 @@ class PackageTests(unittest.TestCase):
                 variant = ET.parse(alternate)
                 for tag in ('onleft', 'onright', 'onup', 'ondown', 'onclick', 'left', 'top', 'width', 'height'):
                     self.assertEqual([n.text for n in primary.iter(tag)], [n.text for n in variant.iter(tag)])
+                native_art = self.assert_library_poster_texture(variant.getroot())
                 for tag in ('texture', 'texturefocus', 'texturenofocus'):
                     for n in variant.iter(tag):
-                        self.assert_exact_file(f'resources/skins/Default/media/{n.text}')
+                        if n.text not in native_art:
+                            self.assert_exact_file(f'resources/skins/Default/media/{n.text}')
                 self.assertIn(theme.texture('nav-focus.png'), {n.text for n in variant.iter('texturefocus')})
                 self.assert_exact_file(f'resources/skins/Default/media/{theme.now_texture}')
 
@@ -225,12 +248,12 @@ class PackageTests(unittest.TestCase):
         controls = root.findall(".//control[@id]")
         ids = [int(n.get("id")) for n in controls]
         self.assertEqual(len(ids), len(set(ids)))
-        self.assertEqual(set(ids), {100, 109, 110, 112, 113, 114, 115, 116, 117, *range(120, 132), *range(140, 144),
+        self.assertEqual(set(ids), {100, 109, 110, 112, 113, 114, 115, 116, 117, 118, *range(120, 132), *range(140, 144),
                                     *range(150, 165), *range(200, 212), *range(220, 225), 230, 231,
-                                    *range(300, 314), *range(320, 323), *range(400, 406), 420,
+                                    *range(300, 314), *range(320, 323), *range(330, 334), *range(340, 345), 350, *range(400, 406), 420,
                                     *range(450, 456), *range(460, 472)})
         self.assertTrue(all(n.get('type') == 'button' for n in controls
-                            if 200 <= int(n.get('id')) < 400 and not 206 <= int(n.get('id')) <= 211))
+                            if 200 <= int(n.get('id')) <= 322 and not 206 <= int(n.get('id')) <= 211))
         self.assertTrue(all(n.get('type') == 'textbox' for n in controls
                             if 400 <= int(n.get('id')) <= 405))
         for nav_id in range(200, 206):
@@ -459,7 +482,7 @@ class PackageTests(unittest.TestCase):
                                 self.assertIsInstance(node, ast.Import)
                                 self.assertIn(name, {'xbmc','xbmcgui'})
                                 continue
-                            if path in {LIB / "recording_ui.py", LIB / "storage_ui.py", LIB / "pass_ui.py", LIB / "programme_scope_ui.py", LIB / "theme_picker.py"}:
+                            if path in {LIB / "recording_ui.py", LIB / "storage_ui.py", LIB / "pass_ui.py", LIB / "programme_scope_ui.py", LIB / "theme_picker.py", LIB / "list_layout_picker.py"}:
                                 self.assertIsInstance(node, ast.Import)
                                 self.assertIn(name, {"xbmcgui", "xbmcvfs"} if path.name in {"recording_ui.py","storage_ui.py"} else {"xbmcgui"})
                                 continue
@@ -520,7 +543,7 @@ class PackageTests(unittest.TestCase):
                 # Full-HD gallery captures are bounded separately; no broader asset exception.
                 screenshots = {ADDON / 'resources/screenshots' / (name + '.png')
                                for name in ('guide', 'dashboard', 'theme-preview', 'passes')}
-                limit = {ADDON / 'resources/language/resource.language.en_gb/strings.po': 70 * 1024,
+                limit = {ADDON / 'resources/language/resource.language.en_gb/strings.po': 72 * 1024,
                          LIB / 'kodi_ui.py': 49 * 1024}.get(file, 256 * 1024 if file in screenshots else 49152)
                 self.assertLess(file.stat().st_size, limit, str(file.relative_to(ADDON)))
 
@@ -561,6 +584,8 @@ class PackageTests(unittest.TestCase):
                                     "hub_theme", "hub_guide_source", "hub_guide_origin_labels"}
                                    if leaf == "setSettingString" else {"development_metadata_enabled"})
                         self.assertIn(node.args[0].value, allowed)
+                    elif path == LIB / 'list_layouts.py' and qualified == 'addon.setSettingString':
+                        self.assertEqual(ast.unparse(node), "addon.setSettingString('hub_list_layouts', value)")
                     elif path == LIB / 'playback_native.py' and qualified == 'player.play':
                         # Exactly the reviewed direct script adapter, not a global
                         # exemption for Player/play/resolvers/builtins elsewhere.

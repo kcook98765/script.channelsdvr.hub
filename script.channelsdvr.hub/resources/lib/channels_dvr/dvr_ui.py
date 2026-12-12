@@ -3,6 +3,7 @@ from collections.abc import Mapping, Sequence
 from typing import overload
 
 from .browser import Row
+from . import dvr_list_ui
 from .dvr_catalog import STATUS_MESSAGES
 from .normalization import DataState
 from .pass_browser import display_text
@@ -55,7 +56,8 @@ class PassRows(Sequence[Row]):
                       paused=text(self.strings, ('yes' if paused else 'no') if type(paused) is bool else 'unknown'),
                       jobs=jobs if type(jobs) is int and jobs >= 0 else text(self.strings, 'unknown'))
         kind = text(self.strings, 'dvr_series_review' if rule.supported else 'dvr_pass_readonly')
-        return Row(rule.key, f'{title} | {status}', f'{title}\n{status}\n{kind}')
+        return Row(rule.key, f'{title} | {status}', f'{title}\n{status}\n{kind}',
+                   headline=title, caption=f'{kind} · {status}')
 
 
 class DvrUI:
@@ -389,14 +391,15 @@ class DvrUI:
                 return
             index += directions[answer]
 
-    def render(self, data):
+    def render(self, data, gui=None):
         w = self.w
-        if self.child:
-            w._label(112, w.t('dvr_passes' if self.passes else 'search_category_scheduled'))
+        heading = w.t('dvr_passes' if self.passes else 'scheduled')
         rows = w._rows() if data.can_browse else ()
-        position = w._render_rows(rows)
+        native = hasattr(gui, 'ListItem')
+        position = dvr_list_ui.render(w, gui, rows) if native else w._render_rows(rows)
         message = w.t('details_rows_status', position=position + 1, count=len(rows)) if rows else data.message
-        w._label(113, message)
+        w._label(112, f'{heading}  ·  {message}' if native and rows else heading)
+        w._label(113, '' if native and rows else message)
         if self.passes:
             notice = self.notice if self.config() is not None else None
             footer = ('demo_footer' if w.demo_allowed() else 'dvr_pass_stale'

@@ -20,6 +20,7 @@ class Channel:
     groups: tuple[str, ...] = ()
     # Server-provided display label only; not identity, admission or telemetry.
     source_name: str = field(default="", compare=False, repr=False)
+    inferred_source_id: str = field(default="", compare=False, repr=False)
 
 
 @dataclass(frozen=True)

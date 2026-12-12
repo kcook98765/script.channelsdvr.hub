@@ -20,7 +20,7 @@ from .guide import GuideController, Selection
 from .guide_runtime import GuideRuntime, display_repository
 from .guide_fixture_data import FixtureMode as FixtureMode
 from .guide_gap import show_station_gap
-from .guide_render import RenderMemo, draw
+from .guide_render import RenderMemo, draw, ensure_pool
 from .guide_screen import (
     hide_guide, paint_clock, paint_empty_guide, paint_guide, paint_guide_notice, paint_source_notice,
     prepare_guide, station_rows,
@@ -53,7 +53,7 @@ from .ui_navigation import execute_command
 from .ui_routes import Route, SearchReturn, VIEW_KEYS, enter, launch_view, presentation_scope
 from .ui_hits import Hit
 from .ui_modal import ModalGui, dialog_for, modal_input
-from .ui_recordings import rows_status
+from . import dvr_list_ui, library_list_ui, list_layouts, settings_grid
 from .ui_search import SearchUI
 from .ui_status import STATUS_KEYS
 from .artwork_ui import ArtworkUI, show_media_details
@@ -115,6 +115,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
         self._hit_plan: list[Hit] = []
         self.pool: list[tuple[xbmcgui.ControlImage, xbmcgui.ControlLabel]] = []
         self._guide_ticks: list[xbmcgui.ControlImage] = []
+        self._guide_job_icons: list[xbmcgui.ControlImage] = []
         self.initialized = False
         self.path = ""
         self.metrics = GuiMetrics()
@@ -212,6 +213,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
             elif not self._owns_input():
                 continue
             else:
+                self._guide_runtime.note_input()
                 previous = self._hub_session.input_state()
                 if kind == 'guide_direction':
                     self._guide_input.direction(value)
@@ -223,10 +225,11 @@ class ChannelsWindow(xbmcgui.WindowXML):
                 self._hub_session.note_input(previous)
                 self._guide_input.publish_grid()
         if not self._closed:
-            self._guide_input.flush_grid()  # Before worker publications can replace the current grid.
+            self._guide_input.flush_grid()
             changed = self._guide_runtime.poll()
             if self.initialized:
                 changed = self._hub_session.poll() or changed
+                self._guide_runtime.automatic_refresh()
             changed = self._dvr.poll() or changed
             changed = self._artwork_ui.poll() or changed
             changed = self._dashboard_ui.poll() or changed
@@ -341,8 +344,10 @@ class ChannelsWindow(xbmcgui.WindowXML):
             if self.get_setting("development_metadata_enabled") is True:
                 config = self._saved_config()
                 if config is not None:
-                    self._activate(config)
                     if self._automatic_launch:
+                        self._hub_session.open_guide_shell()
+                    self._activate(config)
+                    if self._automatic_launch and self.view != 'Guide':
                         self._hub_session.arm_startup(config)
                     self._request_live(int(time()))
                 else:
@@ -352,13 +357,13 @@ class ChannelsWindow(xbmcgui.WindowXML):
 
     def get_setting(self, key: str) -> str | bool:
         toggles = ('development_metadata_enabled', 'ShowDeveloperTools',
-                   'playback_start_windowed', 'guide_local_library_match', *WRITE_KEYS)
+                   'playback_start_windowed', 'guide_local_library_match', 'hub_header_clock', 'hub_header_temperature', 'guide_match_sources', *WRITE_KEYS)
         if key not in (*toggles, 'server_origin', 'server_expected_version',
-                       'dashboard_refresh_minutes', 'hub_startup_view', 'hub_channel_preferences',
+                       'dashboard_refresh_minutes', 'guide_refresh_hours', 'hub_startup_view', 'hub_channel_preferences',
                        'hub_theme', 'hub_guide_source', 'hub_guide_origin_labels'):
             raise ValueError("Unknown owned setting")
         if self._addon is None:
-            return False if key in toggles else ""
+            return key in ('hub_header_clock', 'guide_match_sources') if key in toggles else ""
         if key in toggles:
             return self._addon.getSettingBool(key)
         return self._addon.getSettingString(key)
@@ -610,20 +615,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
         return self._guide_ticks
 
     def _ensure_pool(self, count: int) -> None:
-        self._visible_count = count
-        added: list[xbmcgui.Control] = []
-        while len(self.pool) < count:
-            image = xbmcgui.ControlImage(0, 0, 1, 1, self._texture("cell.png"))
-            added.append(image)
-            label = xbmcgui.ControlLabel(0, 0, 1, 1, "", font="font13",
-                                        textColor="FFFFFFFF")
-            self.pool.append((image, label))
-            added.append(label)
-        if added:
-            self.addControls(added)
-        for image, label in self.pool[count:]:
-            self._render_memo.apply(image, "setVisible", False)
-            self._render_memo.apply(label, "setVisible", False)
+        ensure_pool(self, xbmcgui, count)
 
     def _draw(self, index: int, x: int, y: int, width: int, height: int,
               text: str, selected: bool, gap: bool = False) -> None:
@@ -639,7 +631,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
         if self._dvr.passes:
             return self._dvr.rows()
         if self.view in ('Recordings', 'DVR') and self._guide_runtime._mode is not None:
-            return ()  # Retained for worker handoff, not for the active presentation.
+            return ()
         if self._development_blocked is not None or (self._live_session is None and not self.demo_allowed()):
             return ()
         if self.view == 'DVR':
@@ -768,6 +760,12 @@ class ChannelsWindow(xbmcgui.WindowXML):
                                   len(self.pool), self._visible_count)
 
     def _render(self) -> bool | None:
+        list_layouts.load(self)
+        settings_grid.leave(self)
+        if self.view != 'DVR':
+            dvr_list_ui.leave(self)
+        if self.view != 'Recordings':
+            library_list_ui.leave(self)
         if self.view == 'Guide':
             prepare_guide(self)
         else:
@@ -809,10 +807,10 @@ class ChannelsWindow(xbmcgui.WindowXML):
                 self._label(114, self.t('not_connected'))
                 self._label(113, self.t('connection_prompt'))
             self._label(115, '')
-            self._render_rows(self._rows())
+            settings_grid.render(self, xbmcgui)
             return
         if self.view == 'DVR':
-            self._dvr.render(data)
+            self._dvr.render(data, xbmcgui)
             return
         retained = ((self._live_session is not None or self.demo_allowed())
                     and self.view == "Guide" and self.guide.prepared_ready
@@ -825,6 +823,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
                 paint_empty_guide(self)
                 if self._chrome.guide_region == 'grid':
                     self._label(115, self.t('guide_empty_keys'))
+            library_list_ui.leave(self)
             self._ensure_pool(0)
             if self._development_blocked is not None or (self._live_session is None and not self.demo_allowed()):
                 state = 'not_connected'
@@ -840,7 +839,6 @@ class ChannelsWindow(xbmcgui.WindowXML):
                 state = 'guide_unavailable' if self._guide_runtime.error else 'preparing_guide'
             else:
                 state = 'no_listings'
-            # Deferred source retirement can leave the old breadcrumb in memory.
             accepted_empty = (self.view == 'Recordings' and state == 'empty_update'
                               and self._guide_runtime._mode is None)
             self._label(112, self.library.breadcrumb if accepted_empty else
@@ -851,18 +849,12 @@ class ChannelsWindow(xbmcgui.WindowXML):
         if self.view == 'Guide':
             paint_guide(self, retained)
             return retained
-        else:
-            rows = self._rows()
-            selected = self._render_rows(rows)
-            if self.view == "Recordings":
-                self._label(112, self.library.breadcrumb)
-                self._label(113, rows_status(self, rows, selected))
+        library_list_ui.render(self, xbmcgui, self._rows())
 
     def _render_rows(self, rows):
         selected = self._selected_position(rows)
-        recordings = self.view == 'Recordings'
-        first = self.library.top if recordings else selected // PAGE_ROWS * PAGE_ROWS
-        y, stride, height = (311, 82, 72) if recordings or self.view == 'Search' else (250, 95, 85)
+        first = selected // PAGE_ROWS * PAGE_ROWS
+        y, stride, height = (311, 82, 72) if self.view in ('Recordings', 'Search') else (250, 95, 85)
         visible = rows[first:first + PAGE_ROWS]
         self._ensure_pool(len(visible))
         for index, row in enumerate(visible):
@@ -963,10 +955,14 @@ class ChannelsWindow(xbmcgui.WindowXML):
         return index == 0 if action_id == UP else index >= len(rows) - 1
 
     def _navigate(self, action_id: int, *, page=False, defer_guide=False) -> None:
+        if action_id == LEFT and self.view == 'Guide' and self._guide_runtime.at_now_edge():
+            return
         self._playback_ui.cancel()
         started = perf_counter()
         try:
-            if self.view in ('Settings', 'Search'):
+            if self.view == 'Settings':
+                return settings_grid.move(self, action_id, page)
+            if self.view == 'Search':
                 if action_id in (UP, DOWN):
                     rows = self._rows()
                     self._select_list(rows, self._selected_position(rows) + (PAGE_ROWS if page else 1) * (-1 if action_id == UP else 1))
@@ -984,17 +980,10 @@ class ChannelsWindow(xbmcgui.WindowXML):
             if self.view == "Guide":
                 before = self.guide.bookmark()
                 if action_id in (LEFT, RIGHT):
-                    if live_guide and self._live_session is not None and self._live_session.loading:
-                        anchor = (self._intended_anchor if self._intended_anchor is not None
-                                  else self.guide.selection.anchor)
-                        self._request_live(anchor + (-1800 if action_id == LEFT else 1800))
-                    else:
-                        self.guide.horizontal(-1 if action_id == LEFT else 1)
-                        if live_guide and before[1] == self.guide.selection:
-                            self._guide_input.flush_grid()
-                            start, end = self.repository.horizon
-                            target = start - 1800 if action_id == LEFT else end
-                            self._request_live(max(0, target))
+                    edge = self.guide.horizontal(-1 if action_id == LEFT else 1)
+                    if live_guide and (edge or before == self.guide.bookmark()):
+                        self._guide_input.flush_grid()
+                        self._guide_runtime.cross_edge(action_id == LEFT)
                 elif page:
                     self.guide.page(-1 if action_id == UP else 1)
                 else:
@@ -1002,6 +991,8 @@ class ChannelsWindow(xbmcgui.WindowXML):
                 moved = before != self.guide.bookmark()
                 if moved:
                     self._guide_input.hold_preview()
+                    if live_guide and action_id == RIGHT:
+                        self._guide_runtime.extend_right()
                 if defer_guide and self._guide_runtime.ready:
                     self._guide_input.grid_dirty |= moved
                     return
@@ -1056,6 +1047,9 @@ def open_window(addon_path: str, addon: SettingsProtocol | None = None, *, start
                             time_display=TimeDisplay.from_kodi(xbmc, addon))
     window.path = addon_path
     window._addon = addon
+    window._weather = xbmc
+    if start_view is None:
+        window._hub_session.open_guide_shell()
     monitor = xbmc.Monitor()
     try:
         window.show()

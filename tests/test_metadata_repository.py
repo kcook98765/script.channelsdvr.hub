@@ -252,12 +252,13 @@ class MetadataRepositoryTests(unittest.TestCase):
                     snapshot = load_metadata(client, time_s=NOW, guide_windows=4)
                 self.assertEqual([f.name for f in fields(DevelopmentSnapshot)],
                                  ["namespace", "version", "fetched_at", "horizon", "channels",
-                                   "events", "recordings", "jobs", "artwork", "channel_source_ids"])
-                art_field, source_field = fields(DevelopmentSnapshot)[-2:]
+                                   "events", "recordings", "jobs", "artwork", "channel_source_ids", "guide_job_flags"])
+                art_field, source_field, flags_field = fields(DevelopmentSnapshot)[-3:]
                 self.assertFalse(art_field.compare)
                 self.assertFalse(art_field.repr)
                 self.assertTrue(art_field.kw_only)
                 self.assertTrue(source_field.kw_only)
+                self.assertTrue(flags_field.kw_only)
                 self.assertEqual(snapshot.channel_source_ids, ('source-a',) if inventory else ())
                 with self.assertRaises(FrozenInstanceError):
                     setattr(snapshot, "namespace", "other")
@@ -466,3 +467,76 @@ class MetadataRepositoryTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class GuideJobFlagsTests(unittest.TestCase):
+    @staticmethod
+    def row(id='job', *, programme='exact-id', start=NOW+1800, numbers=('07.1',),
+            skipped=False, failed=False, cancelled=False, completed=False):
+        return dict(id=id, name='A title shared with unrelated events',
+                    start_time=start, end_time=start+1800, channels=list(numbers),
+                    skipped=skipped, failed=failed,
+                    item=dict(program_id=programme, cancelled=cancelled, completed=completed))
+
+    @staticmethod
+    def snapshot(*rows, duplicate_hidden=False):
+        client = FakeClient()
+        client.jobs = list(rows)
+        if duplicate_hidden:
+            client.channels.append(channel('source-b', hidden=True))
+        return load_metadata(client, time_s=NOW), client
+
+    def test_exact_record_and_skip_share_existing_read_only_jobs_request(self):
+        snap, client = self.snapshot(self.row(), self.row(id='other', start=NOW+3600, skipped=True))
+        key = snap.channels.items[0].key
+        self.assertEqual(dict(snap.guide_job_flags), {(key, 'exact-id', NOW+1800): 'guide_flag_record',
+                                                     (key, 'exact-id', NOW+3600): 'guide_flag_skip'})
+        self.assertEqual(sum(c[0] == 'jobs' for c in client.calls), 1)
+        self.assertFalse(snap.jobs.items[0].candidates)  # Display evidence only; never action authority.
+        with self.assertRaises(TypeError):
+            snap.guide_job_flags[key, 'x', NOW] = 'guide_flag_skip'
+
+    def test_missing_ambiguous_failed_and_cancelled_proofs_fail_closed(self):
+        tests = ((self.row(numbers=()), {}), (self.row(numbers=('07.1', '07.2')), {}),
+                 (self.row(), {'duplicate_hidden': True}), (self.row(skipped=1), {}),
+                 (self.row(skipped=True, cancelled=True), {}),
+                 (self.row(skipped=True, failed=True), {}),
+                 (self.row(completed=True), {}), (self.row(programme=' '), {}))
+        for row, kwargs in tests:
+            with self.subTest(row=row, kwargs=kwargs):
+                self.assertFalse(self.snapshot(row, **kwargs)[0].guide_job_flags)
+        for conflicting in (self.row(id='other', skipped=True), self.row(id='other', numbers=('07.1','07.2')),
+                            self.row(id='other', numbers=())):
+            with self.subTest(conflicting=conflicting):
+                self.assertFalse(self.snapshot(self.row(), conflicting)[0].guide_job_flags)
+
+    def test_previous_failed_or_cancelled_job_is_never_positive(self):
+        for flags in ({'failed': True}, {'cancelled': True}, {'completed': True}):
+            self.assertFalse(self.snapshot(self.row(**flags))[0].guide_job_flags)
+
+    def test_positive_guide_index_proof_and_fresh_jobs_are_both_required(self):
+        from channels_dvr.guide_index import IndexInput, build_index
+        from channels_dvr.live_loader import LoadResult
+        from channels_dvr.live_session import LiveDataSession
+
+        client = FakeClient()
+        client.jobs = [self.row()]
+        client.windows = [[guide()]]
+        snapshot = replace(load_metadata(client, time_s=NOW), fetched_at=NOW)
+        now = [NOW]
+        session = LiveDataSession(snapshot.namespace, snapshot.version, clock=lambda: now[0])
+        ticket = object()
+        session.begin(1, NOW, 1, index_ticket=ticket)
+        self.assertTrue(session.apply(LoadResult(1, NOW, 1, snapshot, None)))
+        origin = session.guide_origin
+        self.assertIsNotNone(origin)
+        source = IndexInput(origin.events, origin.channels, origin.namespace, origin.version,
+                            origin.horizon, origin.fetched_at, 1, ticket, origin.owner, 1)
+        product = build_index(source)
+        self.assertEqual(session.guide_job_flags(product), snapshot.guide_job_flags)
+        self.assertTrue(session.guide_job_flags(product))
+        self.assertFalse(session.guide_job_flags(build_index(replace(source, ticket=object()))))
+        now[0] += 301
+        self.assertFalse(session.guide_job_flags(product))
+        session.begin(2, NOW, 1)
+        self.assertFalse(session.guide_job_flags(product))

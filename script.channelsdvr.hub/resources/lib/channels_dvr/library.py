@@ -7,6 +7,7 @@ navigation compares them directly and never parses them. Input coverage and the
 
 from collections.abc import Iterable
 from itertools import islice
+from types import MappingProxyType
 from typing import TypeAlias
 
 from .browser import Row, origin_label, provenance_label, recording_key, recording_row
@@ -89,6 +90,7 @@ class LibraryBrowser:
         self._source: tuple[Recording, ...] | None = None
         self._records: tuple[Recording, ...] | None = None
         self._index: tuple[_Entry, ...] = ()
+        self.recordings_by_row = MappingProxyType({})
         self._views: dict[_Context, tuple[tuple[Row, ...], bool]] = {}
         self._paths: dict[_Context, _Path] = {}
         self._bookmarks: dict[tuple[_Context, _Path], _Bookmark] = {}
@@ -150,8 +152,7 @@ class LibraryBrowser:
         row = self.selected
         if row is None or row.children:
             return None
-        matches = [record for record, _, leaf in self._index if leaf.id == row.id]
-        return matches[0] if len(matches) == 1 else None
+        return self.recordings_by_row.get(row.id)
 
     @property
     def breadcrumb(self) -> str:
@@ -210,7 +211,7 @@ class LibraryBrowser:
         accepted = tuple(unique.values())
         self._source = records if isinstance(records, tuple) else None
         self._coverage_limited = limited
-        if accepted == self._records:
+        if accepted == self._records and all(a.facts == b.facts for a, b in zip(accepted, self._records)):
             return
         self._remember()
         index: list[_Entry] = []
@@ -226,6 +227,7 @@ class LibraryBrowser:
             index.append((record, recording_search_text(record), row))
         self._records = tuple(retained)
         self._index = tuple(index)
+        self.recordings_by_row = MappingProxyType({row.id: record for record, _, row in index})
         self._views.clear()
         self._prune_bookmarks()
         # Rebind inactive contexts too: a removed folder cannot reappear as an
