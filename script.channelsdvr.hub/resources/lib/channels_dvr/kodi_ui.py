@@ -20,7 +20,7 @@ from .guide import GuideController, Selection
 from .guide_runtime import GuideRuntime, display_repository
 from .guide_fixture_data import FixtureMode as FixtureMode
 from .guide_gap import show_station_gap
-from .guide_render import RenderMemo, draw
+from .guide_render import RenderMemo, draw, ensure_pool
 from .guide_screen import (
     hide_guide, paint_clock, paint_empty_guide, paint_guide, paint_guide_notice, paint_source_notice,
     prepare_guide, station_rows,
@@ -115,6 +115,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
         self._hit_plan: list[Hit] = []
         self.pool: list[tuple[xbmcgui.ControlImage, xbmcgui.ControlLabel]] = []
         self._guide_ticks: list[xbmcgui.ControlImage] = []
+        self._guide_job_icons: list[xbmcgui.ControlImage] = []
         self.initialized = False
         self.path = ""
         self.metrics = GuiMetrics()
@@ -614,20 +615,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
         return self._guide_ticks
 
     def _ensure_pool(self, count: int) -> None:
-        self._visible_count = count
-        added: list[xbmcgui.Control] = []
-        while len(self.pool) < count:
-            image = xbmcgui.ControlImage(0, 0, 1, 1, self._texture("cell.png"))
-            added.append(image)
-            label = xbmcgui.ControlLabel(0, 0, 1, 1, "", font="font13",
-                                        textColor="FFFFFFFF")
-            self.pool.append((image, label))
-            added.append(label)
-        if added:
-            self.addControls(added)
-        for image, label in self.pool[count:]:
-            self._render_memo.apply(image, "setVisible", False)
-            self._render_memo.apply(label, "setVisible", False)
+        ensure_pool(self, xbmcgui, count)
 
     def _draw(self, index: int, x: int, y: int, width: int, height: int,
               text: str, selected: bool, gap: bool = False) -> None:

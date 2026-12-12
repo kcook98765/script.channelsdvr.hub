@@ -37,7 +37,7 @@ and use **Install from zip file**. Do not install GitHub’s automatic source ar
 
 ## What's new in 0.3.11 Alpha
 
-- **[REC]** marks an upcoming airing scheduled on Channels; **[SKIP]** marks one Channels explicitly reports as skipped. The Guide adds a marker only when it can match the programme, start time and a single channel. Missing, stale or ambiguous jobs stay unmarked. These indicators do not change DVR state.
+- A **red dot** marks an upcoming airing scheduled on Channels; an **amber slashed circle** marks one Channels explicitly reports as skipped. The Guide adds a marker only when it can match the programme, start time and a single channel. Missing, stale or ambiguous jobs stay unmarked. These indicators do not change DVR state.
 - The Guide shows a compact Kodi-library match badge next to the title. Choose **Library** to open Kodi Video Info for a verified local movie or episode. Unavailable buttons are hidden. A changed Kodi library item is not opened under an earlier match, and eligible series-pass review remains available. When the Guide cannot tell whether a series airing comes from a pass, use **… → Check series pass** instead of a cancellation button.
 - Custom lineups can optionally import a display-only mapping for original source labels. This changes labels, not the source filter, listings, or tuning. See the [user guide](docs/USERGUIDE.md).
 - This release does not change live tuning. Some custom channel numbers may show correct listings but still fail playback preflight.

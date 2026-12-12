@@ -3390,11 +3390,3 @@ msgstr ""
 msgctxt "#31382"
 msgid "Kodi library: possible series match"
 msgstr ""
-
-msgctxt "#31390"
-msgid "[REC]"
-msgstr ""
-
-msgctxt "#31391"
-msgid "[SKIP]"
-msgstr ""

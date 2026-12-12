@@ -339,8 +339,6 @@ _ROWS = (
     ('guide_origin_labels', 31329, 'Original source labels'),
     ('guide_match_sources', 31380, 'Show matched source names in a custom lineup'),
     ('guide_match_sources_help', 31381, 'Use a unique name or name-and-logo match for display only. Ties keep the DVR source name.'),
-    ('guide_flag_record', 31390, '[REC]'),
-    ('guide_flag_skip', 31391, '[SKIP]'),
     ('guide_library_short', 31335, 'Library'),
     ('guide_recording_options', 31336, 'Recording options'),
     ('guide_pass_check', 31337, 'Check series pass'),

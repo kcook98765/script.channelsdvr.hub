@@ -11,7 +11,7 @@ from channels_dvr.browser import library_rows, recording_row, scheduled_rows
 from channels_dvr.channel_preferences import GROUP_FAVOURITES, GROUP_HIDDEN
 from channels_dvr.guide import GuideController, Selection, time_label
 from channels_dvr.guide_render import GRID_LEFT, GRID_WIDTH, ROW_TOP
-from channels_dvr.guide_screen import cell_rect, day_choices, now_position, time_axis, timeline_x
+from channels_dvr.guide_screen import _job_icon_texture, cell_rect, day_choices, now_position, time_axis, timeline_x
 from channels_dvr.guide_source_filter import match_saved, updated
 from channels_dvr.live_loader import DevelopmentConfig
 from channels_dvr.models import Channel, ChannelKey, Event, Recording
@@ -33,6 +33,13 @@ def repository(count=10, events=(), now=3600):
 
 
 class GuideTests(unittest.TestCase):
+    def test_guide_job_icons_fit_without_using_programme_title_glyphs(self):
+        self.assertEqual(_job_icon_texture('guide_flag_record', 50), 'guide-record-dot.png')
+        self.assertEqual(_job_icon_texture('guide_flag_skip', 50), 'guide-skip-circle.png')
+        self.assertIsNone(_job_icon_texture('guide_flag_skip', 33))
+        self.assertIsNone(_job_icon_texture(None, 50))
+        self.assertIsNone(_job_icon_texture('unrecognized', 50))
+
     def setUp(self):
         self.repo = repository()
         self.repo.events = tuple(Event("same-id", c.key, 1800, 7200, c.name)

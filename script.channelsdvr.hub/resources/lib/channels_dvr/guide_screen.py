@@ -8,7 +8,7 @@ from . import guide_source_filter
 from .event_details_ui import MAX_EVENT_TIME
 from .guide import Cell, local_stamp
 from .guide_gap import station_label
-from .guide_render import (AXIS_INSET, AXIS_TOP, GRID_LEFT, GRID_WIDTH, GUIDE_PANEL_BOTTOM, GUIDE_ROWS,
+from .guide_render import (AXIS_INSET, AXIS_TOP, JOB_ICON_SIZE, GRID_LEFT, GRID_WIDTH, GUIDE_PANEL_BOTTOM, GUIDE_ROWS,
                            GUIDE_STATUS_WIDTH, ROW_PITCH, ROW_TOP, draw, guide_inset, guide_panel_top, guide_poster)
 from .pass_browser import display_text
 from .ui_hits import Hit
@@ -85,7 +85,7 @@ def _hide_listings(w):
     for ident in (TITLE, METADATA, DESCRIPTION, RANGE, NOW, RATINGS, LOCAL_MATCH,
                   DAY, STATION, EPISODE, AIRING_END, *range(120, 132), *range(140, 144)):
         _set(w, ident, 'setVisible', False)
-    for tick in w._guide_ticks:
+    for tick in (*w._guide_ticks, *getattr(w, '_guide_job_icons', ())):
         w._render_memo.best_effort(tick, 'setVisible', False)
 
 
@@ -198,6 +198,16 @@ def paint_source_notice(w):
         w._label(113, w.t('guide_source_missing'))
 
 
+_JOB_ICONS = {
+    'guide_flag_record': 'guide-record-dot.png',
+    'guide_flag_skip': 'guide-skip-circle.png',
+}
+
+
+def _job_icon_texture(marker, width):
+    return _JOB_ICONS.get(marker) if width >= JOB_ICON_SIZE + 12 else None
+
+
 def paint_guide(w, retained):
     guide = w.guide
     region = w._chrome.guide_region
@@ -268,12 +278,14 @@ def paint_guide(w, retained):
         if live and cell.event_id is None and not cell.overflow:
             title = station_label(guide.channel(cell.channel), title, w.strings)
         marker = flags.get((cell.channel, cell.event_id, cell.start)) if now is not None and cell.start > now else None
-        prefix = w.t(marker) + ' ' if marker else ''
-        caption = ('› ' if cell.selected else '') + ('‹ ' if cell.continues_left else '') + prefix + title
+        icon = _job_icon_texture(marker, width)
+        caption_top = 3 if cell.row in split_rows else 22
+        caption = ('› ' if cell.selected else '') + ('‹ ' if cell.continues_left else '') + title
         if cell.continues_right:
             caption += ' ›'
         draw(w, index, x, y, width, height + 3, caption, cell.selected,
-             cell.event_id is None, gutter=0, caption_top=3 if cell.row in split_rows else 22)
+             cell.event_id is None, gutter=0, caption_top=caption_top,
+             job_icon=icon)
     paint_clock(w, visible=True)
     _context(w, retained)
     status = getattr(getattr(w, '_guide_input', None), 'match_text', '')
