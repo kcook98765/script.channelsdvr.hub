@@ -327,6 +327,23 @@ _ROWS = (
     ('library_copy_play_failed', 31160, 'Kodi could not open this copy for playback.'),
     ('scope_copy_footer', 31161, '{close} | Up/Down: scroll | Right: Kodi library | Back: close'),
     ('guide_programme_actions', 31149, 'Programme actions'),
+    ('guide_skip_channels_help', 31326, 'For an episode scheduled by a pass, use Skip in the Channels DVR Schedule. The pass and other episodes stay scheduled.'),
+    ('guide_cancel_entire_pass', 31325, 'Review cancellation of entire pass'),
+    ('guide_skip_this_airing', 31324, 'Skip this episode'),
+    ('guide_kodi_rating', 31328, 'Kodi: {rating}/10'),
+    ('guide_record_series_pass', 31323, 'Series pass'),
+    ('guide_record_this_episode', 31322, 'This episode'),
+    ('guide_episodes_unavailable', 31321, 'Could not recheck a single Kodi series for this listing.'),
+    ('guide_episodes', 31320, 'Episodes'),
+    ('guide_export_none', 31318, 'No verified alternate airings were found in this export.'),
+    ('guide_export_airing', 31317, '{start}  ·  {station}'),
+    ('guide_export_limited', 31316, 'This search reached a feed or result limit. More airings may exist.'),
+    ('guide_export_partial', 31315, 'This is the DVR’s exported guide, which can have gaps or omit listings. Export entries are for review only.'),
+    ('guide_export_range', 31314, 'Dates present in export: {start} to {end}'),
+    ('guide_export_unavailable', 31313, 'Could not read a bounded DVR guide export. The loaded Guide results are still available.'),
+    ('guide_export_wait', 31312, 'Searching the DVR’s exported listings across all channels. Back cancels this search.'),
+    ('guide_export_busy', 31311, 'The previous DVR guide request is still finishing. Try again shortly.'),
+    ('guide_export_title', 31310, 'Search DVR guide export…'),
 ) + OPERATION_ROWS + FINAL_ROWS + BUILD_ROWS + ARTWORK_ROWS + STORAGE_ROWS + SERIES_ROWS + PLAYBACK_ROWS + DASHBOARD_ROWS + DVR_ROWS + RECORDINGS_ROWS
 IDS = MappingProxyType({key: number for key, number, _ in _ROWS})
 FALLBACK = MappingProxyType({key: value for key, _, value in _ROWS})

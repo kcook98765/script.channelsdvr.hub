@@ -184,7 +184,7 @@ def movie_evidence(rpc, title, release_year, *, active=lambda: True, check_show=
     return MovieEvidence(tuple(matches.values()), bool(unresolved.difference(matches, conflicts)))
 
 
-def lookup(rpc, title, subtitle, active=lambda: True, *, release_year=None):
+def lookup(rpc, title, subtitle, active=lambda: True, *, release_year=None, facts_sink=None):
     """Return only a closed status key; never pass library items to the UI/cache."""
     try:
         shows = _query(rpc, SHOWS, title) if active() else ()
@@ -206,7 +206,16 @@ def lookup(rpc, title, subtitle, active=lambda: True, *, release_year=None):
             if len(episodes) > 1:
                 return _AMBIGUOUS
             if episodes:
+                if facts_sink is not None and active():
+                    facts_sink(kind='episode', dbid=episodes[0], title=subtitle,
+                               show_id=shows[0], show_title=title)
                 return _STATUS['episode']
+        if facts_sink is not None and active():
+            if shows:
+                facts_sink(kind='show', dbid=shows[0], title=title)
+            elif movies.matches:
+                row, _ = movies.matches[0]
+                facts_sink(kind='movie', dbid=row['movieid'], title=row['title'])
         return _STATUS['show' if shows else 'movie' if movies.matches else 'none']
     except Exception:
         return _UNAVAILABLE
@@ -227,6 +236,7 @@ class IdleLibraryMatch:
         self._closed = False
         self._cache = OrderedDict()
         self._status = ''
+        self._facts = None
         self._expires = 0.0
 
     @staticmethod
@@ -239,11 +249,24 @@ class IdleLibraryMatch:
 
     def _run(self, token, key):
         title, subtitle, year = key
-        status = lookup(self._rpc, title, subtitle, active=lambda: self._active(token), release_year=year)
+        facts = []
+        active = lambda: self._active(token)
+
+        def load_facts(**identity):
+            try:
+                # Deferred import after module initialization; the helper reuses RPC validation.
+                from .guide_local_facts import read_local_facts
+                result = read_local_facts(self._rpc, active=active, **identity)
+                if result is not None:
+                    facts.append(result)
+            except Exception:
+                pass  # Optional metadata never blocks a valid match badge.
+
+        status = lookup(self._rpc, title, subtitle, active=active, release_year=year, facts_sink=load_facts)
         with self._lock:
             self._busy = False
             if not self._closed and self._current is token and status:
-                self._result = (token, key, status)
+                self._result = (token, key, status, facts[0] if facts else None)
 
     def invalidate(self, *, forget=False):
         if forget and self._focus is not None:
@@ -253,6 +276,7 @@ class IdleLibraryMatch:
             self._result = None
         self._focus = None
         self._status = ''
+        self._facts = None
         self._expires = 0.0
 
     def close(self):
@@ -280,13 +304,14 @@ class IdleLibraryMatch:
         if self._status and now < self._expires:
             return self._status
         self._status = ''
+        self._facts = None
         with self._lock:
             result, self._result = self._result, None
             token = self._current
         if result and result[0] is token:
-            _, saved_key, self._status = result
+            _, saved_key, self._status, self._facts = result
             self._expires = now + (8 if self._status == _UNAVAILABLE else _CACHE_SECONDS)
-            self._cache[saved_key] = (self._expires, self._status)
+            self._cache[saved_key] = (self._expires, self._status, self._facts)
             self._cache.move_to_end(saved_key)
             while len(self._cache) > _CACHE_SIZE:
                 self._cache.popitem(last=False)
@@ -294,7 +319,7 @@ class IdleLibraryMatch:
         cached = self._cache.pop(key, None)
         if cached and now < cached[0]:
             self._cache[key] = cached
-            self._expires, self._status = cached
+            self._expires, self._status, self._facts = cached
             return self._status
         with self._lock:
             if self._busy or self._result is not None:
@@ -317,3 +342,22 @@ class IdleLibraryMatch:
         if self._focus == (event.channel, event.id, event.start, key):
             return self._current, self._expires, self._status
         return None
+
+
+    def series_proof(self, event):
+        """Evidence for an independently matched show, even without a local episode."""
+        if self._status not in (_STATUS['show'], _STATUS['episode']) or self._clock() >= self._expires:
+            return None
+        key = (_clean(event.title), _clean(event.episode_title), event.facts.release_year)
+        if self._focus == (event.channel, event.id, event.start, key):
+            return self._current, self._expires, self._status
+        return None
+
+
+    def facts_for(self, event):
+        if event is None or self._facts is None or self._clock() >= self._expires:
+            return None
+        key = (_clean(event.title), _clean(event.episode_title), event.facts.release_year)
+        if self._focus != (event.channel, event.id, event.start, key):
+            return None
+        return self._facts

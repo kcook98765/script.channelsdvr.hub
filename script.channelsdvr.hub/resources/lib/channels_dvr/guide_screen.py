@@ -1,5 +1,6 @@
 """Original Hub Guide presentation and bounded, read-only date/group choosers."""
 from bisect import bisect_right
+from dataclasses import replace
 from datetime import date, tzinfo
 from itertools import chain
 
@@ -17,6 +18,7 @@ from .ui_routes import route_fence
 from .airing_facts import subtitle_line
 from .time_display import DEFAULT as DEFAULT_TIME
 from .ui_status import STATUS_KEYS
+from .guide_local_facts import LocalFacts
 
 TITLE, METADATA, DESCRIPTION, RANGE, NOW = range(150, 155)
 RATINGS, LOCAL_MATCH, DAY, STATION, AIRING_END, EPISODE, CLOCK, HEADING = range(157, 165)
@@ -283,6 +285,13 @@ def _listing_time(w, seconds):
     return w.t('time_unavailable')
 
 
+def _local_facts(w, event):
+    match = getattr(getattr(w, '_guide_input', None), 'match', None)
+    getter = getattr(match, 'facts_for', None)
+    result = getter(event) if getter is not None else None
+    return result if type(result) is LocalFacts else None
+
+
 def _context(w, retained):
     guide = w.guide
     channel = guide.channel(guide.selection.channel)
@@ -304,7 +313,10 @@ def _context(w, retained):
             airing_end = (w.t('guide_airing_end', end=_listing_time(w, event.end))
                           if event.end is not None else w.t('unknown_end'))
             episode = display_text(event.episode_title, 80, w.strings)
-            cue = subtitle_line(event.facts, w.strings)
+            facts = _local_facts(w, event)
+            genres = getattr(facts, 'genres', ())
+            displayed = replace(event.facts, genres=genres) if type(genres) is tuple and genres else event.facts
+            cue = subtitle_line(displayed, w.strings)
             episode = ' · '.join(filter(None, (cue, episode if episode != title else '')))
     w._label(TITLE, title)
     w._label(METADATA, metadata)
@@ -330,10 +342,15 @@ def paint_preview(w, retained=False):
             gap = station_label(channel, strings=w.strings)
             body = w.t('guide_station_detail' if gap else 'temporal_gap')
         else:
-            rating = display_text(event.content_rating, 24, w.strings)
+            facts = _local_facts(w, event)
+            rating = display_text(getattr(facts, 'mpaa', None) or event.content_rating, 24, w.strings)
+            value = getattr(facts, 'rating', None)
             quality = event.quality_rating
-            score = (w.t('guide_quality_rating', rating=f'{quality:g}')
-                     if type(quality) in (int, float) and 0 < quality <= 100 else '')
+            if type(value) in (int, float) and 0 <= value <= 10:
+                score = w.t('guide_kodi_rating', rating=f'{value:.1f}')
+            else:
+                score = (w.t('guide_quality_rating', rating=f'{quality:g}')
+                         if type(quality) in (int, float) and 0 < quality <= 100 else '')
             ratings = '  ·  '.join(filter(None, (rating, score)))
             body = display_text(event.description, 360, w.strings) or w.t('no_description')
     _set(w, DESCRIPTION, 'setVisible', _set(w, DESCRIPTION, 'setText', body))
@@ -355,7 +372,7 @@ def day_choices(start: int, end: int, zone: tzinfo | None = None, *,
         stamp = local_stamp(slot, zone)
         day = stamp.date()
         if day not in grouped:
-            label = time_display.date(slot, zone) if time_display is not None else stamp.strftime('%a %d %b %Y')
+            label = time_display.date(slot, zone) if time_display is not None else stamp.strftime('%a %d %b %y')
             grouped[day] = (label, [])
         grouped[day][1].append(slot)
     return tuple((day, label, tuple(slots)) for day, (label, slots) in grouped.items())

@@ -4,6 +4,7 @@ from types import MappingProxyType
 
 from .dvr_ui import DVR_LABELS, DVR_MORE
 from .guide_screen import choose_group, choose_source, choose_time
+from .guide_episode_link import open_episodes
 from .guide_programme_ui import info_label, show_other_times
 from .ui_menu import CONNECTION, DEVELOPER, SETTINGS, command, select
 from .dvr_write_controls import RECORD_CREATE
@@ -21,7 +22,7 @@ LABELS = MappingProxyType({
     **ui_recordings.LABELS, 'guide.collection': 'collection',
     'guide.source': 'guide_source',
     'guide.info': 'guide_other_info', 'guide.record': 'guide_record',
-    'guide.other_times': 'guide_other_times', 'guide.more': 'guide_more_button',
+    'guide.other_times': 'guide_other_times', 'guide.episodes': 'guide_episodes', 'guide.more': 'guide_more_button',
     'guide.manual_timer': 'manual_timer_draft',
     'guide.top_navigation': 'guide_top_navigation',
     'guide.channel_preferences': 'hub_channel_prefs',
@@ -51,7 +52,7 @@ MORE_COMMANDS = {
 SELECTION_COMMANDS = frozenset(('selection.activate', 'selection.open', 'selection.info', 'window.actions',
                                 'playback.play', 'playback.resume', 'recording.schedule', 'recording.status', 'programme.tools',
                                 'search.reveal', 'series.manager', 'dvr.manage', 'dvr.advanced', 'dvr.status',
-                                'guide.info', 'guide.record', 'guide.other_times', 'guide.more'))
+                                'guide.info', 'guide.record', 'guide.other_times', 'guide.episodes', 'guide.more'))
 
 
 def more_entries(w):
@@ -140,6 +141,10 @@ def command_label(w, code):
         return 'dashboard_configure'
     if code == 'guide.top_navigation':
         return label if view == 'Guide' else None
+    if code == 'guide.episodes':
+        if view != 'Guide' or w._chrome.guide_region != 'pane':
+            return None
+        return label if w._guide_input.series_proof() is not None else None
     if code in ('guide.info', 'guide.record', 'guide.other_times', 'guide.more'):
         if view != 'Guide' or w._chrome.guide_region != 'pane':
             return None
@@ -304,6 +309,8 @@ def _execute_workflow(w, gui, selected, origin):
         w._recording_ui.request_pane()
     elif selected == 'guide.other_times':
         show_other_times(w, gui)
+    elif selected == 'guide.episodes':
+        open_episodes(w, gui)
     elif selected == 'kodi.favourites':
         dialog = dialog_for(w, gui)
         entries = (('Guide', 'guide'), ('Recordings', 'recordings'))

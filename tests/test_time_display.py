@@ -24,15 +24,15 @@ def display(mode='regional', offset='when-needed', clock='%I%I:%M:%S %p'):
 class TimeDisplayTests(TestCase):
     def test_kodi_formats_are_captured_and_minutes_default(self):
         profile = display()
-        self.assertEqual(profile.stamp(epoch(hour=9), timezone.utc), '03.11.2024 09:25 vorm.')
-        self.assertEqual(profile.stamp(epoch(), timezone.utc, seconds=True), '03.11.2024 12:25:59 nachm.')
+        self.assertEqual(profile.stamp(epoch(hour=9), timezone.utc), '03.11.24 09:25 vorm.')
+        self.assertEqual(profile.stamp(epoch(), timezone.utc, seconds=True), '03.11.24 12:25:59 nachm.')
         with self.assertRaises(FrozenInstanceError):
             profile.mode = '24h'
 
     def test_explicit_clock_keeps_kodi_date_and_handles_midnight_noon(self):
-        self.assertEqual(display('12h').stamp(epoch(hour=0), timezone.utc), '03.11.2024 12:25 AM')
-        self.assertEqual(display('12h', 'always').stamp(epoch(hour=12), timezone.utc), '03.11.2024 12:25 PM +0000')
-        self.assertEqual(display('24h').stamp(epoch(hour=19), timezone.utc), '03.11.2024 19:25')
+        self.assertEqual(display('12h').stamp(epoch(hour=0), timezone.utc), '03.11.24 12:25 AM')
+        self.assertEqual(display('12h', 'always').stamp(epoch(hour=12), timezone.utc), '03.11.24 12:25 PM +0000')
+        self.assertEqual(display('24h').stamp(epoch(hour=19), timezone.utc), '03.11.24 19:25')
 
     def test_guide_axis_and_timestamps_respect_default_and_explicit_offset(self):
         from channels_dvr.guide_screen import time_axis
@@ -51,7 +51,7 @@ class TimeDisplayTests(TestCase):
     def test_bad_provider_vals_and_missing_sdk_are_safe(self):
         self.assertEqual(display('bogus', 'bogus', '[COLOR red]%_H:%M%Q').clock(epoch(), timezone.utc), '12:25')
         self.assertEqual(TimeDisplay.from_kodi(None).clock(epoch(), timezone.utc), '12:25')
-        self.assertEqual(display().stamp(253402300799, timezone.utc), '31.12.9999 11:59 nachm.')
+        self.assertEqual(display().stamp(253402300799, timezone.utc), '31.12.99 11:59 nachm.')
 
     def test_same_hour_dst_both_folds_keep_offsets_even_if_normally_hidden(self):
         try:

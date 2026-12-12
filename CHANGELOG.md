@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.6 Private test
+
+- Other Times can widen its search through the Channels DVR XMLTV guide export, with explicit time, byte, and result limits. Export rows are read-only.
+
 ## 0.3.4 private design candidate for Kodi 21 Omega
 
 - Open Guide directly in the listings with a taller programme pane. Back reveals

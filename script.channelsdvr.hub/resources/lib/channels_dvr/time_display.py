@@ -7,7 +7,7 @@ from time import mktime, localtime
 _SETTING_MODE = 'hub_time_format'
 _SETTING_OFFSET = 'hub_time_offset'
 _FALLBACK_TIME = '%H:%M'
-_FALLBACK_DATE = '%a %d %b %Y'
+_FALLBACK_DATE = '%a %d %b %y'
 
 
 def _read(getter, key, fallback=None):
@@ -26,6 +26,10 @@ def _pattern(value, allowed, required, fallback):
     if '%' in remainder or set(directives) - set(allowed) or not set(required) & set(directives):
         return fallback
     return value
+
+
+def short_year_pattern(pattern):
+    return re.sub(r'%%|%[-#]?Y', lambda m: '%%' if m[0] == '%%' else '%y', pattern)
 
 
 def _local(value, zone):
@@ -80,7 +84,7 @@ class TimeDisplay:
                    offset if offset in ('always', 'when-needed') else 'when-needed', date, clock, meridiem)
 
     def date(self, value, zone=None):
-        return _local(value, zone).strftime(self.local_date)
+        return _local(value, zone).strftime(short_year_pattern(self.local_date))
 
     def clock(self, value, zone=None, *, seconds=False):
         wall = _local(value, zone)

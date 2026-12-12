@@ -930,7 +930,7 @@ class NavigationTests(unittest.TestCase):
         with patch.object(self.adapter, 'show_event_details') as details:
             self.click(CONTENT)
             self.assertEqual(w.getFocusId(), DETAILS)
-            for ident, label in zip(GUIDE_ACTIONS, ('Watch', 'Record', 'Other Times', 'Other Info', '…')):
+            for ident, label in zip((i for i in GUIDE_ACTIONS if i != 312), ('Watch', 'Record', 'Other Times', 'Other Info', '…')):
                 self.assertEqual(w.controls[ident].properties['setLabel'], (label,))
             details.assert_not_called()
             self.click(DETAILS)
@@ -1339,7 +1339,7 @@ class NavigationTests(unittest.TestCase):
         self.assertEqual(w.controls[207].properties['setVisible'], (False,))
         self.click(CONTENT)
         rail = [i for i in GUIDE_ACTIONS if w.controls[i].properties['setVisible'] == (True,)]
-        self.assertEqual(rail, list(GUIDE_ACTIONS))
+        self.assertEqual(rail, [i for i in GUIDE_ACTIONS if i != 312])
         self.assertEqual(w.getFocusId(), GUIDE_WATCH)
         previous_end = 0
         for ident in rail:

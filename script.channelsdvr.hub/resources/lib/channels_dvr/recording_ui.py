@@ -13,7 +13,9 @@ from .pass_ui import PassPreviewUI, _programme_scope
 from .recording_worker import RecordingResult, RecordingWorker
 from .operation_storage import normalize_profile
 from .ui_text import FALLBACK, text
-from .dvr_write_controls import RECORD_CREATE, RECORD_CANCEL
+from dataclasses import replace
+from .dvr_write_controls import RECORD_CREATE, RECORD_CANCEL, PASS_CREATE
+from .guide_pass_review import review_pass_cancellation
 from .ui_operation_errors import error_message, state_label, uncertainty
 from .ui_menu import command
 from .ui_modal import dialog_for
@@ -107,7 +109,7 @@ class RecordingUI:
         except Exception:
             raise ValueError("profile_unavailable") from None
 
-    def pane_action(self, event=None):
+    def pane_action(self, event=None, *, allow_series=True):
         w = self.window
         if event is None:
             event = w.selected_indexed_event()
@@ -123,8 +125,12 @@ class RecordingUI:
         data = w._current_data()
         jobs = None if data.loading or data.stale else session.jobs()
         owned = self._owned_result if self.worker is not None and self.worker.config == config else None
-        return recording_action(event, jobs, now,
-                                create_allowed=w._dvr_write_policy.allows(RECORD_CREATE), owned=owned)
+        action = recording_action(event, jobs, now,
+                                  create_allowed=w._dvr_write_policy.allows(RECORD_CREATE), owned=owned)
+        if (allow_series and event is not None and event.facts.kind == 'series'
+                and action.job_id is None and not action.reason and w._dvr_write_policy.allows(PASS_CREATE)):
+            return replace(action, enabled=True)
+        return action
 
     def request_pane(self):
         w = self.window
@@ -135,8 +141,35 @@ class RecordingUI:
         action = self.pane_action(event)
         if event is None or not action.enabled:
             return
+        if event.facts.kind == 'series' and action.job_id is None and not action.reason:
+            episode = self.pane_action(event, allow_series=False)
+            options = []
+            if episode.enabled and w.dvr_write_allowed(RECORD_CREATE):
+                options.append(('episode', self.t('guide_record_this_episode')))
+            if w.dvr_write_allowed(PASS_CREATE):
+                options.append(('series', self.t('guide_record_series_pass')))
+            if not options:
+                return
+            anchor, config = w._chrome.selection, self._current_config()
+            dialog = dialog_for(w, xbmcgui)
+            choice = command(tuple(options), dialog.select(
+                self.t('recording'), [label for _, label in options], preselect=0))
+            if (config is None or self._current_config() != config or not w._owns_playback_foreground()
+                    or w.selected_indexed_event() is not event or not w._chrome.selection_current(anchor)):
+                return
+            if choice == 'series':
+                if w.dvr_write_allowed(PASS_CREATE):
+                    w._series_manager(xbmcgui).request(create_only=True)
+                return
+            if choice != 'episode' or not w.dvr_write_allowed(RECORD_CREATE):
+                return
+            action = self.pane_action(event, allow_series=False)
+            if not action.enabled or action.job_id is not None or action.reason:
+                return
         if action.reason and action.reason != 'guide_record_scope_unverified':
             dialog_for(w, xbmcgui).ok(self.t('recording'), self.t(action.reason))
+            return
+        if review_pass_cancellation(w, xbmcgui, event, action, self._current_config()):
             return
         if action.job_id is not None and not w.dvr_write_allowed(RECORD_CANCEL):
             dialog_for(w, xbmcgui).ok(self.t('recording'), self.t('dvr_operation_disabled'))

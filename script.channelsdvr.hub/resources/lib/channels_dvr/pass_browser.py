@@ -21,7 +21,7 @@ def display_text(value: object, limit: int, strings=FALLBACK) -> str | None:
 
 def utc(seconds: int) -> str:
     stamp = datetime(1970, 1, 1, tzinfo=timezone.utc) + timedelta(seconds=seconds)
-    return stamp.strftime("%Y-%m-%d %H:%M:%S UTC")
+    return stamp.strftime("%y-%m-%d %H:%M:%S UTC")
 
 
 @dataclass(frozen=True)

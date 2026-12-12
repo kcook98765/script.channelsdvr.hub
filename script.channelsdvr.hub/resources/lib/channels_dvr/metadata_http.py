@@ -24,6 +24,7 @@ _PATHS = {
     "verify_status": "/status",
     "public_channels": "/api/v1/channels",
     "guide_window": "/devices/ANY/guide",
+    "guide_xmltv": "/devices/ANY/guide/xmltv",
     "files_page": "/dvr/files",
     "scheduled_jobs": "/api/v1/jobs",
 }
@@ -153,7 +154,7 @@ def _http_code(status: int) -> str:
 
 
 class ChannelsMetadataClient:
-    """Five named GET operations; no ambient proxies, retries, or implicit status reads.
+    """Named GET operations; no ambient proxies, retries, or implicit status reads.
 
     An injected opener is a trusted transport seam for offline tests. Production
     callers should use the default isolated opener, which refuses all redirects.
@@ -206,6 +207,10 @@ class ChannelsMetadataClient:
     def guide_window(self, time_s: int, duration: int = 1800) -> object:
         return self._request("guide_window", time_s=time_s, duration=duration)
 
+    def guide_xmltv(self, duration: int = 1209600) -> bytes:
+        """One bounded, admitted all-sources EPG export; parsing belongs on a worker."""
+        return cast(bytes, self._request("guide_xmltv", duration=duration))
+
     def files_page(self, limit: int = 100, offset: int = 0) -> object:
         return self._request("files_page", limit=limit, offset=offset)
 
@@ -227,6 +232,11 @@ class ChannelsMetadataClient:
                     or type(params["duration"]) is not int or params["duration"] != 1800):
                 raise MetadataError("invalid_argument") from None
             query = {"time": params["time_s"], "duration": 1800, "raw": "false"}
+        elif operation == "guide_xmltv":
+            # An explicit extended request only. Restrict work to 24h through 14 days.
+            if set(params) != {"duration"} or not _integer(params["duration"], 86400, 1209600):
+                raise MetadataError("invalid_argument") from None
+            query = {"duration": params["duration"]}
         elif operation == "files_page":
             if (set(params) != {"limit", "offset"}
                     or not _integer(params["limit"], 1, 100)
@@ -240,7 +250,8 @@ class ChannelsMetadataClient:
             raise MetadataError("request_budget") from None
         path = _PATHS[operation] + ("?" + urlencode(query) if query else "")
         request = Request(self._origin + path, method="GET", headers={
-            "Accept": "application/json", "Accept-Encoding": "identity",
+            "Accept": "application/xml, text/xml" if operation == "guide_xmltv" else "application/json",
+            "Accept-Encoding": "identity",
             "User-Agent": "ChannelsMetadataClient/1",
         })
         self._remaining -= 1
@@ -264,7 +275,10 @@ class ChannelsMetadataClient:
                 raise MetadataError("content_encoding", status)
             types = response.headers.get_all("Content-Type", [])
             media_type = types[0].split(";", 1)[0].strip().lower() if len(types) == 1 else ""
-            if (media_type != "application/json"
+            if operation == "guide_xmltv":
+                if media_type not in {"application/xml", "text/xml", "application/xmltv+xml"}:
+                    raise MetadataError("content_type", status)
+            elif (media_type != "application/json"
                     and not re.fullmatch(r"application/[a-z0-9!#$&^_.+-]+\+json", media_type)):
                 raise MetadataError("content_type", status)
             # Never fall back to read(n): that may wait to fill n bytes while a
@@ -287,6 +301,9 @@ class ChannelsMetadataClient:
                     break
                 chunks.append(chunk)
             body = b"".join(chunks)
+            if operation == "guide_xmltv":
+                outcome = "ok"
+                return body
             try:
                 result = json.loads(body.decode("utf-8", errors="strict"),
                                     parse_constant=_reject_constant, parse_float=_finite_float,

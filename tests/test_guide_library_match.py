@@ -177,7 +177,9 @@ class IdleLookupTests(unittest.TestCase):
         self.assertFalse(self.ui.poll(item('Harbor', 2)))
         self.wait()
         self.assertEqual(self.ui.poll(item('Harbor', 2)), 'local_match_movie')
-        self.assertEqual(len(self.rpc.calls), 3)
+        # One bounded optional movie details read, then no extra lookup on revisit.
+        self.assertEqual(len(self.rpc.calls), 4)
+        self.assertEqual(self.rpc.calls[-1]['method'], 'VideoLibrary.GetMovieDetails')
         self.now += 70
         self.ui.poll(None)
         self.ui.poll(event)

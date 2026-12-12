@@ -174,7 +174,7 @@ class SeriesManagerUI:
         self._presentation = self._presentation_scope()
         return self._generation
 
-    def request(self):
+    def request(self, *, create_only=False):
         generation = self._begin()
         if generation is None:
             return
@@ -183,8 +183,13 @@ class SeriesManagerUI:
         if pass_allowed(self._write_allowed, CREATE):
             entries += (('create', 'series_create'),)
         entries += (('status', 'status_read'),)
-        selected = command(entries, self._modal(generation, 'select', self.t('series_manager'),
-                                                [self.t(k) for _, k in entries]))
+        if create_only:
+            if not pass_allowed(self._write_allowed, CREATE):
+                return
+            selected = 'create'
+        else:
+            selected = command(entries, self._modal(generation, 'select', self.t('series_manager'),
+                                                    [self.t(k) for _, k in entries]))
         if selected == 'list':
             self._queue(generation, 'list')
         elif selected == 'status':

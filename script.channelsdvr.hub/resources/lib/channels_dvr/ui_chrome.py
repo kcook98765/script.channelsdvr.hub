@@ -16,7 +16,8 @@ from .ui_search import TABS as SEARCH_TABS
 CONTENT = 100
 DETAILS = 300
 GUIDE_WATCH, GUIDE_RECORD, GUIDE_OTHER_TIMES, GUIDE_MORE = 301, 302, 311, 304
-GUIDE_ACTIONS = (GUIDE_WATCH, GUIDE_RECORD, GUIDE_OTHER_TIMES, DETAILS, GUIDE_MORE)
+GUIDE_EPISODES = 312
+GUIDE_ACTIONS = (GUIDE_WATCH, GUIDE_RECORD, GUIDE_OTHER_TIMES, DETAILS, GUIDE_EPISODES, GUIDE_MORE)
 NAV = dict(zip(range(200, 206), DESTINATIONS))
 TABS = {**RECORDINGS_TABS, **{ident: code for ident, (code, _) in DVR_TABS.items()}}
 ACTIONS = {
@@ -25,7 +26,7 @@ ACTIONS = {
     304: ('window.actions',), 305: ('window.back',),
     306: ('search.query',), 307: ('search.clear',),
     308: ('connection.configure',), 309: ('connection.connect',), 310: ('dashboard.refresh',),
-    GUIDE_OTHER_TIMES: ('guide.other_times',),
+    GUIDE_OTHER_TIMES: ('guide.other_times',), GUIDE_EPISODES: ('guide.episodes',),
     **TOOLS,
 }
 VIEW_ACTIONS = {
@@ -299,7 +300,7 @@ class WindowChrome:
         spacing, width = (290, 280) if len(rail) <= 6 else (252, 242)
         disabled = {}
         if pane:
-            rail = GUIDE_ACTIONS
+            rail = tuple(i for i in GUIDE_ACTIONS if i != GUIDE_EPISODES or i in available)
             disabled = {i: LABELS[VIEW_ACTIONS.get(('Guide', i), ACTIONS[i])[0]]
                         for i in rail if i not in available}
             if GUIDE_WATCH in disabled:

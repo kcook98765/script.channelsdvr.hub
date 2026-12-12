@@ -3,8 +3,9 @@
 from time import monotonic
 
 from .guide_library_match import GUIDE_QUIET_SECONDS
+from .guide_local_facts import LocalFacts
 from .guide_screen import LOCAL_MATCH, clear_preview, paint_preview
-from .ui_chrome import CONTENT
+from .ui_chrome import CONTENT, GUIDE_EPISODES
 
 
 class GuideInteraction:
@@ -18,6 +19,7 @@ class GuideInteraction:
         self.preview_at = None
         self.match_text = None
         self.match_enabled = None
+        self._painted_facts = None
 
     def publish_grid(self):
         w = self.w
@@ -48,8 +50,19 @@ class GuideInteraction:
 
     def reset_match(self, *, forget=False):
         self.match.invalidate(forget=forget)
+        self._painted_facts = None
         if self.w.initialized and self.match_text:
             self._set_match('')
+
+    def series_proof(self):
+        w = self.w
+        if w.view != 'Guide' or not w._guide_runtime.ready or self.match_enabled is not True:
+            return None
+        event = w.selected_indexed_event()
+        if event is None or event.facts.kind != 'series':
+            return None
+        proof = self.match.series_proof(event)
+        return proof if type(proof) is tuple and len(proof) == 3 else None
 
     def _clear_preview(self):
         clear_preview(self.w)
@@ -127,3 +140,12 @@ class GuideInteraction:
             else:
                 key = self.match.poll(event, quiet_elapsed=quiet_elapsed)
                 self._set_match(w.t(key) if key else '')
+                value = self.match.facts_for(event)
+                facts = value if type(value) is LocalFacts else None
+                if facts != self._painted_facts:
+                    self._painted_facts = facts
+                    w.render()
+
+                if region == 'pane' and ((GUIDE_EPISODES in w._chrome.presented)
+                                         != (self.series_proof() is not None)):
+                    w.render()

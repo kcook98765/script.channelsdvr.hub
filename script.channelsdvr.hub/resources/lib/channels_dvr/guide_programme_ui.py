@@ -1,6 +1,7 @@
 """The immersive Guide pane's read-only programme actions."""
 from .event_details_ui import event_text, show_scope
 from .guide_other_times import other_times
+from .guide_xmltv_ui import export_config, search_dvr_guide
 from .normalization import DataState
 from .pass_browser import display_text
 from .ui_menu import command
@@ -36,7 +37,8 @@ def show_other_times(w, gui):
         coverage += '\n' + w.t('guide_other_times_limit', count=len(rows))
     dialog = dialog_for(w, gui)
     heading = w.t('guide_other_times')
-    if not rows:
+    can_export = export_config(w) is not None
+    if not rows and not can_export:
         dialog.ok(heading, coverage + '\n\n' + w.t('guide_other_times_none'))
         return
 
@@ -51,15 +53,22 @@ def show_other_times(w, gui):
         source = display_text(projection.source_label(airing.channel), 100, w.strings) or w.t('unknown')
         entries.append((airing, w.t('guide_other_times_row', start=fmt(airing.start), station=station, source=source)))
     coverage_key = 'guide_other_times_partial_range' if partial else 'guide_other_times_coverage'
-    options = ((None, w.t(coverage_key, start=begin, end=finish)), *entries)
+    export = object()
+    coverage_option = (None, w.t(coverage_key, start=begin, end=finish))
+    wider = ((export, w.t('guide_export_title')), ) if can_export else ()
+    options = (*wider, coverage_option, *entries) if not entries else (coverage_option, *entries, *wider)
     answer = dialog.select(heading, [label for _, label in options])
     if (not w._owns_input() or not w._chrome.selection_current(anchor)
             or w.guide.current_product is not product or w.selected_indexed_event() is not event):
         return
-    if type(answer) is int and answer == 0:
-        dialog.ok(heading, coverage + '\n\n' + w.t('guide_other_times_read_only'))
+    if type(answer) is int and 0 <= answer < len(options) and options[answer][0] is None:
+        extra = 'guide_other_times_read_only' if entries else 'guide_other_times_none'
+        dialog.ok(heading, coverage + '\n\n' + w.t(extra))
         return
     selected = command(options, answer)
+    if selected is export:
+        search_dvr_guide(w, gui, event)
+        return
     if selected is None:
         return
     try:

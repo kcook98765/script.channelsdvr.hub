@@ -3162,3 +3162,71 @@ msgstr ""
 msgctxt "#31293"
 msgid "Partial loaded Guide  ·  {start} – {end}"
 msgstr ""
+
+msgctxt "#31310"
+msgid "Search DVR guide export…"
+msgstr ""
+
+msgctxt "#31311"
+msgid "The previous DVR guide request is still finishing. Try again shortly."
+msgstr ""
+
+msgctxt "#31312"
+msgid "Searching the DVR’s exported listings across all channels. Back cancels this search."
+msgstr ""
+
+msgctxt "#31313"
+msgid "Could not read a bounded DVR guide export. The loaded Guide results are still available."
+msgstr ""
+
+msgctxt "#31314"
+msgid "Dates present in export: {start} to {end}"
+msgstr ""
+
+msgctxt "#31315"
+msgid "This is the DVR’s exported guide, which can have gaps or omit listings. Export entries are for review only."
+msgstr ""
+
+msgctxt "#31316"
+msgid "This search reached a feed or result limit. More airings may exist."
+msgstr ""
+
+msgctxt "#31317"
+msgid "{start}  ·  {station}"
+msgstr ""
+
+msgctxt "#31318"
+msgid "No verified alternate airings were found in this export."
+msgstr ""
+
+msgctxt "#31320"
+msgid "Episodes"
+msgstr ""
+
+msgctxt "#31321"
+msgid "Could not recheck a single Kodi series for this listing."
+msgstr ""
+
+msgctxt "#31322"
+msgid "This episode"
+msgstr ""
+
+msgctxt "#31323"
+msgid "Series pass"
+msgstr ""
+
+msgctxt "#31328"
+msgid "Kodi: {rating}/10"
+msgstr ""
+
+msgctxt "#31324"
+msgid "Skip this episode"
+msgstr ""
+
+msgctxt "#31325"
+msgid "Review cancellation of entire pass"
+msgstr ""
+
+msgctxt "#31326"
+msgid "For an episode scheduled by a pass, use Skip in the Channels DVR Schedule. The pass and other episodes stay scheduled."
+msgstr ""

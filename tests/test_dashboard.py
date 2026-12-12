@@ -309,7 +309,7 @@ class DashboardRenderTests(DashboardFixture):
         with patch('channels_dvr.dashboard_ui.datetime') as dt:
             dt.fromtimestamp.return_value.astimezone.return_value = local
             line = self.ui.status_line()
-            self.assertIn(local.strftime('%Y-%m-%d %H:%M:%S %z'), line)
+            self.assertIn(local.strftime('%y-%m-%d %H:%M:%S %z'), line)
             dt.fromtimestamp.assert_called_once_with(1000)
             dt.fromtimestamp.return_value.astimezone.assert_called_once_with()
         translated = capture(lambda ident: 'Local success: {timestamp}'
@@ -1112,20 +1112,20 @@ class DashboardSettingsTests(unittest.TestCase):
         with patch('channels_dvr.dashboard_ui.datetime') as dt:
             dt.fromtimestamp.return_value.astimezone.return_value = local
             region = Mock(side_effect=lambda key: {'dateshort': '%d.%m.%Y', 'time': '%I:%M %p'}[key])
-            self.assertEqual(format_timestamp(1000, region), '25.11.2026 05:23 PM -0700')
+            self.assertEqual(format_timestamp(1000, region), '25.11.26 05:23 PM -0700')
             self.assertEqual([call.args for call in region.call_args_list], [('dateshort',), ('time',)])
             unpadded = local.replace(month=1, day=5)
             dt.fromtimestamp.return_value.astimezone.return_value = unpadded
             region = lambda key: {'dateshort': '%-d.%-m.%Y', 'time': '%H:%M:%S'}[key]
-            self.assertEqual(format_timestamp(1000, region), '5.1.2026 17:23:45 -0700')
+            self.assertEqual(format_timestamp(1000, region), '5.1.26 17:23:45 -0700')
             # Windows-native %# is accepted, preserving order on that runtime;
             # strftime's actual modifier behavior is platform-specific.
             region = lambda key: {'dateshort': '%#d.%#m.%Y', 'time': '%H:%M:%S'}[key]
-            self.assertEqual(format_timestamp(1000, region), unpadded.strftime('%#d.%#m.%Y %H:%M:%S %z'))
+            self.assertEqual(format_timestamp(1000, region), unpadded.strftime('%#d.%#m.%y %H:%M:%S %z'))
             dt.fromtimestamp.return_value.astimezone.return_value = local
             for region in (None, Mock(return_value=''), Mock(return_value='%q'),
                            Mock(side_effect=RuntimeError('missing region'))):
-                self.assertEqual(format_timestamp(1000, region), '2026-11-25 17:23:45 -0700')
+                self.assertEqual(format_timestamp(1000, region), '26-11-25 17:23:45 -0700')
 
     def test_persisted_values_are_closed_not_indexes_or_coerced_numbers(self):
         for value in (None, '', '3', '4', ' 5', '5 ', '05', '300', 'disabled', 0, 1, True, [], {}):
