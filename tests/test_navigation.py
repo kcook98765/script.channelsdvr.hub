@@ -267,7 +267,16 @@ class NavigationTests(unittest.TestCase):
                 footer = next(ident for ident in w._chrome.presented if 300 <= ident <= 322)
                 w.focus_id = footer
                 self.action(DOWN)
-                self.assertEqual(w.getFocusId(), footer)
+                if view == 'Recordings':
+                    self.assertEqual(w.getFocusId(), CONTENT)
+                    w.library.move(len(w.library.rows()))
+                    w.render()
+                    self.action(DOWN)
+                    self.assertEqual(w.getFocusId(), CONTENT)
+                elif view == 'DVR':
+                    self.assertEqual(w.getFocusId(), CONTENT)
+                else:
+                    self.assertEqual(w.getFocusId(), footer)
                 self.action(UP)
                 self.assertNotEqual(w.getFocusId(), footer)
                 self.assertEqual(w.view, view)
@@ -343,12 +352,13 @@ class NavigationTests(unittest.TestCase):
 
         return w, worker, prefs, config, publish
 
-    def test_configured_startup_choices_wait_for_admission_and_do_not_save(self):
+    def test_startup_shows_guide_shell_immediately_but_does_not_admit_data_early(self):
         for pref, destination in (('Dashboard', 'Dashboard'), ('Guide', 'Guide'), ('Recordings', 'Recordings'),
                                   ('DVR', 'DVR'), ('Search', 'Dashboard'), ('bad', 'Dashboard')):
             with self.subTest(pref=pref):
                 w, worker, _, _, publish = self.pending_hub_startup(pref)
-                self.assertEqual(w.view, 'Dashboard')
+                self.assertEqual(w.view, 'Guide' if pref == 'Guide' else 'Dashboard')
+                self.assertFalse(w._live_session.guide().can_browse)
                 worker.bind.assert_not_called()
                 publish()
                 w.process_pending()
@@ -567,7 +577,8 @@ class NavigationTests(unittest.TestCase):
         w.process_pending()
         self.assertEqual(w.view, 'Dashboard')
         worker.submit.assert_not_called()
-        w, _, _, _, publish = self.pending_hub_startup('Guide')
+        scope = BookmarkScope.from_config(DevelopmentConfig.from_address('192.0.2.10'))
+        w, _, _, _, publish = self.pending_hub_startup('Last', saved=HubBookmarks(scope, last_view='Guide'))
         publish()
         w._guide_runtime.poll.side_effect = lambda: (w.onClick(205), False)[1]
         w.process_pending()  # user route was posted while the accepted result was polled
@@ -578,19 +589,20 @@ class NavigationTests(unittest.TestCase):
         w, _, _, _, publish = self.pending_hub_startup('Guide')
         publish(failure=True)
         w.process_pending()
-        self.assertEqual(w.view, 'Dashboard')
-        self.assertEqual(w.controls[112].properties['setLabel'], (w.t('refresh_hint'),))
+        self.assertEqual(w.view, 'Guide')
+        self.assertFalse(w._live_session.guide().can_browse)
         w._live_session.begin(2, 3600, guide_windows=1)
         publish()
         w.process_pending()
-        self.assertEqual(w.view, 'Dashboard')  # a later successful refresh is not startup
+        self.assertEqual(w.view, 'Guide')
         w, worker, _, _, _ = self.pending_hub_startup('Guide', enabled=False)
         self.assertEqual(w.view, 'Dashboard')
         w._request_live.assert_not_called()
         worker.bind.assert_not_called()
 
     def test_accepted_dashboard_arrow_travel_cancels_delayed_redirect(self):
-        w, worker, _, _, publish = self.pending_hub_startup('Guide')
+        scope = BookmarkScope.from_config(DevelopmentConfig.from_address('192.0.2.10'))
+        w, worker, _, _, publish = self.pending_hub_startup('Last', saved=HubBookmarks(scope, last_view='Guide'))
         self.assertEqual((w.view, w.getFocusId()), ('Dashboard', 200))
         w.onAction(SimpleNamespace(getId=lambda: RIGHT))
         w.process_pending()
@@ -656,7 +668,7 @@ class NavigationTests(unittest.TestCase):
         self.assertIsNone(w._intended_anchor)
         self.assertEqual(loader.request.call_count, 2)
         self.assertIsNot(runtime._request, abandoned)
-        self.assertEqual(runtime._request[1:], (b, w.utc_now()))
+        self.assertEqual(runtime._request[1:], (b, w.utc_now(), w.utc_now(), False))
         loader.offer_retirement.return_value = object()
         self.assertTrue(runtime._change_mode())
         self.assertEqual(w.library.stamp, w.time_display.stamp)
@@ -769,7 +781,7 @@ class NavigationTests(unittest.TestCase):
                 self.assertEqual((w.view, w.library.depth, w.library.selected.id),
                                  ('Recordings', 0, repr(show_key)))
 
-    def test_guide_restore_uses_full_channel_key_in_all_when_favorite_is_lost(self):
+    def test_guide_restore_uses_last_played_full_key_when_favorite_is_lost(self):
         scope = BookmarkScope.from_config(DevelopmentConfig.from_address('192.0.2.10'))
         target = ChannelKey(scope.namespace, 'device', '1')
         other = ChannelKey(scope.namespace, 'another-device', '1')
@@ -777,13 +789,60 @@ class NavigationTests(unittest.TestCase):
         stations = (Channel(other, '1', 'Decoy'), Channel(target, '1', 'Original'))
         for saved_key, expected in ((target, target), (retired, other)):
             with self.subTest(saved_key=saved_key):
-                saved = HubBookmarks(scope, guide_group='Favorites', guide_channel=saved_key)
+                saved = HubBookmarks(scope, guide_group='Favorites', guide_channel=other, last_live_channel=saved_key)
                 w, worker, _, _, publish = self.pending_hub_startup('Guide', saved=saved)
                 publish(channels=stations)
                 w.process_pending()
                 self.assertEqual((w.view, w.guide.group, w.guide.selection.channel, w.guide.selection.anchor),
                                  ('Guide', 'All', expected, w.utc_now()))
                 worker.submit.assert_not_called()
+
+    def test_guide_reopen_goes_to_now_on_last_played_or_first_visible(self):
+        scope = BookmarkScope.from_config(DevelopmentConfig.from_address('192.0.2.10'))
+        first = ChannelKey(scope.namespace, 'one', 'same')
+        played = ChannelKey(scope.namespace, 'two', 'same')
+        for last, expected in ((None, first), (played, played)):
+            with self.subTest(last=last):
+                saved = HubBookmarks(scope, guide_channel=played, last_live_channel=last)
+                w, _, _, _, publish = self.pending_hub_startup('Guide', saved=saved)
+                publish(channels=(Channel(first,'1','First'),Channel(played,'2','Last played')))
+                w.process_pending()
+                self.assertEqual((expected,w.utc_now()),(w.guide.selection.channel,w.guide.selection.anchor))
+                w.guide.vertical(1 if last is None else -1)
+                w.guide.jump(w.utc_now()+600)
+                self.assertTrue(execute_command(w,self.gui,'view.settings'))
+                self.assertTrue(execute_command(w,self.gui,'view.guide'))
+                self.assertEqual((expected,w.utc_now()),(w.guide.selection.channel,w.guide.selection.anchor))
+
+    def test_left_at_current_time_edge_does_not_render_or_load(self):
+        w, _, _, _, publish = self.pending_hub_startup('Guide')
+        publish()
+        w.process_pending()
+        w._request_live.reset_mock()
+        old = w.guide.bookmark()
+        with patch.object(w,'render') as paint:
+            w._navigate(LEFT)
+            w._navigate(LEFT, defer_guide=True)
+        self.assertEqual(old,w.guide.bookmark())
+        paint.assert_not_called()
+        w._request_live.assert_not_called()
+
+    def test_live_bookmark_waits_for_matching_av_start(self):
+        worker, player, _ = self.watch_live_fixture()
+        w = self.w
+        remember = Mock()
+        w._hub_session.remember_live = remember
+        self.dialog.yesno.return_value = True
+        self.click(301)
+        self.prepare_playback_result(worker)
+        w.process_pending()
+        self.prepare_playback_result(worker)
+        w.process_pending()
+        remember.assert_not_called()
+        player.poll.return_value = ('av_started',)
+        w.process_pending()
+        w.process_pending()
+        remember.assert_called_once()
 
     def test_guide_startup_keeps_saved_collection_when_source_filter_excludes_saved_channel(self):
         scope = BookmarkScope.from_config(DevelopmentConfig.from_address('192.0.2.10'))
@@ -1539,6 +1598,7 @@ class NavigationTests(unittest.TestCase):
         self.enter('Guide')
         w = self.w
         active = w._chrome.presented
+        w._addon.getSettingBool = lambda key: key == 'hub_header_clock'
         w.focus_writes.clear()
         with patch.object(w, '_live_session', object()), patch.object(w, 'utc_now', return_value=repo.now + 300) as now:
             paint_clock(w)
@@ -1664,6 +1724,31 @@ class NavigationTests(unittest.TestCase):
         self.action(NAV_BACK)
         self.assertEqual(w.view, 'Dashboard')
 
+    def test_settings_grid_shows_all_commands_and_moves_by_column_without_wrapping(self):
+        self.seed()
+        self.enter('Settings')
+        w = self.w
+        rows = w._rows()
+        self.assertEqual(len(rows), 13)
+        self.assertEqual(set(self.hits('row')), {(row.id,) for row in rows})
+        self.assertTrue(all(icon.properties['setVisible'] == (True,) for icon in w._settings_icons))
+        w.focus_id = CONTENT
+        self.action(LEFT)
+        self.assertEqual(w._selected_position(rows), 0)
+        self.action(RIGHT)
+        self.action(RIGHT)
+        self.action(RIGHT)
+        self.action(RIGHT)
+        self.assertEqual(w._selected_position(rows), 3)
+        self.action(DOWN)
+        self.assertEqual(w._selected_position(rows), 7)
+        self.action(UP)
+        self.assertEqual(w._selected_position(rows), 3)
+        self.action(UP)
+        self.assertEqual(w.getFocusId(), 205)
+        self.enter('Dashboard')
+        self.assertTrue(all(icon.properties['setVisible'] == (False,) for icon in w._settings_icons))
+
     def test_recordings_tree_and_search_return_to_exact_logical_parent(self):
         self.seed()
         self.enter('Recordings')
@@ -1708,6 +1793,11 @@ class NavigationTests(unittest.TestCase):
         self.action(DOWN)
         self.action(RIGHT)
         self.assertEqual(w.getFocusId(), SOURCE)  # No walk to the last row.
+        self.assertEqual(w.controls[SOURCE].properties['setPosition'][1], 242)
+        self.action(DOWN)
+        self.assertEqual(w.getFocusId(), CONTENT)
+        self.action(RIGHT)
+        self.assertEqual(w.getFocusId(), SOURCE)
         self.dialog.select.return_value = 2
         w.onClick(w.getFocusId())
         w.process_pending()
@@ -2835,14 +2925,18 @@ class NavigationTests(unittest.TestCase):
             with self.subTest(view=view):
                 self.enter(view)
                 self.dialog.select.side_effect = lambda _, labels: labels.index(w.t(key))
-                with self.subTest(control=304):
-                    if view == 'Guide':
-                        self.click(CONTENT)
+                if view == 'Guide':
+                    self.click(CONTENT)
                     self.click(304)
-                    self.assertEqual(w._route, Route('Search', view))
-                    self.assertIs(w._search_ui.category, category)
-                    self.action(NAV_BACK)
-                    self.assertEqual((w._route, w.getFocusId()), (Route(view), 304))
+                    origin = 304
+                else:
+                    self.assertFalse({300, 304, 305} & w._chrome.available().keys())
+                    origin = w.getFocusId()
+                    self.action(CONTEXT)
+                self.assertEqual(w._route, Route('Search', view))
+                self.assertIs(w._search_ui.category, category)
+                self.action(NAV_BACK)
+                self.assertEqual((w._route, w.getFocusId()), (Route(view), origin))
         w._dvr._factory.assert_not_called()
         w._metadata_loader.request.assert_not_called()
 
@@ -3751,13 +3845,14 @@ class NavigationTests(unittest.TestCase):
         self.assertEqual(w.controls[303].properties['setLabel'], (w.t('dvr_manage'),))
         self.assertEqual(w.controls[306].properties['setLabel'], (w.t('refresh'),))
         previous_right = 0
-        for ident in (300, 303, 306, 304, 305):
+        self.assertNotIn(305, w._chrome.presented)  # Remote Back stays available.
+        for ident in (230, 231, 300, 303, 306, 304):
             props = w.controls[ident].properties
             x, y = props['setPosition']
-            right = (x + props['setWidth'][0]) / 3
+            right = (x + props.get('setWidth', (280,))[0]) / 3
             self.assertLess(previous_right, x/3)
             self.assertLessEqual(right, 640)
-            self.assertLessEqual((y+50)/3, 360)
+            self.assertEqual(y, 242)
             previous_right = right
         w._dvr.notice = 'dvr_series_verified'
         self.click(303)
@@ -3900,7 +3995,7 @@ class HubBookmarkTests(unittest.TestCase):
     def test_round_trip_is_closed_and_does_not_include_server_address(self):
         root = json.loads(self.raw)
         self.assertEqual(set(root), {
-            'version', 'source', 'guide_group', 'guide_channel', 'recordings_category',
+            'version', 'source', 'guide_group', 'guide_channel', 'last_live_channel', 'recordings_category',
             'recordings_filter', 'recordings_sort', 'recording_selection', 'dvr_tab',
             'recent_terms', 'last_view',
         })
@@ -4113,3 +4208,26 @@ class SourcesInspectTests(unittest.TestCase):
         self.assertEqual(calls[2].args[0], 'Source 1 | 155 listed')
         self.assertEqual(calls[3].args[0], 'Sources & channels')
         self.dialog.textviewer.assert_called_once()
+
+
+class DvrNativeRowTests(unittest.TestCase):
+    def test_native_dvr_observations_are_not_playable_or_folder_items(self):
+        from channels_dvr.browser import Row
+        from channels_dvr.dvr_list_ui import item
+        gui = Mock()
+        row = Row('internal-id', 'Combined', 'Read-only detail', headline='Example', caption='6:00 PM')
+        native = item(gui, row, True)
+        gui.ListItem.assert_called_once_with(label='Example', label2='6:00 PM', offscreen=True)
+        native.setProperty.assert_any_call('IsPlayable', 'false')
+        native.setProperty.assert_any_call('HubSelected', '1')
+        native.getVideoInfoTag.assert_not_called()
+
+
+class DisplayLayoutChoicesTests(unittest.TestCase):
+    def test_only_each_surfaces_whitelisted_alternative_is_accepted(self):
+        from channels_dvr.list_layouts import decode
+        self.assertEqual(decode('posters|compact|details'),
+                         {'library': 'posters', 'scheduled': 'compact', 'passes': 'details'})
+        self.assertEqual(decode('compact|posters|unknown'),
+                         {'library': 'details', 'scheduled': 'details', 'passes': 'details'})
+        self.assertEqual(decode(None), decode(''))

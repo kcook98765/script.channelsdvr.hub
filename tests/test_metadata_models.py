@@ -665,3 +665,41 @@ class MetadataModelsTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class GuideSourceHintsTests(unittest.TestCase):
+    def test_name_and_logo_disambiguation_is_scoped_and_display_only(self):
+        from types import SimpleNamespace
+        from channels_dvr.guide_catalog_sources import display_name
+        from channels_dvr.guide_projection import ChannelProjection
+        from channels_dvr.metadata_models import public_channels
+
+        def item(source, ident, name, logo='', label=''):
+            return dict(source_id=source, id=ident, number=ident,
+                        name=name, logo_url=logo, source_name=label)
+
+        custom = 'M3U-Reordered'
+        rows = [
+            item(custom, '10', 'PUBLIC ONE', label='Custom Lineup'),
+            item(custom, '11', 'Cooking TV', 'https://static.example/cook1.png', 'Custom Lineup'),
+            item(custom, '12', 'Movie TV', 'https://static.example/movie.png', 'Custom Lineup'),
+            item('TVE-A', '001', ' public one ', label='Antenna'),
+            item('TVE-A', '002', 'Cooking TV', 'https://static.example/cook1.png', 'Antenna'),
+            item('TVE-B', '003', 'Cooking TV', 'https://static.example/cook2.png', 'Cable'),
+            item('TVE-A', '004', 'Movie TV', 'https://static.example/movie.png', 'Antenna'),
+            item('TVE-B', '005', 'Movie TV', 'https://static.example/movie.png', 'Cable'),
+        ]
+        catalog = public_channels(rows, 'dvr').items
+        a, b, c = catalog[:3]
+        guide = SimpleNamespace(source_filter=('dvr', custom), projection=ChannelProjection(),
+                                repository=SimpleNamespace(channels=catalog))
+        self.assertEqual([display_name(ch, guide, True) for ch in (a,b,c)],
+                         ['Antenna', 'Antenna', None])
+        self.assertEqual((a.key.source_id, b.key.source_id, c.key.source_id), (custom,)*3)
+        self.assertTrue(all(not ch.inferred_source_id for ch in catalog[3:]))
+        self.assertIsNone(display_name(a, guide, False))
+        guide.source_filter = ('other-dvr', custom)
+        self.assertIsNone(display_name(a, guide, True))
+        guide.source_filter = None
+        self.assertIsNone(display_name(a, guide, True))
+        self.assertTrue(all(not ch.inferred_source_id for ch in
+                            public_channels(rows + [dict(rows[0],name='conflicting')], 'dvr').items))

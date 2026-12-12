@@ -31,6 +31,19 @@
     </category>
     <category id="hub" label="30119">
       <group id="1">
+        <setting id="guide_refresh_hours" type="string" label="31340" help="31341">
+          <level>0</level>
+          <default>24</default>
+          <constraints>
+            <options>
+              <option label="31342">24</option>
+              <option label="31343">12</option>
+              <option label="31344">6</option>
+              <option label="31345">0</option>
+            </options>
+          </constraints>
+          <control type="spinner" format="string"/>
+        </setting>
         <setting id="hub_startup_view" type="string" label="30996">
           <level>0</level>
           <default>Dashboard</default>
@@ -44,6 +57,9 @@
             </options>
           </constraints>
           <control type="spinner" format="string"/>
+        </setting>
+        <setting id="guide_match_sources" type="boolean" label="31380" help="31381">
+          <level>0</level><default>true</default><control type="toggle"/>
         </setting>
         <!-- Profile-local opaque, bounded channel preference records. -->
         <setting id="hub_channel_preferences" type="string" label="31060">
@@ -87,6 +103,12 @@
     </category>
     <category id="appearance" label="31120">
       <group id="1">
+        <setting id="hub_header_clock" type="boolean" label="31360">
+          <level>0</level><default>true</default><control type="toggle"/>
+        </setting>
+        <setting id="hub_header_temperature" type="boolean" label="31361" help="31362">
+          <level>0</level><default>false</default><control type="toggle"/>
+        </setting>
         <setting id="hub_theme" type="string" label="31121" help="31124">
           <level>0</level>
           <default>purple</default>
@@ -119,6 +141,12 @@
             </options>
           </constraints>
           <control type="spinner" format="string"/>
+        </setting>
+        <setting id="hub_list_layouts" type="string" label="31370">
+          <level>4</level>
+          <default>details|details|details</default>
+          <constraints><allowempty>false</allowempty></constraints>
+          <control type="edit" format="string"/>
         </setting>
         <setting id="hub_time_offset" type="string" label="31135" help="31139">
           <level>0</level>

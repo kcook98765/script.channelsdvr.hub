@@ -113,6 +113,8 @@ def enter(w, target, *, guide_return=None, dvr_return=None, search_return=None,
         if old.view == 'Dashboard' and route.view != 'Dashboard':
             w._dashboard_ui.suspend()
         w._route = route
+        if (target == 'Guide' and parent is None and not from_context and hub is not None):
+            hub.enter_guide_now()
         chrome = w._chrome
         if target == 'Guide' or old.view == 'Guide':
             chrome.reset_guide(preferred if target == 'Guide' else None)

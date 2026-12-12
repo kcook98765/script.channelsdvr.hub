@@ -218,7 +218,8 @@ def live_url(origin, key, channels, devices, playlist):
     public = matches[0]
     number = public.get('number')
     require(type(number) is str and bool(number))
-    sources = [r for r in rows(devices, 256) if r.get('DeviceID') == key.source_id]
+    inventories = rows(devices, 256)
+    sources = [r for r in inventories if r.get('DeviceID') == key.source_id]
     require(len(sources) == 1)
     source_channels = rows(sources[0].get('Channels'))
     mapped = [c for c in source_channels if c.get('ID') == key.channel_id or c.get('GuideNumber') == number]
@@ -229,7 +230,18 @@ def live_url(origin, key, channels, devices, playlist):
     else:
         require(public['id'] == number and len([c for c in catalog if c.get('number') == number]) == 1
                 and device_channel.get('GuideNumber') == number)
+    # Custom M3U entries can advertise the exact GuideNumber instead of the
+    # internal ChannelID in both playlist attributes and the native route.
+    # This is a second explicit identity proof, not a fallback for mismatches.
+    number_alias = (key.source_id.startswith('M3U-') and number != key.channel_id
+                    and re.fullmatch(r'[0-9]{1,8}(?:[.][0-9]{1,4})?', number) is not None
+                    and device_channel.get('ID') == key.channel_id
+                    and device_channel.get('GuideNumber') == number
+                    and sum(c.get('GuideNumber') == number or c.get('ID') == number
+                            for c in source_channels) == 1)
+
     accepted = []
+    unambiguous_alias = None
     for attrs, value in m3u(playlist):
         try:
             url = media_url(origin, value)
@@ -237,12 +249,27 @@ def live_url(origin, key, channels, devices, playlist):
         except PlaybackError:
             continue
         if (len(parts) != 5 or parts[0] != 'devices' or parts[2] != 'channels'
-                or parts[4] != 'stream.mpg' or parts[3] != key.channel_id
-                or parts[1] not in (key.source_id, 'ANY')):
+                or parts[4] != 'stream.mpg' or parts[1] not in (key.source_id, 'ANY')):
             continue
-        # tvg-id is an external guide ID, not a backend-channel authority.
-        require('channel-id' not in attrs or attrs['channel-id'] == key.channel_id)
-        require('tvg-chno' not in attrs or attrs['tvg-chno'] == number)
+        route_id = parts[3]
+        if route_id == key.channel_id:
+            # tvg-id is an external guide ID, not a backend-channel authority.
+            require('channel-id' not in attrs or attrs['channel-id'] == key.channel_id)
+            require('tvg-chno' not in attrs or attrs['tvg-chno'] == number)
+        elif number_alias and route_id == number:
+            require(attrs.get('channel-id') == number and attrs.get('tvg-chno') == number)
+            if parts[1] == 'ANY':
+                # An ambiguous unscoped alias is not evidence against an
+                # otherwise exact source-scoped route in the same playlist.
+                if unambiguous_alias is None:
+                    unambiguous_alias = (
+                        sum(c.get('number') == number or c.get('id') == number for c in catalog) == 1
+                        and sum(c.get('GuideNumber') == number or c.get('ID') == number
+                                for d in inventories for c in rows(d.get('Channels'))) == 1)
+                if not unambiguous_alias:
+                    continue
+        else:
+            continue
         if parts[1] == 'ANY':
             require(len([c for c in catalog if c.get('id') == key.channel_id]) == 1)
         accepted.append((url, parts[1] != 'ANY'))

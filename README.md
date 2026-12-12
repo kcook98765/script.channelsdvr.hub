@@ -1,6 +1,6 @@
 # Channels DVR Hub for Kodi
 
-**0.3.11 ALPHA · Kodi 21 Omega only · Unofficial Program add-on**
+**0.3.12 ALPHA · Kodi 21 Omega only · Unofficial Program add-on**
 
 Channels DVR Hub connects Kodi to your existing Channels DVR. It provides a
 Dashboard, a full-screen Guide, recording browsing, scheduling and pass
@@ -31,15 +31,18 @@ is available through the public catalog.
 
 [Repository installer and instructions](https://github.com/kcook98765/kcook-lab-repo)
 
-For the standalone 0.3.11 package, download the add-on ZIP from
+For the standalone package, download the add-on ZIP from
 [GitHub Releases](https://github.com/kcook98765/script.channelsdvr.hub/releases)
 and use **Install from zip file**. Do not install GitHub’s automatic source archive.
 
-## What's new in 0.3.11 Alpha
+## What's new in 0.3.12 Alpha
 
-- The Guide shows a compact Kodi-library match badge next to the title. Choose **Library** to open Kodi Video Info for a verified local movie or episode. Unavailable buttons are hidden. A changed Kodi library item is not opened under an earlier match, and eligible series-pass review remains available. When the Guide cannot tell whether a series airing comes from a pass, use **… → Check series pass** instead of a cancellation button.
-- Custom lineups can optionally import a display-only mapping for original source labels. This changes labels, not the source filter, listings, or tuning. See the [user guide](docs/USERGUIDE.md).
-- This release does not change live tuning. Some custom channel numbers may show correct listings but still fail playback preflight.
+- The Guide opens at Now on the last played channel, or the first visible channel. Warmed listings and ahead-of-view loading reduce pauses when navigating right. The Guide advances at half-hour boundaries when you are following Now, without interrupting browsing ahead.
+- An unfinished Guide preload no longer jumps ahead if you reverse course. Oversized day loads fall back to short requests. The Library keeps the warning when some results are missing.
+- Small icons show scheduled recordings (red dot) and explicitly skipped airings (amber slashed circle) when the DVR confirms the exact airing. Yellow indicates a possible Kodi series match, not a verified local episode.
+- Other Times can recover results from large DVR guide exports through bounded, read-only fallback requests. Custom lineups can show original source names when a unique channel match is available; those names never change tuning or scheduling.
+- Library, Scheduled and Passes now use Kodi-native lists with fewer steps. Library offers an optional poster row; Scheduled and Passes offer a compact layout. Settings uses a labeled tile grid, and Hub headers can show the time and Kodi temperature.
+- Adds a fixture-tested custom-channel playback preflight. Shield playback, including channel 716, remains unverified. The experimental two-week Guide cache is not included.
 
 ## What's new in 0.3.7 Alpha
 
@@ -80,6 +83,16 @@ save or Back to keep the current theme.
 
 ![Forest theme preview in Channels DVR Hub](script.channelsdvr.hub/resources/screenshots/theme-preview.png)
 
+In **Library**, use the **Search** tab above the list to find recordings.
+The same top row holds available actions such as **Play**, **Source**, and
+**Sort**. The lower pane follows the highlighted recording. Use your remote’s
+**Back** button to leave a season or show.
+
+**Hub header:** The clock is on by default and follows the Hub time format.
+Turn **Show clock** or **Show temperature** on or off separately in the add-on
+settings. Temperature appears only when Kodi Weather has a reading and uses
+Kodi’s temperature units.
+
 **DVR Passes:** Browse Series, Team and Advanced Passes and their status.
 Changes require a separately enabled permission and confirmation.
 
@@ -88,6 +101,14 @@ Changes require a separately enabled permission and confirmation.
 [See the Dashboard screenshot](script.channelsdvr.hub/resources/screenshots/dashboard.png).
 
 ## Configure your DVR
+
+Use **Layout** above the list to preview and choose a layout. Library
+offers **Details** or a horizontal **Poster row**. DVR's **Scheduled** and
+**Passes** each offer **Details** or **Compact** and keep their choices
+independently. Move to preview, press OK to save, or Back to cancel.
+
+**Settings** shows all Hub tools in one icon grid. Use the arrow keys to
+move between tiles and OK to open the highlighted tool.
 
 The DVR address starts blank. In Hub **Settings → Configure DVR address**, enter
 an authorized DVR's numeric IP address and select **Connect**. HTTP port 8089 is
@@ -117,6 +138,20 @@ Kodi Favourites. Back returns through the Hub Dashboard as usual. Choose
 each shortcut separately. Selecting it again leaves it in place. Rename
 or remove it from Kodi Favourites. Shortcuts belong to the current Kodi
 profile and store no server address or credentials.
+
+### Browse upcoming recordings and passes
+
+Open **DVR → Scheduled** or **Passes** to browse the DVR's lists. The selected row
+shows a short preview below; **Details** opens the full read-only information.
+Available actions appear beside the tabs at the top. Use the remote's Back
+button to leave. Browsing does not change recording or pass permissions.
+
+### Browse the Channels Library
+
+The Library shows DVR recordings and imported media in a Kodi list, with
+details and available artwork beside the selected row. Show and season rows
+open folders; recording rows open details. Use the separate playback button
+to play an eligible recording. Back returns to the previous folder and row.
 
 ### Resume a recording from Channels
 

@@ -7,7 +7,7 @@
     <control type="group" id="450">
       <control type="image" id="451"><left>0</left><top>0</top><width>1920</width><height>94</height><texture>amber-nav-surface.png</texture></control>
       <control type="label" id="164"><left>64</left><top>2</top><width>302</width><height>56</height><font>font30</font><textcolor>FFFFFFFF</textcolor><align>left</align><aligny>center</aligny><label></label></control>
-      <control type="label" id="163"><left>1512</left><top>2</top><width>344</width><height>56</height><font>font13</font><textcolor>FFF4E1C7</textcolor><align>right</align><aligny>center</aligny><label></label></control>
+      <control type="label" id="163"><left>1396</left><top>2</top><width>460</width><height>56</height><font>font13</font><textcolor>FFF4E1C7</textcolor><align>right</align><aligny>center</aligny><label></label></control>
       <control type="image" id="452"><left>572</left><top>87</top><width>172</width><height>4</height><texture>amber-nav-active.png</texture></control>
       <control type="image" id="453"><left>64</left><top>35</top><width>1792</width><height>48</height><texture>amber-nav-surface.png</texture></control>
       <control type="label" id="159"><left>76</left><top>38</top><width>262</width><height>38</height><font>font13</font><textcolor>FFFFFFFF</textcolor><align>left</align><aligny>center</aligny><label></label></control>
@@ -62,7 +62,8 @@
       <texturefocus>amber-background.png</texturefocus><texturenofocus>amber-background.png</texturenofocus>
       <onleft>100</onleft><onright>100</onright><onup>100</onup><ondown>100</ondown>
     </control>
-    <control type="label" id="110"><left>80</left><top>60</top><width>1760</width><height>60</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label></label></control>
+    <control type="label" id="110"><left>80</left><top>60</top><width>1288</width><height>60</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label></label></control>
+    <control type="label" id="118"><left>1396</left><top>60</top><width>460</width><height>60</height><font>font13</font><textcolor>FFFFFFFF</textcolor><align>right</align><aligny>center</aligny><label></label></control>
     <!-- Stable, non-interactive navigation band; separate from focus and active route. -->
     <control type="image" id="109"><left>64</left><top>104</top><width>1792</width><height>72</height><texture>amber-nav-surface.png</texture></control>
     <control type="button" id="200"><textcolor>FFFFFFFF</textcolor><focusedcolor>FFFFFFFF</focusedcolor><left>80</left><top>110</top><width>280</width><height>56</height><label></label><texturefocus border="8">amber-nav-focus.png</texturefocus><texturenofocus>amber-nav-surface.png</texturenofocus><onleft>200</onleft><onright>200</onright><onup>200</onup><ondown>200</ondown></control>
@@ -138,5 +139,82 @@
     <control type="label" id="114"><left>80</left><top>825</top><width>1760</width><height>40</height><font>font13</font><textcolor>FFFBDC9F</textcolor><label></label></control>
     <control type="label" id="113"><left>80</left><top>870</top><width>1760</width><height>80</height><font>font13</font><textcolor>FFF4E1C7</textcolor><label></label></control>
     <control type="label" id="115"><left>80</left><top>960</top><width>1760</width><height>36</height><font>font10</font><textcolor>FFF4E1C7</textcolor><label></label></control>
+
+    <control type="list" id="330">
+      <left>80</left><top>311</top><width>1760</width><height>492</height>
+      <enable>false</enable><orientation>vertical</orientation>
+      <itemlayout width="1760" height="82">
+        <control type="image"><left>0</left><top>0</top><width>1760</width><height>76</height><texture>amber-nav-surface.png</texture></control>
+        <control type="image"><left>0</left><top>0</top><width>8</width><height>76</height><texture>amber-nav-active.png</texture><visible>String.IsEqual(ListItem.Property(HubSelected),1)</visible></control>
+        <control type="label"><left>22</left><top>6</top><width>1640</width><height>36</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label>$INFO[ListItem.Label]</label></control>
+        <control type="label"><left>22</left><top>42</top><width>1640</width><height>28</height><font>font12</font><textcolor>FFD9D9E0</textcolor><label>$INFO[ListItem.Label2]</label></control>
+        <control type="label"><left>1703</left><top>16</top><width>40</width><height>45</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label>›</label><visible>String.IsEqual(ListItem.Property(HubFolder),1)</visible></control>
+      </itemlayout>
+      <focusedlayout width="1760" height="82">
+        <control type="image"><left>0</left><top>0</top><width>1760</width><height>76</height><texture>amber-nav-surface.png</texture></control>
+        <control type="image"><left>0</left><top>0</top><width>8</width><height>76</height><texture>amber-nav-active.png</texture><visible>String.IsEqual(ListItem.Property(HubSelected),1)</visible></control>
+        <control type="label"><left>22</left><top>6</top><width>1640</width><height>36</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label>$INFO[ListItem.Label]</label></control>
+        <control type="label"><left>22</left><top>42</top><width>1640</width><height>28</height><font>font12</font><textcolor>FFD9D9E0</textcolor><label>$INFO[ListItem.Label2]</label></control>
+        <control type="label"><left>1703</left><top>16</top><width>40</width><height>45</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label>›</label><visible>String.IsEqual(ListItem.Property(HubFolder),1)</visible></control>
+      </focusedlayout>
+    </control>
+    <control type="image" id="333"><left>80</left><top>875</top><width>1760</width><height>165</height><texture>amber-nav-surface.png</texture><visible>!String.IsEmpty(Control.GetLabel(331))</visible></control>
+    <control type="label" id="331"><left>344</left><top>882</top><width>1468</width><height>44</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label></label></control>
+    <control type="textbox" id="332"><left>344</left><top>925</top><width>1468</width><height>103</height><font>font12</font><textcolor>FFECE7F2</textcolor><label></label></control>
+    <control type="list" id="340">
+      <left>80</left><top>311</top><width>1760</width><height>492</height>
+      <enable>false</enable><orientation>vertical</orientation>
+      <itemlayout width="1760" height="82">
+        <control type="image"><left>0</left><top>0</top><width>1760</width><height>76</height><texture>amber-nav-surface.png</texture></control>
+        <control type="image"><left>0</left><top>0</top><width>8</width><height>76</height><texture>amber-nav-active.png</texture><visible>String.IsEqual(ListItem.Property(HubSelected),1)</visible></control>
+        <control type="label"><left>22</left><top>6</top><width>1700</width><height>36</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label>$INFO[ListItem.Label]</label></control>
+        <control type="label"><left>22</left><top>42</top><width>1700</width><height>28</height><font>font12</font><textcolor>FFD9D9E0</textcolor><label>$INFO[ListItem.Label2]</label></control>
+      </itemlayout>
+      <focusedlayout width="1760" height="82">
+        <control type="image"><left>0</left><top>0</top><width>1760</width><height>76</height><texture>amber-nav-surface.png</texture></control>
+        <control type="image"><left>0</left><top>0</top><width>8</width><height>76</height><texture>amber-nav-active.png</texture><visible>String.IsEqual(ListItem.Property(HubSelected),1)</visible></control>
+        <control type="label"><left>22</left><top>6</top><width>1700</width><height>36</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label>$INFO[ListItem.Label]</label></control>
+        <control type="label"><left>22</left><top>42</top><width>1700</width><height>28</height><font>font12</font><textcolor>FFD9D9E0</textcolor><label>$INFO[ListItem.Label2]</label></control>
+      </focusedlayout>
+    </control>
+    <control type="list" id="344">
+      <left>80</left><top>311</top><width>1760</width><height>486</height>
+      <enable>false</enable><orientation>vertical</orientation>
+      <itemlayout width="1760" height="54">
+        <control type="image"><left>0</left><top>0</top><width>1760</width><height>50</height><texture>amber-nav-surface.png</texture></control>
+        <control type="image"><left>0</left><top>0</top><width>8</width><height>50</height><texture>amber-nav-active.png</texture><visible>String.IsEqual(ListItem.Property(HubSelected),1)</visible></control>
+        <control type="label"><left>22</left><top>6</top><width>990</width><height>38</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label>$INFO[ListItem.Label]</label></control>
+        <control type="label"><left>1032</left><top>8</top><width>704</width><height>34</height><font>font12</font><textcolor>FFD9D9E0</textcolor><label>$INFO[ListItem.Label2]</label></control>
+      </itemlayout>
+      <focusedlayout width="1760" height="54">
+        <control type="image"><left>0</left><top>0</top><width>1760</width><height>50</height><texture>amber-nav-surface.png</texture></control>
+        <control type="image"><left>0</left><top>0</top><width>8</width><height>50</height><texture>amber-nav-active.png</texture><visible>String.IsEqual(ListItem.Property(HubSelected),1)</visible></control>
+        <control type="label"><left>22</left><top>6</top><width>990</width><height>38</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label>$INFO[ListItem.Label]</label></control>
+        <control type="label"><left>1032</left><top>8</top><width>704</width><height>34</height><font>font12</font><textcolor>FFD9D9E0</textcolor><label>$INFO[ListItem.Label2]</label></control>
+      </focusedlayout>
+    </control>
+    <control type="image" id="343"><left>80</left><top>867</top><width>1760</width><height>88</height><texture>amber-nav-surface.png</texture><visible>!String.IsEmpty(Control.GetLabel(341))</visible></control>
+    <control type="label" id="341"><left>344</left><top>868</top><width>1468</width><height>37</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label></label></control>
+    <control type="textbox" id="342"><left>344</left><top>906</top><width>1468</width><height>47</height><font>font12</font><textcolor>FFECE7F2</textcolor><label></label></control>
+    <control type="list" id="350">
+      <left>80</left><top>311</top><width>1758</width><height>488</height>
+      <enable>false</enable><orientation>horizontal</orientation>
+      <itemlayout width="293" height="488">
+        <control type="image"><left>0</left><top>0</top><width>282</width><height>475</height><texture>amber-nav-surface.png</texture></control>
+        <control type="image"><left>13</left><top>18</top><width>256</width><height>342</height><aspectratio>keep</aspectratio><texture fallback="settings-dvr.png">$INFO[ListItem.Art(thumb)]</texture><visible>!String.IsEqual(ListItem.Property(HubFolder),1)</visible></control>
+        <control type="image"><left>73</left><top>108</top><width>136</width><height>136</height><aspectratio>keep</aspectratio><texture>settings-disk.png</texture><visible>String.IsEqual(ListItem.Property(HubFolder),1)</visible></control>
+        <control type="image"><left>0</left><top>0</top><width>282</width><height>8</height><texture>amber-nav-active.png</texture><visible>String.IsEqual(ListItem.Property(HubSelected),1)</visible></control>
+        <control type="label"><left>14</left><top>370</top><width>255</width><height>44</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label>$INFO[ListItem.Label]</label></control>
+        <control type="label"><left>14</left><top>416</top><width>255</width><height>38</height><font>font12</font><textcolor>FFD9D9E0</textcolor><label>$INFO[ListItem.Property(HubPosterCaption)]</label></control>
+      </itemlayout>
+      <focusedlayout width="293" height="488">
+        <control type="image"><left>0</left><top>0</top><width>282</width><height>475</height><texture>amber-nav-surface.png</texture></control>
+        <control type="image"><left>13</left><top>18</top><width>256</width><height>342</height><aspectratio>keep</aspectratio><texture fallback="settings-dvr.png">$INFO[ListItem.Art(thumb)]</texture><visible>!String.IsEqual(ListItem.Property(HubFolder),1)</visible></control>
+        <control type="image"><left>73</left><top>108</top><width>136</width><height>136</height><aspectratio>keep</aspectratio><texture>settings-disk.png</texture><visible>String.IsEqual(ListItem.Property(HubFolder),1)</visible></control>
+        <control type="image"><left>0</left><top>0</top><width>282</width><height>8</height><texture>amber-nav-active.png</texture><visible>String.IsEqual(ListItem.Property(HubSelected),1)</visible></control>
+        <control type="label"><left>14</left><top>370</top><width>255</width><height>44</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label>$INFO[ListItem.Label]</label></control>
+        <control type="label"><left>14</left><top>416</top><width>255</width><height>38</height><font>font12</font><textcolor>FFD9D9E0</textcolor><label>$INFO[ListItem.Property(HubPosterCaption)]</label></control>
+      </focusedlayout>
+    </control>
   </controls>
 </window>

@@ -29,6 +29,7 @@ class ArtworkUI:
         self._preview = None
         self._memo = RenderMemo()
         self._assigned = {}
+        self._strip_refs = False
         self._disabled = False
         self._missing = 0
 
@@ -114,6 +115,20 @@ class ArtworkUI:
             candidates = (primary,) if primary else ()
         return first_reference(config.origin, candidates)
 
+    def recording_refs(self, rows):
+        """Admitted provider art for the visible non-folder Library slots only."""
+        source = self._source()
+        self._strip_refs = False
+        if source is None or source[-1] != 'Recordings':
+            return tuple(None for _ in rows)
+        _, inventory, config, _ = source
+        refs = []
+        for row in rows:
+            key = None if row.children else inventory.rows.get(('Recordings', row.id))
+            refs.append(self._reference(inventory, config, key) if key is not None else None)
+        self._strip_refs = any(refs)
+        return tuple(refs)
+
     def clear_preview(self):
         self._guide_preview = False
         if self._preview is not None and not self._assign(self._preview, None, None):
@@ -148,7 +163,8 @@ class ArtworkUI:
     def poll(self) -> bool:
         # Existing owner-poll integration only revokes stale refs, never waits.
         if self._source() != self._binding:
-            had_refs = bool(self._refs)
+            had_refs = bool(self._refs or self._strip_refs)
+            self._strip_refs = False
             self._hide()
             self._binding = None
             self._restore_geometry()
@@ -218,7 +234,9 @@ class ArtworkUI:
                     self._disable()
                     return
         ref = self.ready()
-        rect = guide_poster(region) if guide else (1600, 870, 240, 80)
+        rect = (guide_poster(region) if guide else (96, 885, 222, 145)
+                if self.window.view == 'Recordings' else (100, 874, 220, 80)
+                if self.window.view == 'DVR' else (1600, 870, 240, 80))
         if ref and self._preview is None:
             try:
                 self._preview = sdk.ControlImage(*rect, '', aspectRatio=2)

@@ -67,14 +67,32 @@ def chunk(kind, data):
             + struct.pack('>I', zlib.crc32(kind + data) & 0xffffffff))
 
 
-def png(width, height, pixels):
-    if len(pixels) != width * height * 3:
-        raise ValueError('Expected RGB pixels')
-    rows = b''.join(b'\0' + pixels[y * width * 3:(y + 1) * width * 3]
+def png(width, height, pixels, *, alpha=False):
+    stride = width * (4 if alpha else 3)
+    if len(pixels) != stride * height:
+        raise ValueError('Unexpected pixel count')
+    rows = b''.join(b'\0' + pixels[y * stride:(y + 1) * stride]
                     for y in range(height))
-    header = struct.pack('>IIBBBBB', width, height, 8, 2, 0, 0, 0)
+    header = struct.pack('>IIBBBBB', width, height, 8, 6 if alpha else 2, 0, 0, 0)
     return (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', header)
             + chunk(b'IDAT', zlib.compress(rows, 9)) + chunk(b'IEND', b''))
+
+
+def guide_job_icons():
+    # Render at 2x for filtering. The dark contour retains contrast on a focused cell.
+    for filename, color, skip in (('guide-record-dot.png', (255, 101, 107), False),
+                                  ('guide-skip-circle.png', (255, 211, 106), True)):
+        pixels = bytearray()
+        for y in range(-22, 22):
+            for x in range(-22, 22):
+                radius2 = (x + .5) ** 2 + (y + .5) ** 2
+                if radius2 <= 19 ** 2:
+                    colored = radius2 <= 15 ** 2 and (
+                        not skip or radius2 >= 10 ** 2 or abs(x + y + 1) <= 4)
+                    pixels.extend((*color, 255) if colored else (20, 17, 22, 255))
+                else:
+                    pixels.extend((0, 0, 0, 0))
+        yield 'resources/skins/Default/media/' + filename, png(44, 44, pixels, alpha=True)
 
 
 def artwork():
@@ -201,6 +219,7 @@ def main():
     action.add_argument('--write', action='store_true')
     args = parser.parse_args()
     outputs = artwork()
+    outputs.update(guide_job_icons())
     skin = 'resources/skins/Default/1080i/'
     primary = (ROOT / (skin + 'ChannelsDvr.xml')).read_bytes()
     outputs[skin + 'ThemePicker.xml'] = preview_layout()

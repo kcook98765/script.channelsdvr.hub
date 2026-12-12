@@ -10,7 +10,7 @@ represented as a gap. No Kodi imports.
 """
 
 from bisect import bisect_left, bisect_right
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone, tzinfo
 from itertools import accumulate
 from types import MappingProxyType
@@ -359,13 +359,30 @@ class GuideController:
         self.vertical(direction * self.rows)
         self.top = max(0, min(top + direction * self.rows, len(self.channels) - self.rows))
 
-    def horizontal(self, direction: int) -> None:
+    def continues_right(self) -> bool:
+        event = self.selected_event()
+        return (event is not None and event.start < self.viewport + self.span
+                and self.extent(event) > self.viewport + self.span)
+
+    def pan_right_continuation(self) -> bool:
+        """Pan exactly one tick without re-resolving an overlapping airing."""
+        next_view = self.viewport + 1800
+        if not self.continues_right() or next_view + self.span > self.repository.horizon[1]:
+            return False
+        self.viewport = next_view
+        self.selection = replace(self.selection, anchor=max(self.selection.anchor, next_view))
+        return True
+
+    def horizontal(self, direction: int) -> bool:
+        """Move or pan locally; True means a continuation needs data to the right."""
         key = self.selection.channel
         if key is None:
-            return
+            return False
         schedule = self._schedule(key)
         events = schedule.events
         selected = self.selected_event()
+        if direction > 0 and self.continues_right():
+            return not self.pan_right_continuation()
         if selected is not None:
             index = schedule.positions[(selected.id, selected.start)] + direction
             event = events[index] if 0 <= index < len(events) else None
@@ -383,7 +400,9 @@ class GuideController:
             self.selection = Selection(key, event.id, anchor, event.start)
         else:
             self._at(key, self._clamp_time(self.selection.anchor + direction * 1800))
+        entered_inside = event is not None and event.start < self.viewport + self.span
         self._reveal()
+        return direction > 0 and entered_inside and self.continues_right() and not self.pan_right_continuation()
 
     def jump(self, timestamp: int) -> None:
         anchor = self._clamp_time(timestamp)

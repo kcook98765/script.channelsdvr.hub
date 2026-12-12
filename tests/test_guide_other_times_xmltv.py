@@ -90,6 +90,24 @@ class OtherTimesXmltvTest(unittest.TestCase):
         self.assertFalse(self.parse(document(*rows[:3]), max_programmes=3).programme_cap_reached)
         self.assertFalse(self.parse(document(rows[1], rows[2]), limit=1).results_truncated)
 
+    def test_channels_external_doctype_is_removed_before_parser(self):
+        data = document(row(extras=provider('MV00000001.0001')))
+        standard = b'<!DOCTYPE tv SYSTEM "xmltv.dtd">'
+        data = data.replace(b'<tv>', b'\n' + standard + b'\r\n<tv>', 1)
+        self.assertEqual(1, len(self.parse(data).airings))
+        for other in (
+            standard.replace(b'xmltv.dtd', b'http://example.invalid/xmltv.dtd'),
+            standard.replace(b'xmltv.dtd', b'file:///nonexistent.dtd'),
+            standard[:-1] + b' [<!ENTITY test "forbidden">]>',
+            standard + standard,
+        ):
+            with self.subTest(other=other), self.assertRaises(ValueError):
+                self.parse(data.replace(standard, other))
+        with self.assertRaises(ValueError):
+            self.parse(b'<tv><x>' + standard + b'</x></tv>')
+        with self.assertRaises(ValueError):
+            self.parse(data.replace(b'<title>Town</title>', b'<title>&unresolved;</title>'))
+
     def test_unsafe_or_malformed_documents_rejected(self):
         for value in (b'<!DOCTYPE tv><tv/>',
                       b'<!DOCTYPE tv [<!ENTITY test SYSTEM "file:///tmp/never">]><tv/>',

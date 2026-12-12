@@ -12,6 +12,12 @@ from .models import Event
 MAX_XML_BYTES = 8 * 1024 * 1024
 MAX_PROGRAMMES = 25_000
 MAX_RESULTS = 48
+# Strip only Channels' exact inert external declaration at the document head.
+# ElementTree never receives it, and all remaining declarations are refused.
+_CHANNELS_PROLOG = re.compile(
+    r'\A([ \t\r\n]*(?:<\?xml[ \t\r\n]+[^?<]*\?>[ \t\r\n]*)?)'
+    r'<!DOCTYPE tv SYSTEM "xmltv\.dtd">(?=[ \t\r\n]*<tv(?:[ \t\r\n/>]))'
+)
 _TIME = re.compile(r'([0-9]{14})\s+(Z|UTC|[+-][0-9]{4})\Z')
 _PROVIDER = re.compile(r'(MV|EP)([0-9]{8})[.]?([0-9]{4})\Z', re.I)
 _YEAR = re.compile(r'([0-9]{4})(?:[0-9]{4})?\Z')
@@ -167,6 +173,7 @@ def parse_other_times_xmltv(xml: bytes, selected: Event, *, now: int, limit: int
         document = xml.decode('utf-8-sig')
     except UnicodeError:
         raise ValueError('XMLTV must be UTF-8') from None
+    document = _CHANNELS_PROLOG.sub(r'\1', document, count=1)
     if '\x00' in document or re.search(r'<!\s*(?:DOCTYPE|ENTITY)\b', document, re.I):
         raise ValueError('XMLTV declarations not allowed')
 

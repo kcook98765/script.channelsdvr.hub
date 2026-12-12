@@ -3,6 +3,8 @@ from collections.abc import Mapping
 from types import MappingProxyType
 
 from .dvr_ui import TABS as DVR_TABS
+from .library_list_ui import poster_layout
+from .settings_grid import COLUMNS as SETTINGS_COLUMNS
 from .guide_render import (GUIDE_ACTION_HEIGHT, GUIDE_ACTION_LEFT, GUIDE_ACTION_RIGHT, GUIDE_ACTION_TOP,
                            GUIDE_NAV_LEFT, GUIDE_NAV_STEP, GUIDE_NAV_TOP, GUIDE_NAV_WIDTH, RenderMemo)
 from .hub_theme import DEFAULT as DEFAULT_THEME
@@ -13,6 +15,7 @@ from .ui_recordings import ACTION_SLOTS as RECORDINGS_ACTIONS, SOURCE, TABS as R
 from .ui_recordings import active_tab as recordings_active_tab
 from .ui_search import TABS as SEARCH_TABS
 
+DVR_ACTIONS = (300, 303, 306, 304, 307)
 CONTENT = 100
 DETAILS = 300
 GUIDE_WATCH, GUIDE_RECORD, GUIDE_OTHER_TIMES, GUIDE_MORE = 301, 302, 311, 304
@@ -32,6 +35,7 @@ ACTIONS = {
 VIEW_ACTIONS = {
     ('Guide', GUIDE_WATCH): ('playback.play',), ('Guide', GUIDE_RECORD): ('guide.record',),
     ('Guide', DETAILS): ('guide.info',), ('Guide', GUIDE_MORE): ('guide.more',),
+    ('Recordings', 303): ('view.layout',), ('DVR', 307): ('view.layout',),
     ('DVR', 303): ('dvr.manage',), ('DVR', 306): ('dvr.refresh',), ('Search', 304): ('search.coverage',),
 }
 # Kodi Omega ActionIDs; Select is delivered by native onClick (including mouse).
@@ -269,7 +273,7 @@ class WindowChrome:
             'Dashboard': (308, 309, 310, 304, 305),
             'Guide': GUIDE_ACTIONS if self.guide_region == 'pane' else (),
             'Recordings': RECORDINGS_ACTIONS,
-            'DVR': (300, 303, 306, 304, 305),
+            'DVR': DVR_ACTIONS,
             'Search': (306, 307, 300, 302, 301, 304, 305),
             'Settings': (300, 304, 305),
         }[w.view]
@@ -292,9 +296,11 @@ class WindowChrome:
 
     def render(self, gui=None, plan=()):
         w = self.w
+        library = w.view == 'Recordings'
         guide = w.view == 'Guide'
         pane = guide and self.guide_region == 'pane'
-        previous_focus = self.focus() if pane else None
+        dvr = w.view == 'DVR'
+        previous_focus = self.focus() if pane or dvr else None
         available = self.available()
         rail = RECORDINGS_ACTIONS if w.view == 'Recordings' else tuple(ident for ident in available if ident in ACTIONS)
         spacing, width = (290, 280) if len(rail) <= 6 else (252, 242)
@@ -316,10 +322,21 @@ class WindowChrome:
                 if ident in ACTIONS:
                     left, top, height = ((GUIDE_ACTION_LEFT, GUIDE_ACTION_TOP, GUIDE_ACTION_HEIGHT)
                                          if guide else (80, 1000, 50))
+                    if library:
+                        left, top, height, spacing, width = 1060, 242, 56, 156, 152
+                    elif dvr:
+                        left, top, height, spacing, width = 688, 242, 56, 228, 220
                     x = GUIDE_ACTION_RIGHT - more_width if pane and ident == GUIDE_MORE else left + rail.index(ident)*spacing
                     required.extend((('setPosition', (x, top)),
                                      ('setWidth', (more_width if pane and ident == GUIDE_MORE else width,)),
                                      ('setHeight', (height,))))
+                if ident in RECORDINGS_TABS:
+                    # Search shares these IDs; restore its original full-width tabs.
+                    tab_spacing, tab_width = (196, 188) if library else (356, 336)
+                    required.extend((('setPosition', (80 + (ident - 220) * tab_spacing, 242)),
+                                     ('setWidth', (tab_width,))))
+                if dvr and ident in DVR_TABS:
+                    required.append(('setPosition', (80 + (ident - 230) * 296, 242)))
                 if ident in NAV:
                     left, top, step, nav_width = ((GUIDE_NAV_LEFT, GUIDE_NAV_TOP, GUIDE_NAV_STEP, GUIDE_NAV_WIDTH)
                                                    if guide else (80, 110, 296, 280))
@@ -371,7 +388,7 @@ class WindowChrome:
         self.selection = anchor
         # A changed job or loading snapshot can withdraw a focused action.
         # Only recover within the current pane, never across an owned modal.
-        if pane and previous_focus in ACTIONS and previous_focus not in state and w._owns_input():
+        if (pane or dvr) and previous_focus in ACTIONS and previous_focus not in state and w._owns_input():
             self.initialize_focus()
 
     def _focus_guide_pane(self):
@@ -408,6 +425,8 @@ class WindowChrome:
         if self.w.view == 'Guide':
             guide = self.w.guide
             return bool(guide.channels) and guide.selection.channel == guide.channels[0].key
+        if self.w.view == 'Settings':
+            return self.w.positions.get('Settings', 0) < SETTINGS_COLUMNS
         return self.w._content_edge(UP)
 
     def action(self, activation, gui=None):
@@ -418,6 +437,8 @@ class WindowChrome:
         if self.w.view == 'Guide':
             if ((self.guide_region == 'pane' and action in (UP, DOWN))
                     or (self.guide_region == 'tabs' and action == DOWN)):
+                if self.guide_region == 'tabs' and self.w._route.parent is None:
+                    self.w._hub_session.enter_guide_now()
                 self.show_guide_region('grid', CONTENT)
                 return True
         if action in (WHEEL_UP, WHEEL_DOWN) and self.w.view in ('Guide', 'Recordings', 'Search'):
@@ -445,12 +466,20 @@ class WindowChrome:
             return True
         if action not in (LEFT, RIGHT, UP, DOWN):
             return False
+        if self.w.view == 'Settings' and focus == CONTENT and action in (LEFT, RIGHT):
+            return False  # The owner moves one tile within the same grid row.
         if focus not in self.presented:
             self._travel_focus(self.entry_target())
             return True
         nav = tuple(i for i in self.presented if i in NAV)
         tabs = tuple(i for i in self.presented if i in TABS)
         rail = tuple(i for i in self.presented if i in ACTIONS)
+        if self.w.view == 'Recordings':
+            tabs += tuple(i for i in RECORDINGS_ACTIONS if i in rail)
+            rail = ()
+        elif self.w.view == 'DVR':
+            tabs += tuple(i for i in DVR_ACTIONS if i in rail)
+            rail = ()
         # Don't reverse direction at the top or bottom of the shared layout.
         # Guide content still owns its own time/channel movement and viewport.
         if (focus in nav and action == UP) or (focus in rail and action == DOWN):
@@ -477,10 +506,16 @@ class WindowChrome:
                     target = active if action == UP else CONTENT if CONTENT in self.presented else rail[0] if rail else focus
                 else:
                     target = CONTENT if CONTENT in self.presented else category if nav else focus
+        elif focus == CONTENT and poster_layout(self.w):
+            if action in (LEFT, RIGHT):
+                self.w._navigate(UP if action == LEFT else DOWN)
+                return True
+            target = category if action == UP else CONTENT
         elif tabs and action in (LEFT, RIGHT):
             # Reach tabs and local selectors from any page without traversing
             # a large catalogue or changing the content cursor behind focus.
-            target = SOURCE if action == RIGHT and SOURCE in rail else category
+            shortcut = DETAILS if self.w.view == 'DVR' else SOURCE
+            target = shortcut if action == RIGHT and shortcut in (*tabs, *rail) else category
         elif action == UP and nav and self._at_top_content():
             target = category
         elif action == DOWN and rail and self.w._content_edge(DOWN):

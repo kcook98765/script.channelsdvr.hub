@@ -109,6 +109,49 @@ class Descriptors(unittest.TestCase):
             with self.subTest(wire=wire), self.assertRaises(PlaybackError):
                 live_url(ORIGIN, KEY, PUBLIC, DEVICES, wire)
 
+    def test_custom_number_route_requires_both_exact_identifiers(self):
+        key = ChannelKey(NS, 'M3U-custom', 'internal-cooking')
+        channel = dict(id=key.channel_id, source_id=key.source_id, number='716')
+        public = [channel]
+        device = dict(DeviceID=key.source_id, Channels=[dict(ID=key.channel_id, GuideNumber='716')])
+        devices = [device]
+        url = ORIGIN+'/devices/ANY/channels/716/stream.mpg'
+        playlist = ('#EXTM3U\n#EXTINF:-1 channel-id="716" tvg-chno="716",Cooking\n'+url+'\n').encode()
+        self.assertEqual(live_url(ORIGIN, key, public, devices, playlist), (url, False))
+        pinned = playlist.replace(b'/ANY/', b'/M3U-custom/')
+        self.assertTrue(live_url(ORIGIN, key, public, devices, pinned)[1])
+        for parts in (
+            (public, devices, playlist.replace(b' channel-id="716"', b'')),
+            (public, devices, playlist.replace(b'tvg-chno="716"', b'tvg-chno="761"')),
+            (public, devices, playlist.replace(b'/716/', b'/761/')),
+            (public, [dict(device, Channels=[dict(GuideNumber='716')])], playlist),
+            (public+[dict(channel, id='other', source_id='second')], devices, playlist),
+            (public+[dict(channel, id='716', number='900', source_id='second')], devices, playlist),
+            (public, devices+[dict(DeviceID='second', Channels=[dict(ID='different', GuideNumber='716')])], playlist),
+            (public, [dict(device, Channels=device['Channels']+[dict(ID='716', GuideNumber='718')])], pinned),
+            (public, devices, playlist+playlist.split(b'\n',1)[1]),
+            (public, devices, playlist+playlist.split(b'\n',1)[1].replace(b'channel-id="716"', b'channel-id="761"')),
+        ):
+            with self.subTest(evidence=parts), self.assertRaises(PlaybackError):
+                live_url(ORIGIN, key, *parts)
+
+    def test_ambiguous_generic_number_does_not_poison_exact_scoped_route(self):
+        key = ChannelKey(NS, 'M3U-custom', 'internal-cooking')
+        other = 'another'
+        public = [dict(id=key.channel_id, source_id=key.source_id, number='716'),
+                  dict(id='other-id', source_id=other, number='716')]
+        devices = [dict(DeviceID=key.source_id, Channels=[dict(ID=key.channel_id, GuideNumber='716')]),
+                   dict(DeviceID=other, Channels=[dict(ID='other-id', GuideNumber='716')])]
+        scoped = ORIGIN+'/devices/M3U-custom/channels/internal-cooking/stream.mpg'
+        unscoped = ORIGIN+'/devices/ANY/channels/716/stream.mpg'
+        exact_line = f'#EXTINF:-1 channel-id="internal-cooking" tvg-chno="716",Exact\n{scoped}\n'
+        alias_line = f'#EXTINF:-1 channel-id="716" tvg-chno="716",Alias\n{unscoped}\n'
+        for lines in (alias_line+exact_line, exact_line+alias_line):
+            self.assertEqual(live_url(ORIGIN, key, public, devices, ('#EXTM3U\n'+lines).encode()),
+                             (scoped, True))
+        with self.assertRaises(PlaybackError):
+            live_url(ORIGIN, key, public, devices, ('#EXTM3U\n'+alias_line).encode())
+
     def test_playlist_bounds_bad_attributes_and_player_directives(self):
         for wire in (b'not m3u', b'#EXTM3U\n#EXTINF:-1,Missing\n',
             PLAYLIST.replace(b'channel-id="28.1"', b'channel-id="28.1" channel-id="28.1"'),

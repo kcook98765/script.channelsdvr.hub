@@ -8,7 +8,7 @@ from . import guide_source_filter
 from .event_details_ui import MAX_EVENT_TIME
 from .guide import Cell, local_stamp
 from .guide_gap import station_label
-from .guide_render import (AXIS_INSET, AXIS_TOP, GRID_LEFT, GRID_WIDTH, GUIDE_PANEL_BOTTOM, GUIDE_ROWS,
+from .guide_render import (AXIS_INSET, AXIS_TOP, JOB_ICON_SIZE, GRID_LEFT, GRID_WIDTH, GUIDE_PANEL_BOTTOM, GUIDE_ROWS,
                            GUIDE_STATUS_WIDTH, ROW_PITCH, ROW_TOP, draw, guide_inset, guide_panel_top, guide_poster)
 from .pass_browser import display_text
 from .ui_hits import Hit
@@ -19,6 +19,7 @@ from .airing_facts import subtitle_line
 from .time_display import DEFAULT as DEFAULT_TIME
 from .ui_status import STATUS_KEYS
 from .guide_local_facts import LocalFacts
+from .hub_header import paint_header
 
 TITLE, METADATA, DESCRIPTION, RANGE, NOW = range(150, 155)
 RATINGS, LOCAL_MATCH, DAY, STATION, AIRING_END, EPISODE, CLOCK, HEADING = range(157, 165)
@@ -65,6 +66,7 @@ def _set(w, ident, method, *args):
 def hide_guide(w):
     _layout_guide(w, False)
     _hide_listings(w)
+    paint_header(w)
 
 
 def prepare_guide(w):
@@ -80,16 +82,17 @@ def paint_empty_guide(w):
 
 
 def _hide_listings(w):
+    w._guide_marker_deadline = None
     for ident in (TITLE, METADATA, DESCRIPTION, RANGE, NOW, RATINGS, LOCAL_MATCH,
                   DAY, STATION, EPISODE, AIRING_END, *range(120, 132), *range(140, 144)):
         _set(w, ident, 'setVisible', False)
-    for tick in w._guide_ticks:
+    for tick in (*w._guide_ticks, *getattr(w, '_guide_job_icons', ())):
         w._render_memo.best_effort(tick, 'setVisible', False)
 
 
 def _layout_guide(w, active):
     _set(w, GUIDE_SURFACE, 'setVisible', active)
-    for ident in (109, 110):
+    for ident in (109, 110, 118):
         _set(w, ident, 'setVisible', not active)
     if active:
         region = w._chrome.guide_region
@@ -98,7 +101,7 @@ def _layout_guide(w, active):
         for ident in (GUIDE_HEADER, GUIDE_ACTIVE_TAB):
             _set(w, ident, 'setVisible', region == 'tabs')
         _set(w, HEADING, 'setPosition', 64, 32 if inset else 0)
-        _set(w, CLOCK, 'setPosition', 1512, 32 if inset else 0)
+        _set(w, CLOCK, 'setPosition', 1396, 32 if inset else 0)
         for ident in (HEADING, CLOCK):
             _set(w, ident, 'setHeight', 56 if inset else 34)
         _set(w, GUIDE_TIMELINE, 'setPosition', 64, AXIS_TOP - 3 + inset)
@@ -150,7 +153,7 @@ def paint_clock(w, *, visible=None):
     """Refresh the header clock and live marker on the owner status tick."""
     guide = w.guide
     now = w.utc_now() if w._live_session is not None else guide.repository.now
-    w._label(CLOCK, getattr(w, 'time_display', DEFAULT_TIME).clock(now, None))
+    paint_header(w)
     if visible is None:
         visible = w._render_memo.values.get((w._chrome.control(DAY), 'setVisible')) == (True,)
     x, width = None, 0
@@ -194,6 +197,24 @@ def station_rows(w, data):
 def paint_source_notice(w):
     if w._guide_runtime.source_filter_missing and w._development_blocked is None:
         w._label(113, w.t('guide_source_missing'))
+
+
+_JOB_ICONS = {
+    'guide_flag_record': 'guide-record-dot.png',
+    'guide_flag_skip': 'guide-skip-circle.png',
+}
+
+
+def _job_icon_texture(marker, width):
+    return _JOB_ICONS.get(marker) if width >= JOB_ICON_SIZE + 12 else None
+
+
+def guide_markers_due(w):
+    """Withdraw an expired visible icon without polling the server or idle repainting."""
+    deadline = getattr(w, '_guide_marker_deadline', None)
+    return (deadline is not None and (
+        w.utc_now() >= deadline
+        or not w._live_session.guide_job_flags(w.guide.current_product)))
 
 
 def paint_guide(w, retained):
@@ -241,28 +262,43 @@ def paint_guide(w, retained):
             if cell.selected:
                 cursor_row = cell.row
     from .guide_origin_labels import SETTING, label_for, labels_for
+    from .guide_catalog_sources import SETTING as MATCH_SOURCES, display_name
     origins = labels_for(w.get_setting(SETTING), w._development_config) if live else {}
+    auto_source = live and w.get_setting(MATCH_SOURCES) is True
     channels = guide.channels[guide.top:guide.top + guide.rows]
     for index in range(guide.rows):
         shown = index < len(channels) and not (region == 'pane' and index == GUIDE_ROWS - 1)
         _set(w, 120 + index, 'setVisible', shown)
         _set(w, 126 + index, 'setVisible', shown)
         if shown:
-            name, source = _station(w, channels[index], label_for(origins, channels[index]))
+            channel = channels[index]
+            original = label_for(origins, channel) or display_name(channel, guide, auto_source)
+            name, source = _station(w, channel, original)
             w._label(120 + index, '› ' + name if index == cursor_row else name)
             w._label(126 + index, source)
     # Keep the selected background on top of any overlapping cell backgrounds.
     painted.sort(key=lambda entry: entry[0].selected)
     w._ensure_pool(len(painted))
+    flags_for = getattr(w._live_session, 'guide_job_flags', None)
+    flags = flags_for(guide.current_product) if hittable and flags_for is not None else {}
+    now = w.utc_now() if flags else None
+    deadline = None
     for index, (cell, (x, y, width, height)) in enumerate(painted):
         title = display_text(cell.title, 160, w.strings) or w.t('untitled')
         if live and cell.event_id is None and not cell.overflow:
             title = station_label(guide.channel(cell.channel), title, w.strings)
+        marker = flags.get((cell.channel, cell.event_id, cell.start)) if now is not None and cell.start > now else None
+        icon = _job_icon_texture(marker, width)
+        if icon is not None:
+            deadline = cell.start if deadline is None else min(deadline, cell.start)
+        caption_top = 3 if cell.row in split_rows else 22
         caption = ('› ' if cell.selected else '') + ('‹ ' if cell.continues_left else '') + title
         if cell.continues_right:
             caption += ' ›'
         draw(w, index, x, y, width, height + 3, caption, cell.selected,
-             cell.event_id is None, gutter=0, caption_top=3 if cell.row in split_rows else 22)
+             cell.event_id is None, gutter=0, caption_top=caption_top,
+             job_icon=icon)
+    w._guide_marker_deadline = deadline
     paint_clock(w, visible=True)
     _context(w, retained)
     status = getattr(getattr(w, '_guide_input', None), 'match_text', '')
@@ -333,7 +369,8 @@ def paint_match_badge(w, status):
     artwork = {
         'local_match_movie': 'library-match.png',
         'local_match_episode': 'library-match.png',
-        'local_match_show': 'library-match.png',
+        'local_match_show': 'library-possible.png',
+        'local_match_possible_show': 'library-possible.png',
         'local_match_none': 'library-miss.png',
     }.get(status)
     shown = bool(artwork and _set(w, LOCAL_MATCH, 'setImage', w._texture_file(artwork)))

@@ -92,7 +92,10 @@ return to Dashboard and stale statistics with automatic refresh disabled still w
 - Press **OK** on a Guide listing to expand its actions with **Watch**
   focused. **Left/Right** selects an action; **Up**, **Down**, or **Back**
   collapses the pane and returns to the same listing. Back from the grid
-  reveals the Hub tabs, and choosing Guide resumes the same listing.
+  reveals the Hub tabs. Choosing Guide again returns to Now on the last
+  live channel that started playing in Hub, or the first visible channel if
+  no previous channel is available in the current lineup. Left at the Now
+  edge does not reload the Guide.
 - Choose the programme's **Info** button or press the remote's **Info** key.
   If a local copy is verified, press **Right** for **Kodi library copies…**
   to view or explicitly play the match. TV episodes never fall back to a
@@ -284,6 +287,34 @@ as daylight saving time ends. Close and reopen Hub to apply the settings.
 These settings change how Hub shows clock times. They do not change airing
 times, deadlines, recording lengths, or DVR schedules.
 
+### Guide cache and refresh
+
+When **Startup view** is set to **Guide**, Hub opens the Guide directly if a
+DVR connection is configured. The Guide shows a loading state until data is
+verified, rather than opening Home and switching views afterward.
+
+Hub opens with a small two-hour window, then prepares up to 24 hours in the background.
+The Kodi library badge is blue for a confirmed movie or episode, yellow when
+Hub finds the series but cannot confirm the episode, and red when no match is
+found. A possible title match never opens or plays a library item by itself.
+
+Moving through that window does not ask the server for each new time slot.
+Right shifts the whole grid by 30 minutes when a selected programme continues
+past the visible edge. It keeps that programme selected until its end is visible.
+On the idle live grid, the timeline follows the clock at each half-hour boundary.
+It stays on the same channel, keeps a still-visible selection, and does not pull
+you away from a future time you have scrolled to.
+**Search → Guide programmes** and the loaded part of **Other Times** use the same
+window. This is not the DVR's entire multi-day schedule. Moving Right near the end preloads the next range before it is needed.
+If that read is still pending, the current Guide stays in place and one
+Right press at the boundary is remembered. If the DVR cannot supply the wider window within the
+read limits, Hub falls back to its shorter Guide window.
+
+In Kodi's add-on settings under **Hub**, **Guide refresh** defaults to daily.
+Automatic refresh runs while Hub is open and idle. It keeps the previous Guide
+if the background read fails. **Refresh listings** remains available in Hub's
+own Settings. The Guide cache is in memory and isn't retained across restarts.
+
 ### Check the Kodi library from the Guide
 
 Pause on a programme in the grid for about 2½ seconds. The bottom details
@@ -305,7 +336,14 @@ then choose **Import original source labels…** and select a JSON map.
 Rows with exact lineup, channel ID and number matches show the imported
 display name. Other rows still show the normal DVR source. The active Guide
 filter, other Hub views and playback and recording routing are unchanged.
-Choose **Restore DVR source names** in the same menu to remove the labels.
+Choose **Clear imported source labels** in the same menu to remove the overrides.
+
+For a selected custom M3U lineup, Hub also matches across the connected DVR’s
+catalog by channel name, using identical artwork links to break some ties. A
+unique match supplies the source name; unresolved rows keep the DVR’s original
+lineup name. This needs no imported file and never changes tuning, recording,
+or filtering. Turn it off under **Hub → Show matched source names in a custom
+lineup**. Imported overrides, if any, take precedence.
 
 A map contains only display data, for example:
 ```json

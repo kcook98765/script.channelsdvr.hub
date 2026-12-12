@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from threading import Event, Thread
 import re
 
-from .guide_library_match import EPISODES, SHOWS, _clean, _key, _library_rows, movie_evidence, rpc_result
+from .guide_library_match import EPISODES, SHOWS, _clean, _key, _library_rows, has_episode_numbers, movie_evidence, numbered_episode_rows, rpc_result
 from .pass_browser import display_text
 from .ui_menu import command
 from .ui_modal import dialog_for, modal_call, modal_input
@@ -51,7 +51,7 @@ def _episode(row, show, show_id):
                        season=_number(row, 'season', 0, 9999), episode=_number(row, 'episode', 0, 9999))
 
 
-def candidates(rpc, title, subtitle, release_year=None, *, verified_kind=None):
+def candidates(rpc, title, subtitle, release_year=None, *, verified_kind=None, season=None, episode=None):
     """All candidates require an explicit human choice to play."""
     title, subtitle = _clean(title), _clean(subtitle)
     if not title:
@@ -62,12 +62,18 @@ def candidates(rpc, title, subtitle, release_year=None, *, verified_kind=None):
     if (verified_kind == 'movie' and shows) or (verified_kind == 'episode' and total != 1):
         return (), 'local_match_ambiguous'
     if shows:
-        if not subtitle or _key(subtitle) == _key(title):
+        numbered = verified_kind == 'episode' and has_episode_numbers(season, episode)
+        if not numbered and (not subtitle or _key(subtitle) == _key(title)):
             return (), 'library_copy_show_only'
         if verified_kind == 'episode':
             movies = movie_evidence(rpc, title, release_year, check_show=False)
             if movies.matches or movies.incomplete or movies.uncertain:
                 return (), 'local_match_ambiguous'
+        if numbered:
+            show = shows[0]
+            title_hint = subtitle if _key(subtitle) != _key(title) else ''
+            rows = numbered_episode_rows(rpc, show['tvshowid'], season, episode, title_hint)
+            return tuple(_episode(row, show['title'], show['tvshowid']) for row in rows), 'library_copy_show_only'
         copies = []
         for show in shows:
             rows, total = _library_rows(rpc, EPISODES, subtitle, show['tvshowid'],
@@ -173,7 +179,8 @@ class LibraryActions:
         if not callable(self.rpc):
             return ()
         result = self._read(w, lambda rpc: candidates(
-            rpc, event.title, event.episode_title, event.facts.release_year, verified_kind=verified_kind))
+            rpc, event.title, event.episode_title, event.facts.release_year, verified_kind=verified_kind,
+            season=event.facts.season, episode=event.facts.episode))
         return result[0] if result is not None else ()
 
     def show_exact_info(self, w, gui, copy, current):
