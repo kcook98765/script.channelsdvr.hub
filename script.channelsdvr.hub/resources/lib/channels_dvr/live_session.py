@@ -12,6 +12,7 @@ import time
 from typing import Callable, TYPE_CHECKING, TypeVar
 
 from .cache import CacheView, SnapshotCache
+from .guide_job_flags import Flags, NO_FLAGS
 from .guide_projection import ChannelProjection
 from .guide_limits import DAY_SLOTS, DAY_SECONDS, valid_slots
 from .guide_index import IndexInput, IndexProduct, matches_input
@@ -93,6 +94,7 @@ class GuideOrigin:
     fetched_at: int
     events: tuple[Event, ...]
     channels: tuple[Channel, ...]
+    job_flags: Flags = field(default_factory=lambda: NO_FLAGS, repr=False)
 
 
 class LiveDataSession:
@@ -185,6 +187,18 @@ class LiveDataSession:
                 and source.events is origin.events and source.channels is origin.channels
                 and source.namespace == origin.namespace and source.version == origin.version
                 and source.horizon == origin.horizon and source.fetched_at == origin.fetched_at)
+
+    def guide_job_flags(self, product: object) -> Flags:
+        if self._loading or not self.accepts_index_origin(product):
+            return NO_FLAGS
+        origin = self.guide_origin
+        if origin is None or not origin.job_flags:
+            return NO_FLAGS
+        jobs = self._jobs.get(self._jobs_query, now=self._clock())
+        if (jobs is None or jobs.stale or jobs.state != DataState.READY
+                or jobs.updated_at != origin.fetched_at):
+            return NO_FLAGS
+        return origin.job_flags
 
     @property
     def repository(self) -> DevelopmentRepository:
@@ -312,7 +326,7 @@ class LiveDataSession:
             if channel_accepted:
                 self._catalog_epoch = object()
             self._update(self._recordings, self._recordings_query, snapshot.recordings, now)
-            self._update(self._jobs, self._jobs_query, snapshot.jobs, now)
+            jobs_view = self._update(self._jobs, self._jobs_query, snapshot.jobs, now)
             view = self._update(window.cache, window.query, snapshot.events, now, ttl=self._event_ttl)
             if view.state in _SUCCESS:
                 window.warnings = self._safe_warnings(snapshot.events.warnings)
@@ -325,7 +339,9 @@ class LiveDataSession:
                     window.origin = GuideOrigin(
                         self._incarnation, self._index_ticket, self._catalog_epoch,
                         result.generation, self._namespace, snapshot.version,
-                        self._horizon, now, view.items, channel_view.items)
+                        self._horizon, now, view.items, channel_view.items,
+                        snapshot.guide_job_flags if jobs_view.state == DataState.READY
+                        and jobs_view.items is snapshot.jobs.items else NO_FLAGS)
                     self._version_blocked = False
             self._last_error = None
         self._last_request_count = (result.request_count

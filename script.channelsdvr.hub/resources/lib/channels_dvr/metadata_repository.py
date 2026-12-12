@@ -18,6 +18,7 @@ from .models import Channel, ChannelKey, Event, Job, Recording
 from .normalization import DataState
 from .newbuild_compatibility import parse_build
 from .artwork import ArtBuilder, ArtInventory
+from .guide_job_flags import Flags, NO_FLAGS, observations
 from .guide_limits import DAY_SLOTS, DAY_EVENT_LIMIT, guide_batches, valid_slots
 
 T = TypeVar("T")
@@ -54,6 +55,7 @@ class DevelopmentSnapshot:
     artwork: ArtInventory = field(default_factory=ArtInventory, compare=False, repr=False, kw_only=True)
     # Keep source presence for DVR-hidden rows without exposing the rows in Guide.
     channel_source_ids: tuple[str, ...] | None = field(default=None, repr=False, kw_only=True)
+    guide_job_flags: Flags = field(default_factory=lambda: NO_FLAGS, repr=False, kw_only=True)
 
 
 def _limits(page_size: int, max_pages: int) -> None:
@@ -255,15 +257,20 @@ def load_metadata(client: MetadataClient, *, time_s: int, guide_windows: int = 1
         channels = dto.public_channels(payload, client.namespace, art=art)
     events = _guide(client, all_channels, channels, time_s, guide_windows, art)
     recordings = collect_recordings(client, page_size=page_size, max_pages=max_pages, art=art)
+    flags = NO_FLAGS
     try:
-        jobs = dto.scheduled_jobs(client.scheduled_jobs(), client.namespace, art=art)
+        raw_jobs = client.scheduled_jobs()
+        jobs = dto.scheduled_jobs(raw_jobs, client.namespace, art=art)
     except MetadataError as error:
         state, warning = _failure(error)
         jobs = MetadataBatch((), state, (warning,))
+    else:
+        flags = observations(raw_jobs, all_channels, jobs)
     return DevelopmentSnapshot(client.namespace, version, int(time.time()),
                                (time_s, time_s + guide_windows * 1800),
                                channels, events, recordings, jobs, artwork=art.freeze(),
-                               channel_source_ids=tuple(dict.fromkeys(c.key.source_id for c in all_channels.items)))
+                               channel_source_ids=tuple(dict.fromkeys(c.key.source_id for c in all_channels.items)),
+                               guide_job_flags=flags)
 
 
 # Summary is an allowlisted diagnostic projection, even for constructed snapshots.

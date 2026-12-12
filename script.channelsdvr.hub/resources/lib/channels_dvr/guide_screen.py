@@ -260,11 +260,16 @@ def paint_guide(w, retained):
     # Keep the selected background on top of any overlapping cell backgrounds.
     painted.sort(key=lambda entry: entry[0].selected)
     w._ensure_pool(len(painted))
+    flags_for = getattr(w._live_session, 'guide_job_flags', None)
+    flags = flags_for(guide.current_product) if hittable and flags_for is not None else {}
+    now = w.utc_now() if flags else None
     for index, (cell, (x, y, width, height)) in enumerate(painted):
         title = display_text(cell.title, 160, w.strings) or w.t('untitled')
         if live and cell.event_id is None and not cell.overflow:
             title = station_label(guide.channel(cell.channel), title, w.strings)
-        caption = ('› ' if cell.selected else '') + ('‹ ' if cell.continues_left else '') + title
+        marker = flags.get((cell.channel, cell.event_id, cell.start)) if now is not None and cell.start > now else None
+        prefix = w.t(marker) + ' ' if marker else ''
+        caption = ('› ' if cell.selected else '') + ('‹ ' if cell.continues_left else '') + prefix + title
         if cell.continues_right:
             caption += ' ›'
         draw(w, index, x, y, width, height + 3, caption, cell.selected,
