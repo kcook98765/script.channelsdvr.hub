@@ -176,6 +176,20 @@ class LibraryActions:
             rpc, event.title, event.episode_title, event.facts.release_year, verified_kind=verified_kind))
         return result[0] if result is not None else ()
 
+    def show_exact_info(self, w, gui, copy, current):
+        if not current():
+            return
+        detail = self._read(w, lambda rpc: current_copy(rpc, copy, plot=True, native=True))
+        if not current():
+            return
+        dialog = dialog_for(w, gui)
+        if detail is None:
+            dialog.ok(w.t('guide_library_short'), w.t('library_copy_changed'))
+            return
+        plot = display_text(detail.get('plot'), 3500, w.strings) or w.t('no_description')
+        if not _native_info(w, gui, copy, detail, plot) and current():
+            dialog.textviewer(copy.caption(w), plot)
+
     def show(self, w, gui, copies, current, *, native=False):
         w._dispatcher.assert_owner()
         if not copies or not current():

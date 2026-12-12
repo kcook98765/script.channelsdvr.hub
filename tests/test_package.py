@@ -49,7 +49,7 @@ class PackageTests(unittest.TestCase):
         root = ET.parse(ADDON / "addon.xml").getroot()
         self.assertEqual(root.tag, "addon")
         self.assertEqual(root.get("id"), "script.channelsdvr.hub")
-        self.assertEqual(root.get("version"), "0.3.7")
+        self.assertEqual(root.get("version"), "0.3.11")
         self.assertEqual([(n.get("addon"), n.get("version")) for n in root.findall("requires/import")],
                          [("xbmc.python", "3.0.1")])
         entries = {n.get("point"): n for n in root.findall("extension")}
@@ -227,7 +227,7 @@ class PackageTests(unittest.TestCase):
         self.assertEqual(len(ids), len(set(ids)))
         self.assertEqual(set(ids), {100, 109, 110, 112, 113, 114, 115, 116, 117, *range(120, 132), *range(140, 144),
                                     *range(150, 165), *range(200, 212), *range(220, 225), 230, 231,
-                                    *range(300, 313), *range(320, 323), *range(400, 406), 420,
+                                    *range(300, 314), *range(320, 323), *range(400, 406), 420,
                                     *range(450, 456), *range(460, 472)})
         self.assertTrue(all(n.get('type') == 'button' for n in controls
                             if 200 <= int(n.get('id')) < 400 and not 206 <= int(n.get('id')) <= 211))
@@ -451,6 +451,10 @@ class PackageTests(unittest.TestCase):
                 for name in names:
                     if name.split(".")[0] in {"xbmc", "xbmcgui", "xbmcplugin", "xbmcaddon", "xbmcvfs"}:
                         with self.subTest(file=str(path.relative_to(ADDON)), line=node.lineno):
+                            if path == LIB / "guide_origin_labels.py":
+                                self.assertIsInstance(node, ast.Import)
+                                self.assertEqual(name, "xbmcvfs")
+                                continue
                             if path == LIB / 'playback_native.py':
                                 self.assertIsInstance(node, ast.Import)
                                 self.assertIn(name, {'xbmc','xbmcgui'})
@@ -554,7 +558,7 @@ class PackageTests(unittest.TestCase):
                         self.assertTrue(node.args)
                         self.assertIsInstance(node.args[0], ast.Constant)
                         allowed = ({"server_origin", "server_expected_version", "hub_channel_preferences",
-                                    "hub_theme", "hub_guide_source"}
+                                    "hub_theme", "hub_guide_source", "hub_guide_origin_labels"}
                                    if leaf == "setSettingString" else {"development_metadata_enabled"})
                         self.assertIn(node.args[0].value, allowed)
                     elif path == LIB / 'playback_native.py' and qualified == 'player.play':

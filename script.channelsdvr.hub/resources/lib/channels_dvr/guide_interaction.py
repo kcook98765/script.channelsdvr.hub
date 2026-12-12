@@ -4,8 +4,8 @@ from time import monotonic
 
 from .guide_library_match import GUIDE_QUIET_SECONDS
 from .guide_local_facts import LocalFacts
-from .guide_screen import LOCAL_MATCH, clear_preview, paint_preview
-from .ui_chrome import CONTENT, GUIDE_EPISODES
+from .guide_screen import clear_preview, paint_match_badge, paint_preview
+from .ui_chrome import CONTENT, GUIDE_EPISODES, GUIDE_LIBRARY
 
 
 class GuideInteraction:
@@ -46,13 +46,28 @@ class GuideInteraction:
     def _set_match(self, label):
         if self.match_text != label:
             self.match_text = label
-            self.w._label(LOCAL_MATCH, label)
+            paint_match_badge(self.w, label)
 
     def reset_match(self, *, forget=False):
         self.match.invalidate(forget=forget)
         self._painted_facts = None
         if self.w.initialized and self.match_text:
             self._set_match('')
+
+    def copy_proof(self):
+        w = self.w
+        if w.view != 'Guide' or not w._guide_runtime.ready or self.match_enabled is not True:
+            return None
+        event = w.selected_indexed_event()
+        if event is None:
+            return None
+        proof = self.match.copy_proof(event)
+        if type(proof) is not tuple or len(proof) != 4 or type(proof[3]) is not int or proof[2] not in ('local_match_movie', 'local_match_episode'):
+            return None
+        if (event.facts.kind == 'series' and proof[2] != 'local_match_episode'
+                or event.facts.kind == 'movie' and proof[2] != 'local_match_movie'):
+            return None
+        return proof
 
     def series_proof(self):
         w = self.w
@@ -139,13 +154,15 @@ class GuideInteraction:
                 self.reset_match()
             else:
                 key = self.match.poll(event, quiet_elapsed=quiet_elapsed)
-                self._set_match(w.t(key) if key else '')
+                self._set_match(key or '')
                 value = self.match.facts_for(event)
                 facts = value if type(value) is LocalFacts else None
                 if facts != self._painted_facts:
                     self._painted_facts = facts
                     w.render()
 
-                if region == 'pane' and ((GUIDE_EPISODES in w._chrome.presented)
-                                         != (self.series_proof() is not None)):
+                if region == 'pane' and any(
+                    (button in w._chrome.presented) != (proof is not None)
+                    for button, proof in ((GUIDE_EPISODES, self.series_proof()),
+                                          (GUIDE_LIBRARY, self.copy_proof()))):
                     w.render()

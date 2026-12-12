@@ -79,3 +79,28 @@ def show_other_times(w, gui):
             dialog.textviewer(w.t('event_details'), body)
     except (ValueError, RuntimeError):
         dialog.ok(w.t('details_unavailable'), w.t('details_failure'))
+
+
+def open_library(w, gui):
+    """Open the single verified Kodi copy's native information; never autoplay."""
+    event = w.selected_indexed_event()
+    anchor, proof = w._chrome.selection, w._guide_input.copy_proof()
+    if event is None or anchor is None or proof is None:
+        return
+
+    def current():
+        return (w._owns_playback_foreground() and w._chrome.guide_region == 'pane'
+                and w._chrome.selection_current(anchor) and w.selected_indexed_event() is event
+                and w._guide_input.copy_proof() == proof)
+
+    library = w._library_actions
+    kind = {'local_match_movie':'movie','local_match_episode':'episode'}.get(proof[2])
+    if kind is None:
+        return
+    copies = library.preview(w, event, verified_kind=kind)
+    if not current():
+        return
+    if len(copies) == 1 and copies[0].ident == proof[3]:
+        library.show_exact_info(w, gui, copies[0], current)
+    else:
+        dialog_for(w, gui).ok(w.t('guide_library_short'), w.t('library_copy_changed'))

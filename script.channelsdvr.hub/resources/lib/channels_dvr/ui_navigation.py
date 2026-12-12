@@ -5,7 +5,7 @@ from types import MappingProxyType
 from .dvr_ui import DVR_LABELS, DVR_MORE
 from .guide_screen import choose_group, choose_source, choose_time
 from .guide_episode_link import open_episodes
-from .guide_programme_ui import info_label, show_other_times
+from .guide_programme_ui import info_label, open_library, show_other_times
 from .ui_menu import CONNECTION, DEVELOPER, SETTINGS, command, select
 from .dvr_write_controls import RECORD_CREATE
 from .ui_modal import ModalGui, dialog_for, modal_call
@@ -20,9 +20,10 @@ LABELS = MappingProxyType({
     'selection.page-up': 'previous_page', 'selection.page-down': 'next_page',
     **ui_search.LABELS,
     **ui_recordings.LABELS, 'guide.collection': 'collection',
-    'guide.source': 'guide_source',
+    'guide.source': 'guide_source', 'guide.origin_labels': 'guide_origin_labels',
     'guide.info': 'guide_other_info', 'guide.record': 'guide_record',
-    'guide.other_times': 'guide_other_times', 'guide.episodes': 'guide_episodes', 'guide.more': 'guide_more_button',
+    'guide.pass_check': 'guide_pass_check',
+    'guide.other_times': 'guide_other_times', 'guide.episodes': 'guide_episodes', 'guide.more': 'guide_more_button', 'guide.library': 'guide_library_short',
     'guide.manual_timer': 'manual_timer_draft',
     'guide.top_navigation': 'guide_top_navigation',
     'guide.channel_preferences': 'hub_channel_prefs',
@@ -39,7 +40,7 @@ CONNECTION_ACTIONS = frozenset(code for code, _ in CONNECTION)
 MORE_COMMANDS = {
     'Dashboard': ('connection.status', 'developer.menu'),
     'Guide': ('selection.open', 'playback.play', 'recording.schedule', 'search.programmes',
-              'guide.top_navigation', 'guide.now', 'guide.time', 'guide.collection', 'guide.source',
+              'guide.top_navigation', 'guide.now', 'guide.time', 'guide.collection', 'guide.source', 'guide.origin_labels',
               'view.search', 'recording.status', 'guide.manual_timer', 'programme.tools',
               'guide.channel_preferences', 'sources.inspect', 'series.manager',
               'guide.previous', 'guide.next', 'view.settings', 'developer.menu'),
@@ -52,7 +53,7 @@ MORE_COMMANDS = {
 SELECTION_COMMANDS = frozenset(('selection.activate', 'selection.open', 'selection.info', 'window.actions',
                                 'playback.play', 'playback.resume', 'recording.schedule', 'recording.status', 'programme.tools',
                                 'search.reveal', 'series.manager', 'dvr.manage', 'dvr.advanced', 'dvr.status',
-                                'guide.info', 'guide.record', 'guide.other_times', 'guide.episodes', 'guide.more'))
+                                'guide.info', 'guide.record', 'guide.pass_check', 'guide.other_times', 'guide.episodes', 'guide.library', 'guide.more'))
 
 
 def more_entries(w):
@@ -60,7 +61,7 @@ def more_entries(w):
               if intent.context[0] is w._chrome.layout}
     disconnected = w._live_session is None or w._development_blocked is not None
     pane = w.view == 'Guide' and w._chrome.guide_region == 'pane'
-    codes = (*MORE_COMMANDS[w.view], 'window.back') if pane else MORE_COMMANDS[w.view]
+    codes = ('guide.pass_check', *MORE_COMMANDS[w.view], 'window.back') if pane else MORE_COMMANDS[w.view]
     for code in codes:
         if pane and code in ('selection.open', 'playback.play', 'recording.schedule', 'recording.status'):
             continue
@@ -141,19 +142,39 @@ def command_label(w, code):
         return 'dashboard_configure'
     if code == 'guide.top_navigation':
         return label if view == 'Guide' else None
+    if code == 'guide.library':
+        return label if view == 'Guide' and w._chrome.guide_region == 'pane' and w._guide_input.copy_proof() else None
     if code == 'guide.episodes':
         if view != 'Guide' or w._chrome.guide_region != 'pane':
             return None
         return label if w._guide_input.series_proof() is not None else None
-    if code in ('guide.info', 'guide.record', 'guide.other_times', 'guide.more'):
+    if code in ('guide.info', 'guide.record', 'guide.pass_check', 'guide.other_times', 'guide.more'):
         if view != 'Guide' or w._chrome.guide_region != 'pane':
             return None
         if code == 'guide.more':
             return label
         event = w.selected_indexed_event()
-        if code == 'guide.record':
+        if code in ('guide.record', 'guide.pass_check'):
+            from .dvr_write_controls import RECORD_CANCEL, PASS_REMOVE
             action = w._recording_ui.pane_action(event)
-            return action.label if action.enabled else None
+            if not action.enabled:
+                return None
+            is_series = event is not None and event.facts.kind == 'series'
+            can_cancel = w.dvr_write_allowed(RECORD_CANCEL)
+            scope_unknown = action.reason == 'guide_record_scope_unverified'
+            if code == 'guide.pass_check':
+                # This deliberately advertises a lookup, not an operation.
+                if (is_series and w.dvr_write_allowed(PASS_REMOVE) and
+                        (scope_unknown or (action.job_id is not None and not can_cancel))):
+                    return label
+                return None
+            if action.reason:
+                return None
+            if action.job_id is not None:
+                if not can_cancel:
+                    return None
+                return 'guide_recording_options' if is_series else action.label
+            return action.label
         if event is not None:
             return info_label(event) if code == 'guide.info' else label
         # Preserve access to the Guide's existing station/gap information.
@@ -163,7 +184,7 @@ def command_label(w, code):
             return None
         if code in ('guide.time', 'guide.collection', 'guide.manual_timer') and not w._guide_runtime.ready:
             return None
-        if code == 'guide.source' and (w._live_session is None or not w._guide_runtime.ready):
+        if code in ('guide.source', 'guide.origin_labels') and (w._live_session is None or not w._guide_runtime.ready):
             return None
         if code == 'guide.now' and w._route.parent == 'Search':
             if not w._guide_runtime.ready:
@@ -307,10 +328,14 @@ def _execute_workflow(w, gui, selected, origin):
         w._details(allow_search_action=selected != 'selection.info', origin=origin)
     elif selected == 'guide.record':
         w._recording_ui.request_pane()
+    elif selected == 'guide.pass_check':
+        w._recording_ui.request_pass_check()
     elif selected == 'guide.other_times':
         show_other_times(w, gui)
     elif selected == 'guide.episodes':
         open_episodes(w, gui)
+    elif selected == 'guide.library':
+        open_library(w, gui)
     elif selected == 'kodi.favourites':
         dialog = dialog_for(w, gui)
         entries = (('Guide', 'guide'), ('Recordings', 'recordings'))
@@ -377,6 +402,9 @@ def _execute_workflow(w, gui, selected, origin):
         choose_group(w, gui)
     elif selected == 'guide.source':
         choose_source(w, gui)
+    elif selected == 'guide.origin_labels':
+        from .guide_origin_labels import manage
+        manage(w, gui)
     elif selected == 'guide.now':
         w._jump_time(w.utc_now() if w._live_session is not None else w.repository.now)
     elif selected == 'guide.time':

@@ -355,7 +355,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
                    'playback_start_windowed', 'guide_local_library_match', *WRITE_KEYS)
         if key not in (*toggles, 'server_origin', 'server_expected_version',
                        'dashboard_refresh_minutes', 'hub_startup_view', 'hub_channel_preferences',
-                       'hub_theme', 'hub_guide_source'):
+                       'hub_theme', 'hub_guide_source', 'hub_guide_origin_labels'):
             raise ValueError("Unknown owned setting")
         if self._addon is None:
             return False if key in toggles else ""
@@ -388,6 +388,11 @@ class ChannelsWindow(xbmcgui.WindowXML):
         self._dispatcher.assert_owner()
         return (not self._closed and self._addon is not None
                 and self._addon.setSettingString('hub_guide_source', value) is True)
+
+    def save_guide_origin_labels(self, value):
+        self._dispatcher.assert_owner()
+        return (not self._closed and self._addon is not None
+                and self._addon.setSettingString('hub_guide_origin_labels', value) is True)
 
     def t(self, key: str, **values: object) -> str:
         return text(self.strings, key, **values)
@@ -440,8 +445,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
             origin = self.get_setting("server_origin")
             if type(origin) is not str:
                 return None
-            # Both entry points accept the same forms. Normalize in memory only;
-            # legacy persisted per-build pins remain ignored, never rewritten.
+            # Normalize only in memory; ignore legacy build pins.
             return DevelopmentConfig.from_address(origin)
         except (MetadataError, ValueError, RuntimeError, AttributeError, TypeError):
             return None
@@ -535,8 +539,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
         self._dvr.reset()
 
     def _clear_search_cache(self) -> None:
-        # Runtime holds immutable source/records on worker until commit. Normal
-        # metadata refresh preserves query, airing bookmark and cursor.
+        # Refresh preserves the query and Guide bookmark.
         self._search_index = None
         self._search_snapshot = None
         self._search_channels = None
@@ -570,8 +573,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
         if self._development_blocked is not None or self._guide_runtime._mode is not None:
             return
         if self._route.parent == 'Search':
-            # A drill-in browses the shared accepted horizon without replacing
-            # the product behind Search or the primary Guide bookmark.
+            # Drill-in preserves Search and the main Guide bookmark.
             if self._guide_runtime.ready:
                 self.guide.jump(anchor)
             return
@@ -581,8 +583,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
                 self._request_live(anchor)
         else:
             if self._live_session is not None and not self._guide_runtime.ready:
-                # Metadata already names this horizon, but adoption still owns
-                # the final cursor. Replace the previous request's anchor.
+                # Replace the pending adoption anchor.
                 self._intended_anchor = anchor
             self.guide.jump(anchor)
 

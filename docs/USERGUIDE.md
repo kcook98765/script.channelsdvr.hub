@@ -97,7 +97,10 @@ return to Dashboard and stale statistics with automatic refresh disabled still w
   If a local copy is verified, press **Right** for **Kodi library copies…**
   to view or explicitly play the match. TV episodes never fall back to a
   same-title movie. **Episodes** opens the Kodi series list if the show is
-  matched. Library copies are separate from DVR recordings and live TV.
+  matched. A small blue plus marks a Kodi match; a red minus marks no match.
+  The short **Library** button opens the verified copy’s Kodi information
+  without playing it. Inapplicable buttons are hidden. Library copies are
+  separate from DVR recordings and live TV.
 - Browse recordings by show, season and episode, Recent or Movies, or search
   loaded data locally. DVR, Imported and Unknown provenance stay distinct.
 - **OK opens details by default in the Library.** An explicit Play action can
@@ -294,3 +297,20 @@ It does not send titles to Channels or a web service, change your library,
 or open media. The hint clears when you move away from the programme.
 To turn it off, use **Settings → Kodi add-on preferences → Appearance →
 Guide: check Kodi library**.
+
+### Show original providers in a custom Guide lineup
+
+In the listings select a programme, open **… → Original source labels**,
+then choose **Import original source labels…** and select a JSON map.
+Rows with exact lineup, channel ID and number matches show the imported
+display name. Other rows still show the normal DVR source. The active Guide
+filter, other Hub views and playback and recording routing are unchanged.
+Choose **Restore DVR source names** in the same menu to remove the labels.
+
+A map contains only display data, for example:
+```json
+{"schema":1,"lineup":"M3U-Example","channels":[{"id":"alias101","number":"101","label":"HDHomeRun"}]}
+```
+Import it while connected to its DVR. The file must match that DVR's channel
+catalog, and Hub will not show it on another server. If you rebuild or remap
+the lineup, regenerate and reimport its labels. Do not add URLs or credentials.
