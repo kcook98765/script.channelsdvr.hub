@@ -2,7 +2,7 @@
 from dataclasses import dataclass
 from threading import Event, Thread
 
-from .guide_library_match import EPISODES, MOVIES, SHOWS, _clean, _key, _library_rows, rpc_result
+from .guide_library_match import EPISODES, SHOWS, _clean, _key, _library_rows, movie_evidence, rpc_result
 from .pass_browser import display_text
 from .ui_menu import command, select
 from .ui_modal import dialog_for, modal_input
@@ -17,6 +17,7 @@ class LibraryCopy:
     show: str = ''
     season: int | None = None
     episode: int | None = None
+    original_title: str = ''
 
     @property
     def field(self):
@@ -37,8 +38,9 @@ def _number(row, key, low, high):
     return n if type(n) is int and low <= n <= high else None
 
 
-def _movie(row):
-    return LibraryCopy(_clean(row['title']), row['movieid'], year=_number(row, 'year', 1, 9999))
+def _movie(row, original_title=''):
+    return LibraryCopy(_clean(row['title']), row['movieid'],
+                       year=_number(row, 'year', 1, 9999), original_title=original_title)
 
 
 def _episode(row, show, show_id):
@@ -48,17 +50,15 @@ def _episode(row, show, show_id):
                        season=_number(row, 'season', 0, 9999), episode=_number(row, 'episode', 0, 9999))
 
 
-def candidates(rpc, title, subtitle):
-    """Exact title only; all candidates require an explicit human choice to play."""
+def candidates(rpc, title, subtitle, release_year=None):
+    """All candidates require an explicit human choice to play."""
     title, subtitle = _clean(title), _clean(subtitle)
     if not title:
         return (), 'local_match_unavailable'
     shows, total = _library_rows(rpc, SHOWS, title)
     if total > len(shows):
         return (), 'library_copy_too_many'
-    if shows or (subtitle and _key(subtitle) != _key(title)):
-        if not shows:
-            return (), 'library_copy_none'
+    if shows:
         if not subtitle or _key(subtitle) == _key(title):
             return (), 'library_copy_show_only'
         copies = []
@@ -69,10 +69,10 @@ def candidates(rpc, title, subtitle):
                 return (), 'library_copy_too_many'
             copies.extend(_episode(row, show['title'], show['tvshowid']) for row in rows)
         return tuple(copies), 'library_copy_show_only'
-    rows, total = _library_rows(rpc, MOVIES, title, extra=('year',), cap=6)
-    if total > len(rows):
-        return (), 'library_copy_too_many'
-    return tuple(_movie(row) for row in rows), 'library_copy_none'
+    movies = movie_evidence(rpc, title, release_year)
+    if movies.incomplete or movies.uncertain or movies.show_collision:
+        return (), 'local_match_unavailable'
+    return tuple(_movie(row, alias) for row, alias in movies.matches), 'library_copy_none'
 
 
 def current_copy(rpc, copy, *, plot=False):
@@ -82,13 +82,16 @@ def current_copy(rpc, copy, *, plot=False):
                               'VideoLibrary.GetMovieDetails', 'moviedetails', ['title', 'year'])
     if plot:
         properties.append('plot')
+    if copy.original_title:
+        properties.append('originaltitle')
     result = rpc_result(rpc, method, {copy.field: copy.ident, 'properties': properties})
     row = result.get(key) if isinstance(result, dict) else None
     if (not isinstance(row, dict) or type(row.get(copy.field)) is not int or row[copy.field] != copy.ident
             or _key(row.get('title')) != _key(copy.title)
             or (episode and _key(row.get('showtitle')) != _key(copy.show))):
         raise ValueError('library copy changed')
-    fresh = (_episode(row, copy.show, copy.show_id) if episode else _movie(row))
+    alias = _clean(row.get('originaltitle')) if copy.original_title else ''
+    fresh = (_episode(row, copy.show, copy.show_id) if episode else _movie(row, alias))
     if fresh != copy:
         raise ValueError('library copy changed')
     return row.get('plot') if plot else True
@@ -126,7 +129,8 @@ class LibraryActions:
     def preview(self, w, event):
         if not callable(self.rpc):
             return ()
-        result = self._read(w, lambda rpc: candidates(rpc, event.title, event.episode_title))
+        result = self._read(w, lambda rpc: candidates(
+            rpc, event.title, event.episode_title, event.facts.release_year))
         return result[0] if result is not None else ()
 
     def show(self, w, gui, copies, current):

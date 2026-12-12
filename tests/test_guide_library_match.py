@@ -3,23 +3,23 @@ from types import SimpleNamespace
 import unittest
 
 from channels_dvr.guide_library_match import IdleLibraryMatch, _query, lookup, MOVIES, SHOWS, EPISODES
-from channels_dvr.models import ChannelKey, Event
+from channels_dvr.models import AiringFacts, ChannelKey, Event
 
 
 COLLECTIONS = {SHOWS: ('tvshows', 'tvshowid'), MOVIES: ('movies', 'movieid'),
                EPISODES: ('episodes', 'episodeid')}
 
 
-def item(title, start=1, subtitle=''):
+def item(title, start=1, subtitle='', year=None):
     return Event(str(start), ChannelKey('test', 'source', 'one'), start, start+60, title,
-                 episode_title=subtitle)
+                 episode_title=subtitle, facts=AiringFacts(release_year=year))
 
 
 class Rpc:
-    def __init__(self, entries=None, *, bad=None):
+    def __init__(self, entries=None, *, bad=None, aliases=True, unfiltered=False):
         self.entries = entries or {}
         self.calls = []
-        self.bad = bad
+        self.bad, self.aliases, self.unfiltered = bad, aliases, unfiltered
 
     def __call__(self, source):
         req = json.loads(source)
@@ -28,27 +28,37 @@ class Rpc:
         collection, field = COLLECTIONS[method]
         if method == self.bad:
             return json.dumps({'id': req['id'], 'error': {'message': 'private'}})
-        values = self.entries.get((method, params['filter']['value']), ())
+        search = params['filter']
+        field_name, value = search['field'], search['value'].casefold()
+        if field_name == 'originaltitle' and not self.aliases:
+            return json.dumps({'id': req['id'], 'error': {'code': -32602}})
+        rows = []
+        for n, source in enumerate(self.entries.get(method, ()), 1):
+            row = dict(source) if isinstance(source, dict) else {'title': source}
+            text = row.get(field_name, '').casefold()
+            if self.unfiltered or (value in text if search['operator'] == 'contains' else value == text):
+                rows.append({field: n} | {k: v for k, v in row.items() if k in params['properties']})
+        cap = params['limits']['end']
         return json.dumps({'jsonrpc': '2.0', 'id': req['id'], 'result': {
-            collection: [{'title': title, field: n} for n, title in enumerate(values[:2], 1)],
-            'limits': {'start': 0, 'end': min(len(values), 2), 'total': len(values)}}})
+            collection: rows[:cap],
+            'limits': {'start': 0, 'end': min(len(rows), cap), 'total': len(rows)}}})
 
 
 class LibraryLookupTests(unittest.TestCase):
     def test_single_movie_no_title_and_cross_type_collisions(self):
-        self.assertEqual(lookup(Rpc({(MOVIES, 'Harbor'): ['Harbor']}), 'Harbor', ''),
+        self.assertEqual(lookup(Rpc({MOVIES: ['Harbor']}), 'Harbor', ''),
                          'local_match_movie')
         self.assertEqual(lookup(Rpc(), 'Unseen', ''), 'local_match_none')
-        self.assertEqual(lookup(Rpc({(MOVIES, 'Harbor'): ['Harbor'], (SHOWS, 'Harbor'): ['Harbor']}),
+        self.assertEqual(lookup(Rpc({MOVIES: ['Harbor'], SHOWS: ['Harbor']}),
                                 'Harbor', ''), 'local_match_ambiguous')
-        self.assertEqual(lookup(Rpc({(MOVIES, 'Harbor'): ['Harbor']*99}), 'Harbor', ''),
+        self.assertEqual(lookup(Rpc({MOVIES: ['Harbor']*2}), 'Harbor', ''),
                          'local_match_ambiguous')
 
     def test_episode_lookup_is_scoped_and_distinct_from_show_title(self):
-        rpc = Rpc({(SHOWS, 'Harbor'): ['Harbor'], (EPISODES, 'Pilot'): ['Pilot']})
+        rpc = Rpc({SHOWS: ['Harbor'], EPISODES: ['Pilot']})
         self.assertEqual(lookup(rpc, 'Harbor', 'Pilot'), 'local_match_episode')
-        self.assertEqual([r['method'] for r in rpc.calls], [SHOWS, MOVIES, EPISODES])
-        for req in rpc.calls:
+        self.assertEqual([r['method'] for r in rpc.calls], [SHOWS, MOVIES, MOVIES, EPISODES])
+        for req in (rpc.calls[0], rpc.calls[-1]):
             params = req['params']
             self.assertEqual(params['properties'], ['title'])
             self.assertEqual(params['limits'], {'start': 0, 'end': 2})
@@ -59,7 +69,7 @@ class LibraryLookupTests(unittest.TestCase):
         self.assertEqual(rpc.calls[-1]['params']['tvshowid'], 1)
         self.assertEqual(lookup(rpc, 'Harbor', 'Missing episode'), 'local_match_show')
         self.assertEqual(lookup(rpc, 'Harbor', 'Harbor'), 'local_match_show')
-        self.assertEqual(lookup(Rpc({(SHOWS, 'Harbor'): ['Harbor'], (EPISODES, 'Pilot'): ['Pilot']*2}),
+        self.assertEqual(lookup(Rpc({SHOWS: ['Harbor'], EPISODES: ['Pilot']*2}),
                                 'Harbor', 'Pilot'), 'local_match_ambiguous')
 
     def test_unsupported_methods_malformed_or_inexact_results_fail_closed(self):
@@ -67,17 +77,79 @@ class LibraryLookupTests(unittest.TestCase):
             with self.assertRaises(KeyError):
                 _query(lambda _: self.fail('RPC called'), method, 'Title')
         self.assertEqual(lookup(Rpc(bad=MOVIES), 'Harbor', ''), 'local_match_unavailable')
-        self.assertEqual(lookup(Rpc({(MOVIES, 'Harbor'): ['Other']}), 'Harbor', ''),
+        self.assertEqual(lookup(Rpc({SHOWS: ['Other']}, unfiltered=True), 'Harbor', ''),
                          'local_match_unavailable')
         self.assertEqual(lookup(lambda _: 'x'*32769, 'Title', ''), 'local_match_unavailable')
         self.assertEqual(lookup(lambda _: '[]', 'Title', ''), 'local_match_unavailable')
+
+    def test_movie_variants_share_the_same_evidence_in_guide_and_details(self):
+        from channels_dvr.guide_library_actions import candidates
+
+        for title, year, movies, expected in (
+            ('Crimson Harbor (2025)', None, [{'title': 'Crimson Harbor', 'year': 2025}], 1),
+            ('Crimson Harbor', None, [{'title': 'Crimson Harbor [2025]'}], 1),
+            ('Zuq (2025)', None, [{'title': 'Zuq', 'year': 2025}], 1),
+            ('Harbor: Frost', 2025, [{'title': 'Harbor – Frost', 'year': 2025}], 1),
+            ('Harbor: Frost', 2025, [{'title': 'Harbor - Frostbite', 'year': 2025}], 0),
+            ('Harbor: Frost', 2025, [{'title': 'Harbor Frost', 'year': 2025}], 0),
+            ('Harbor: Frost', 2025, [{'title': 'Harbor - Frost', 'year': 1970}], 0),
+            ('Harbor (2025)', None, [{'title': 'Harbor (2025)', 'year': 1970}], 0),
+            ('Harbor', 2025, [{'title': 'Bahía', 'originaltitle': 'Harbor', 'year': 2025}], 1),
+            ('Harbor', 2025, [{'title': 'Bahía', 'originaltitle': 'Harbor', 'year': 1970}], 0),
+            ('Harbor', 2025, [{'title': 'Harbor', 'originaltitle': 'Harbor (1970)', 'year': 2025}], 0),
+            ('Harbor', None, [{'title': 'Harbor', 'originaltitle': 'Harbor'}], 1),
+        ):
+            with self.subTest(title=title, year=year, movies=movies):
+                rpc = Rpc({MOVIES: movies})
+                self.assertEqual(lookup(rpc, title, 'Broadcaster caption', release_year=year),
+                                 'local_match_movie' if expected else 'local_match_none')
+                copies, _ = candidates(rpc, title, 'Broadcaster caption', year)
+                self.assertEqual(len(copies), expected)
+                for request in rpc.calls:
+                    if request['method'] == MOVIES:
+                        params = request['params']
+                        self.assertEqual(params['limits'], {'start': 0, 'end': 6})
+                        self.assertNotIn('file', params['properties'])
+
+    def test_missing_and_conflicting_year_evidence_stays_unverified(self):
+        self.assertEqual(lookup(Rpc({MOVIES: ['Harbor']}), 'Harbor', '', release_year=2025),
+                         'local_match_unavailable')
+        self.assertEqual(lookup(Rpc({MOVIES: ['Harbor (2025)']}), 'Harbor (2025)', '',
+                                release_year=1970), 'local_match_unavailable')
+        movies = [{'title': 'Harbor', 'year': 1970}, {'title': 'Harbor (2025)', 'year': 2025}]
+        self.assertEqual(lookup(Rpc({MOVIES: movies}), 'Harbor', ''), 'local_match_ambiguous')
+        self.assertEqual(lookup(Rpc({MOVIES: movies}), 'Harbor', '', release_year=2025), 'local_match_movie')
+        self.assertEqual(lookup(Rpc({MOVIES: movies + ['Harbor']}), 'Harbor', '', release_year=2025),
+                         'local_match_ambiguous')
+
+    def test_native_alias_rejection_and_bounded_candidate_pages(self):
+        from channels_dvr.guide_library_actions import candidates
+
+        rpc = Rpc({MOVIES: [{'title': 'Harbor', 'year': 2025}]}, aliases=False)
+        self.assertEqual(lookup(rpc, 'Harbor (2025)', ''), 'local_match_movie')
+        for count in (6, 7):
+            rpc = Rpc({MOVIES: ['Harbor Apartment']*count})
+            self.assertEqual(lookup(rpc, 'Harbor', ''), 'local_match_unavailable')
+            self.assertEqual(candidates(rpc, 'Harbor', ''), ((), 'local_match_unavailable'))
+        rpc = Rpc({MOVIES: ['Harbor_Dawn', 'HarborX%Dawn']})
+        self.assertEqual(lookup(rpc, 'Harbor_%Dawn', ''), 'local_match_none')
+        self.assertTrue(all(req['params']['filter']['value'] == 'Harbor'
+                            for req in rpc.calls if req['method'] == MOVIES))
+
+    def test_show_collision_on_movie_variant_is_not_a_movie_or_episode(self):
+        from channels_dvr.guide_library_actions import candidates
+
+        rpc = Rpc({SHOWS: ['Harbor - Frost'], MOVIES: ['Harbor: Frost (2025)']})
+        self.assertEqual(lookup(rpc, 'Harbor: Frost', 'Caption'), 'local_match_ambiguous')
+        self.assertEqual(candidates(rpc, 'Harbor: Frost', 'Caption'), ((), 'local_match_unavailable'))
+        self.assertFalse(any(req['method'] == EPISODES for req in rpc.calls))
 
 
 class IdleLookupTests(unittest.TestCase):
     def setUp(self):
         self.now = 10
         self.jobs = []
-        self.rpc = Rpc({(MOVIES, 'Harbor'): ['Harbor']})
+        self.rpc = Rpc({MOVIES: [{'title': 'Harbor', 'year': 2025}]})
         self.ui = IdleLibraryMatch(self.rpc, clock=lambda: self.now, start=self.jobs.append)
 
     def wait(self):
@@ -97,13 +169,20 @@ class IdleLookupTests(unittest.TestCase):
         self.assertFalse(self.ui.poll(item('Harbor', 2)))
         self.wait()
         self.assertEqual(self.ui.poll(item('Harbor', 2)), 'local_match_movie')
-        self.assertEqual(len(self.rpc.calls), 2)
+        self.assertEqual(len(self.rpc.calls), 3)
         self.now += 70
         self.ui.poll(None)
         self.ui.poll(event)
         self.wait()
         self.ui.poll(event)
         self.assertEqual(len(self.jobs), 1)
+
+    def test_release_year_is_part_of_the_idle_cache_key(self):
+        for year, expected in ((2025, 'local_match_movie'), (1970, 'local_match_none')):
+            event = item('Harbor', year=year)
+            self.assertFalse(self.ui.poll(event, quiet_elapsed=True))
+            self.jobs.pop()()
+            self.assertEqual(self.ui.poll(event), expected)
 
     def test_focus_loss_cancels_worker_and_prevents_more_reads(self):
         event = item('Harbor')

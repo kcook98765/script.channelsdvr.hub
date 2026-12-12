@@ -1,8 +1,11 @@
 from dataclasses import replace
 import json
+from types import SimpleNamespace
 import unittest
+from unittest.mock import Mock, patch
 
-from channels_dvr.guide_library_actions import LibraryCopy, candidates, current_copy
+from channels_dvr.guide_library_actions import LibraryActions, LibraryCopy, candidates, current_copy
+from channels_dvr.ui_text import FALLBACK
 
 
 def fake(shows=(), movies=(), episodes=(), detail=None):
@@ -17,6 +20,11 @@ def fake(shows=(), movies=(), episodes=(), detail=None):
             key, rows = {'GetTVShows': ('tvshows', shows), 'GetMovies': ('movies', movies),
                          'GetEpisodes': ('episodes', episodes)}[method]
             assert 'file' not in p['properties']
+            if method == 'GetMovies':
+                scope = p['filter']
+                rows = [row for row in rows if (
+                    scope['value'] in row.get(scope['field'], '') if scope['operator'] == 'contains'
+                    else scope['value'] == row.get(scope['field'], ''))]
             cap = p['limits']['end']
             output = {key: list(rows[:cap]), 'limits': {'start': 0, 'end': min(cap, len(rows)), 'total': len(rows)}}
         return json.dumps({'id': 1, 'result': output})
@@ -29,7 +37,7 @@ class CopyTests(unittest.TestCase):
         copies, _ = candidates(fake(movies=rows), 'Same', '')
         self.assertEqual(copies, (LibraryCopy('Same', 2, 1970), LibraryCopy('Same', 3, 2025)))
         copies, status = candidates(fake(movies=[dict(row, movieid=i) for i, row in enumerate(rows*4, 1)]), 'Same', '')
-        self.assertEqual((copies, status), ((), 'library_copy_too_many'))
+        self.assertEqual((copies, status), ((), 'local_match_unavailable'))
 
     def test_matching_show_never_plays_homonym_movie_or_arbitrary_episode(self):
         show = {'tvshowid': 1, 'title': 'Same'}
@@ -37,7 +45,7 @@ class CopyTests(unittest.TestCase):
         row = {'title': 'Pilot', 'episodeid': 2, 'tvshowid': 1, 'season': 1, 'episode': 2}
         rpc = fake(shows=[show], movies=[movie], episodes=[row])
         self.assertEqual(candidates(rpc, 'Same', ''), ((), 'library_copy_show_only'))
-        self.assertEqual(candidates(fake(movies=[movie]), 'Same', 'Pilot'), ((), 'library_copy_none'))
+        self.assertEqual(candidates(fake(movies=[movie]), 'Same', 'Pilot')[0], (LibraryCopy('Same', 2),))
         copies, _ = candidates(rpc, 'Same', 'Pilot')
         self.assertEqual(copies, (LibraryCopy('Pilot', 2, show_id=1, show='Same', season=1, episode=2),))
         with self.assertRaises(ValueError):
@@ -51,17 +59,61 @@ class CopyTests(unittest.TestCase):
         for changed in (replace(movie, ident=1), replace(movie, year=2025), replace(movie, title='Other')):
             with self.subTest(changed=changed), self.assertRaises(ValueError):
                 current_copy(fake(detail=row), changed)
+        self.assertEqual(candidates(fake(movies=[row]), 'Same!', ''), ((), 'library_copy_none'))
+
+    def test_alias_requires_reconfirmation_by_movie_id(self):
+        row = {'title': 'Bahía', 'originaltitle': 'Moon Harbor', 'movieid': 2, 'year': 2025}
+        copies, _ = candidates(fake(movies=[row]), 'Moon Harbor', 'Caption', 2025)
+        self.assertEqual(copies, (LibraryCopy('Bahía', 2, 2025, original_title='Moon Harbor'),))
+        calls = []
+
+        def rpc(raw):
+            calls.append(json.loads(raw))
+            return fake(detail=row)(raw)
+
+        self.assertIs(current_copy(rpc, copies[0]), True)
+        self.assertEqual([(c['method'], c['params']) for c in calls], [
+            ('VideoLibrary.GetMovieDetails', {'movieid': 2, 'properties': ['title', 'year', 'originaltitle']})
+        ])
         with self.assertRaises(ValueError):
-            candidates(fake(movies=[row]), 'Same!', '')
+            current_copy(fake(detail=dict(row, originaltitle='Another Harbor')), copies[0])
+
+    def test_fallback_playback_requires_choice_and_fresh_evidence(self):
+        row = {'title': 'Bahía', 'originaltitle': 'Moon Harbor', 'movieid': 2, 'year': 2025}
+        copies, _ = candidates(fake(movies=[row]), 'Moon Harbor', '', 2025)
+        for decision, original_title, methods in (
+            (-1, 'Moon Harbor', []),
+            (1, 'Another Harbor', ['VideoLibrary.GetMovieDetails']),
+            (1, 'Moon Harbor', ['VideoLibrary.GetMovieDetails', 'Player.Open']),
+        ):
+            with self.subTest(decision=decision, original_title=original_title):
+                calls = []
+
+                def rpc(raw):
+                    request = json.loads(raw)
+                    calls.append(request)
+                    if request['method'] == 'Player.Open':
+                        return json.dumps({'id': 1, 'result': 'OK'})
+                    return fake(detail=dict(row, originaltitle=original_title))(raw)
+
+                window = SimpleNamespace(_dispatcher=SimpleNamespace(assert_owner=Mock()),
+                                         _owns_playback_foreground=lambda: True,
+                                         strings=FALLBACK, t=lambda key: FALLBACK[key])
+                dialog = Mock()
+                dialog.select.return_value = decision
+                with (patch('channels_dvr.guide_library_actions.dialog_for', return_value=dialog),
+                      patch('channels_dvr.guide_library_actions.modal_input')):
+                    result = LibraryActions(rpc).show(window, object(), copies, lambda: True)
+                self.assertEqual([call['method'] for call in calls], methods)
+                if 'Player.Open' in methods:
+                    self.assertIs(result, True)
+                    self.assertEqual(calls[-1]['params'], {'item': {'movieid': 2}})
 
 
 class DetailsLinkTests(unittest.TestCase):
     def test_match_only_link_and_back_returns_to_details(self):
-        from types import SimpleNamespace
-        from unittest.mock import Mock, patch
         from channels_dvr.event_details_ui import show_event_details
         from channels_dvr.models import ChannelKey, Event
-        from channels_dvr.ui_text import FALLBACK
         event = Event('a', ChannelKey('server', 'source', 'one'), 100, 200, 'Same')
         for possible in ((), (LibraryCopy('Same', 3, 1970),)):
             library = SimpleNamespace(preview=Mock(return_value=possible), show=Mock(return_value=False))
