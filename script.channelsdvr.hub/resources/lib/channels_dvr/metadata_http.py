@@ -233,8 +233,8 @@ class ChannelsMetadataClient:
                 raise MetadataError("invalid_argument") from None
             query = {"time": params["time_s"], "duration": 1800, "raw": "false"}
         elif operation == "guide_xmltv":
-            # An explicit extended request only. Restrict work to 24h through 14 days.
-            if set(params) != {"duration"} or not _integer(params["duration"], 86400, 1209600):
+            # An explicit extended request only. Restrict work to 1h through 14 days.
+            if set(params) != {"duration"} or not _integer(params["duration"], 3600, 1209600):
                 raise MetadataError("invalid_argument") from None
             query = {"duration": params["duration"]}
         elif operation == "files_page":

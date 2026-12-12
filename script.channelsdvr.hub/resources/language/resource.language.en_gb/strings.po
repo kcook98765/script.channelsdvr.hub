@@ -3176,7 +3176,7 @@ msgid "Searching the DVR’s exported listings across all channels. Back cancels
 msgstr ""
 
 msgctxt "#31313"
-msgid "Could not read a bounded DVR guide export. The loaded Guide results are still available."
+msgid "Could not read the DVR guide export. You can still review results from the loaded Guide."
 msgstr ""
 
 msgctxt "#31314"
@@ -3197,6 +3197,10 @@ msgstr ""
 
 msgctxt "#31318"
 msgid "No verified alternate airings were found in this export."
+msgstr ""
+
+msgctxt "#31319"
+msgid "The larger export was too big, so this search requested a shorter range ({hours}h)."
 msgstr ""
 
 msgctxt "#31320"
