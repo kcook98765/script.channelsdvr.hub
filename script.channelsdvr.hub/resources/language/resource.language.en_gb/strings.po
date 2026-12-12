@@ -3298,3 +3298,15 @@ msgstr ""
 msgctxt "#31345"
 msgid "Manual only"
 msgstr ""
+
+msgctxt "#31360"
+msgid "Show clock in Hub header"
+msgstr ""
+
+msgctxt "#31361"
+msgid "Show temperature in Hub header"
+msgstr ""
+
+msgctxt "#31362"
+msgid "Use current temperature and units from Kodi Weather. Hidden when weather data is unavailable."
+msgstr ""

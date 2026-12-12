@@ -224,7 +224,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
                 self._hub_session.note_input(previous)
                 self._guide_input.publish_grid()
         if not self._closed:
-            self._guide_input.flush_grid()  # Before worker publications can replace the current grid.
+            self._guide_input.flush_grid()
             changed = self._guide_runtime.poll()
             if self.initialized:
                 changed = self._hub_session.poll() or changed
@@ -356,13 +356,13 @@ class ChannelsWindow(xbmcgui.WindowXML):
 
     def get_setting(self, key: str) -> str | bool:
         toggles = ('development_metadata_enabled', 'ShowDeveloperTools',
-                   'playback_start_windowed', 'guide_local_library_match', *WRITE_KEYS)
+                   'playback_start_windowed', 'guide_local_library_match', 'hub_header_clock', 'hub_header_temperature', *WRITE_KEYS)
         if key not in (*toggles, 'server_origin', 'server_expected_version',
                        'dashboard_refresh_minutes', 'guide_refresh_hours', 'hub_startup_view', 'hub_channel_preferences',
                        'hub_theme', 'hub_guide_source', 'hub_guide_origin_labels'):
             raise ValueError("Unknown owned setting")
         if self._addon is None:
-            return False if key in toggles else ""
+            return key == 'hub_header_clock' if key in toggles else ""
         if key in toggles:
             return self._addon.getSettingBool(key)
         return self._addon.getSettingString(key)
@@ -1057,6 +1057,7 @@ def open_window(addon_path: str, addon: SettingsProtocol | None = None, *, start
                             time_display=TimeDisplay.from_kodi(xbmc, addon))
     window.path = addon_path
     window._addon = addon
+    window._weather = xbmc
     if start_view is None:
         window._hub_session.open_guide_shell()
     monitor = xbmc.Monitor()

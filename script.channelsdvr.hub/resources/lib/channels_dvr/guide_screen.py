@@ -19,6 +19,7 @@ from .airing_facts import subtitle_line
 from .time_display import DEFAULT as DEFAULT_TIME
 from .ui_status import STATUS_KEYS
 from .guide_local_facts import LocalFacts
+from .hub_header import paint_header
 
 TITLE, METADATA, DESCRIPTION, RANGE, NOW = range(150, 155)
 RATINGS, LOCAL_MATCH, DAY, STATION, AIRING_END, EPISODE, CLOCK, HEADING = range(157, 165)
@@ -65,6 +66,7 @@ def _set(w, ident, method, *args):
 def hide_guide(w):
     _layout_guide(w, False)
     _hide_listings(w)
+    paint_header(w)
 
 
 def prepare_guide(w):
@@ -89,7 +91,7 @@ def _hide_listings(w):
 
 def _layout_guide(w, active):
     _set(w, GUIDE_SURFACE, 'setVisible', active)
-    for ident in (109, 110):
+    for ident in (109, 110, 118):
         _set(w, ident, 'setVisible', not active)
     if active:
         region = w._chrome.guide_region
@@ -98,7 +100,7 @@ def _layout_guide(w, active):
         for ident in (GUIDE_HEADER, GUIDE_ACTIVE_TAB):
             _set(w, ident, 'setVisible', region == 'tabs')
         _set(w, HEADING, 'setPosition', 64, 32 if inset else 0)
-        _set(w, CLOCK, 'setPosition', 1512, 32 if inset else 0)
+        _set(w, CLOCK, 'setPosition', 1396, 32 if inset else 0)
         for ident in (HEADING, CLOCK):
             _set(w, ident, 'setHeight', 56 if inset else 34)
         _set(w, GUIDE_TIMELINE, 'setPosition', 64, AXIS_TOP - 3 + inset)
@@ -150,7 +152,7 @@ def paint_clock(w, *, visible=None):
     """Refresh the header clock and live marker on the owner status tick."""
     guide = w.guide
     now = w.utc_now() if w._live_session is not None else guide.repository.now
-    w._label(CLOCK, getattr(w, 'time_display', DEFAULT_TIME).clock(now, None))
+    paint_header(w)
     if visible is None:
         visible = w._render_memo.values.get((w._chrome.control(DAY), 'setVisible')) == (True,)
     x, width = None, 0

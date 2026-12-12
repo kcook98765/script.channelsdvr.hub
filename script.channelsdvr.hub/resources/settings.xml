@@ -100,6 +100,12 @@
     </category>
     <category id="appearance" label="31120">
       <group id="1">
+        <setting id="hub_header_clock" type="boolean" label="31360">
+          <level>0</level><default>true</default><control type="toggle"/>
+        </setting>
+        <setting id="hub_header_temperature" type="boolean" label="31361" help="31362">
+          <level>0</level><default>false</default><control type="toggle"/>
+        </setting>
         <setting id="hub_theme" type="string" label="31121" help="31124">
           <level>0</level>
           <default>purple</default>

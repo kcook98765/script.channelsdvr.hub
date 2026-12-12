@@ -1589,6 +1589,7 @@ class NavigationTests(unittest.TestCase):
         self.enter('Guide')
         w = self.w
         active = w._chrome.presented
+        w._addon.getSettingBool = lambda key: key == 'hub_header_clock'
         w.focus_writes.clear()
         with patch.object(w, '_live_session', object()), patch.object(w, 'utc_now', return_value=repo.now + 300) as now:
             paint_clock(w)

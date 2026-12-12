@@ -225,7 +225,7 @@ class PackageTests(unittest.TestCase):
         controls = root.findall(".//control[@id]")
         ids = [int(n.get("id")) for n in controls]
         self.assertEqual(len(ids), len(set(ids)))
-        self.assertEqual(set(ids), {100, 109, 110, 112, 113, 114, 115, 116, 117, *range(120, 132), *range(140, 144),
+        self.assertEqual(set(ids), {100, 109, 110, 112, 113, 114, 115, 116, 117, 118, *range(120, 132), *range(140, 144),
                                     *range(150, 165), *range(200, 212), *range(220, 225), 230, 231,
                                     *range(300, 314), *range(320, 323), *range(400, 406), 420,
                                     *range(450, 456), *range(460, 472)})

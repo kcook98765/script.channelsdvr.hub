@@ -2,10 +2,12 @@
 from dataclasses import dataclass, replace
 from threading import Condition, Thread
 from typing import Any
+from time import monotonic
 
 from .bookmark_storage import BookmarkReadState, BookmarkStore
 from .browser import recording_key
 from .guide import Selection
+from .hub_header import paint_header
 from .hub_bookmarks import BookmarkScope, HubBookmarks, StartupAdmission, startup_destination
 from .live_session import LiveDataSession
 from .normalization import DataState
@@ -122,6 +124,7 @@ class HubSessionUI:
     def __init__(self, window, *, worker=None) -> None:
         self.w = window
         self._worker = BookmarkWorker() if worker is None else worker
+        self._header_tick = 0.0
         self._startup = None
         self._live_hint = None
         self._guide_entry = False
@@ -236,6 +239,10 @@ class HubSessionUI:
 
     def poll(self) -> bool:
         w = self.w
+        tick = monotonic()
+        if tick >= self._header_tick:
+            self._header_tick = tick + 1
+            paint_header(w)
         binding, admission = self._source()
         self._sync_touches(binding)
         if self._binding is not None and binding != self._binding:

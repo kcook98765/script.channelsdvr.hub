@@ -80,6 +80,11 @@ save or Back to keep the current theme.
 
 ![Forest theme preview in Channels DVR Hub](script.channelsdvr.hub/resources/screenshots/theme-preview.png)
 
+**Hub header:** The clock is on by default and follows the Hub time format.
+Turn **Show clock** or **Show temperature** on or off separately in the add-on
+settings. Temperature appears only when Kodi Weather has a reading and uses
+Kodi’s temperature units.
+
 **DVR Passes:** Browse Series, Team and Advanced Passes and their status.
 Changes require a separately enabled permission and confirmation.
 
