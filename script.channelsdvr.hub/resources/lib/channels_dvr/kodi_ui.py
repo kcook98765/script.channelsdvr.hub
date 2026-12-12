@@ -1001,6 +1001,8 @@ class ChannelsWindow(xbmcgui.WindowXML):
                 moved = before != self.guide.bookmark()
                 if moved:
                     self._guide_input.hold_preview()
+                    if live_guide and action_id == RIGHT:
+                        self._guide_runtime.extend_right()
                 if defer_guide and self._guide_runtime.ready:
                     self._guide_input.grid_dirty |= moved
                     return

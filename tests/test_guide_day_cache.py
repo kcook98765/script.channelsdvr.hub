@@ -100,6 +100,30 @@ class DailyGuideTests(unittest.TestCase):
                 runtime.automatic_refresh()
         runtime.request.assert_called_once_with(NOW,focus=NOW+3600,background=True)
 
+    def test_right_preload_overlaps_the_visible_grid_before_the_edge(self):
+        w = NS(_metadata_loader=NS(work_quiet=True),
+               guide=NS(repository=NS(horizon=(NOW,NOW+DAY_SECONDS)),
+                        selection=NS(anchor=NOW+18*3600-1)))
+        runtime = GuideRuntime(w)
+        runtime._prefer_day = True
+        runtime.request = Mock()
+        with patch.object(GuideRuntime,'ready',new_callable=PropertyMock,return_value=True):
+            runtime.extend_right()
+            runtime.request.assert_not_called()
+            w.guide.selection.anchor += 1
+            runtime.extend_right()
+            runtime.request.assert_called_once_with(NOW+16*3600,focus=NOW+18*3600,background=True)
+
+    def test_repeated_right_at_pending_edge_records_at_most_one_advance(self):
+        w=NS(repository=NS(horizon=(NOW,NOW+DAY_SECONDS)),_request_live=Mock(),
+             guide=NS(selection=NS(anchor=NOW+DAY_SECONDS-1)))
+        runtime=GuideRuntime(w)
+        runtime.context=NS(staged_focus=NOW+18*3600,right_boundary=NOW+DAY_SECONDS,queued_right_from=None)
+        for _ in range(8):
+            runtime.cross_edge(False)
+        self.assertEqual(runtime.context.queued_right_from,NOW+DAY_SECONDS-1)
+        w._request_live.assert_not_called()
+
     def test_refresh_settings_are_bounded(self):
         self.assertEqual([86400, 86400, 43200, 21600, 0, 86400],
                          [refresh_interval(v) for v in ('','24','12','6','0','99999')])

@@ -296,8 +296,9 @@ verified, rather than opening Home and switching views afterward.
 Hub opens with a small two-hour window, then prepares up to 24 hours in the background.
 Moving through that window does not ask the server for each new time slot.
 **Search → Guide programmes** and the loaded part of **Other Times** use the same
-window. This is not the DVR's entire multi-day schedule. Moving beyond the
-window loads a new range. If the DVR cannot supply the wider window within the
+window. This is not the DVR's entire multi-day schedule. Moving Right near the end preloads the next range before it is needed.
+If that read is still pending, the current Guide stays in place and one
+Right press at the boundary is remembered. If the DVR cannot supply the wider window within the
 read limits, Hub falls back to its shorter Guide window.
 
 In Kodi's add-on settings under **Hub**, **Guide refresh** defaults to daily.

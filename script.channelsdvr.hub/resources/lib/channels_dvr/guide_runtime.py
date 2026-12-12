@@ -12,7 +12,7 @@ from time import monotonic
 
 from . import guide_source_filter
 from .guide import GuideController
-from .guide_limits import COMPACT_SLOTS, DAY_SLOTS, DAY_SECONDS, SLOT, refresh_interval
+from .guide_limits import COMPACT_SLOTS, DAY_BATCH, DAY_SLOTS, DAY_SECONDS, SLOT, refresh_interval
 from .guide_fixture_data import FixtureMode
 from .guide_index import IndexInput, IndexProduct, matches_input
 from .library import LibraryBrowser
@@ -30,6 +30,8 @@ from .search import SearchRetirement
 from .session import OfflineDataSession, Presentation
 from .ui_text import text
 from .time_display import DEFAULT as DEFAULT_TIME
+
+_RIGHT_OVERLAP = DAY_BATCH + 7200  # Preserve the entire visible two-hour grid.
 
 if TYPE_CHECKING:
     from .kodi_ui import ChannelsWindow
@@ -49,6 +51,8 @@ class TicketContext:
     source: IndexInput | None = None
     applied: bool = False
     staged_focus: int | None = None
+    right_boundary: int | None = None
+    queued_right_from: int | None = None
     saved_connect: object = None
     saved_developer: object = None
 
@@ -78,7 +82,7 @@ class GuideRuntime:
         self._cancelled_fixture_ticket: object | None = None
         self._request: tuple[object, DevelopmentConfig, int, int, bool] | None = None
         self._prefer_day = False
-        self._last_input = self._next_auto_check = self._next_auto_attempt = 0.0
+        self._last_input = self._next_auto_check = self._next_auto_attempt = self._next_edge_attempt = 0.0
         self._source_epoch = object()
         self._mode: tuple[str, DevelopmentConfig | None] | None = None
         self._attempted: tuple[int, int, int, int | None, tuple[int, int]] | None = None
@@ -239,6 +243,10 @@ class GuideRuntime:
         self.context = self._context(receipt) if receipt is not None else None
         if background and self.context is not None:
             self.context.staged_focus = focus
+            previous_start, previous_end = w.guide.repository.horizon
+            if (previous_end - previous_start == DAY_SECONDS
+                    and start == previous_end - _RIGHT_OVERLAP and start <= focus < previous_end):
+                self.context.right_boundary = previous_end
         else:
             session.begin(generation, start, guide_windows=slots, index_ticket=ticket)
             w._intended_anchor = focus
@@ -253,6 +261,22 @@ class GuideRuntime:
         now = w.utc_now()
         return w.guide.viewport <= now - now % SLOT and w.guide.selection.anchor <= now
 
+    def extend_right(self) -> None:
+        """Stage the next window ahead of an actual Right move, with overlap."""
+        w = self.window
+        if (not self._prefer_day or self.context is not None
+                or not self.ready or not w._metadata_loader.work_quiet):
+            return
+        start, end = w.guide.repository.horizon
+        current = w.guide.selection.anchor
+        if end - start != DAY_SECONDS or not end - DAY_BATCH <= current < end:
+            return
+        tick = monotonic()
+        if tick < self._next_edge_attempt:
+            return
+        self._next_edge_attempt = tick + 15
+        self.request(end - _RIGHT_OVERLAP, focus=current, background=True)
+
     def cross_edge(self, left: bool) -> None:
         start, end = self.window.repository.horizon
         if not left:
@@ -261,6 +285,10 @@ class GuideRuntime:
             context = self.context
             if context is None or context.staged_focus is None:
                 self.window._request_live(end)
+            elif context.right_boundary == end and context.queued_right_from is None:
+                # One explicit crossing is enough. Never replay held repeats
+                # after publishing, and don't jump if the user changed course.
+                context.queued_right_from = self.window.guide.selection.anchor
         else:
             now = self.window.utc_now()
             current_window = now - now % SLOT
@@ -448,6 +476,11 @@ class GuideRuntime:
                     current = w.guide.selection.anchor
                     begin, end = snapshot.horizon
                     w._intended_anchor = current if begin <= current < end else context.staged_focus
+                    if (context.queued_right_from is not None
+                            and current >= context.queued_right_from
+                            and context.right_boundary is not None
+                            and begin <= context.right_boundary < end):
+                        w._intended_anchor = context.right_boundary
                     w._live_session.begin(result.generation, result.requested_start,
                                           result.guide_windows, index_ticket=context.receipt.ticket)
                 if incomplete_day:
@@ -614,6 +647,8 @@ class GuideRuntime:
             w._reset_dvr()
         w.guide = controller
         if self.context is not None:
+            if self.context.right_boundary is not None:
+                self._next_edge_attempt = 0.0   # Success: allow the next advance immediately.
             # _consume's local context must not keep the old controller/maps
             # alive beyond commit and later destroy them on the owner thread.
             self.context.controller = controller
@@ -647,7 +682,7 @@ class GuideRuntime:
         self.window._intended_anchor = None
         self._mode = (kind, config)
         self._prefer_day = kind == "live"
-        self._next_auto_check = self._next_auto_attempt = 0.0
+        self._next_auto_check = self._next_auto_attempt = self._next_edge_attempt = 0.0
         # Invalidate only scalar return intent at the switch boundary. Large
         # search/index references still follow the worker retirement handoff.
         self.window._guide_return = None
