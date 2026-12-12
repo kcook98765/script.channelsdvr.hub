@@ -516,7 +516,7 @@ class PackageTests(unittest.TestCase):
                 # Full-HD gallery captures are bounded separately; no broader asset exception.
                 screenshots = {ADDON / 'resources/screenshots' / (name + '.png')
                                for name in ('guide', 'dashboard', 'theme-preview', 'passes')}
-                limit = {ADDON / 'resources/language/resource.language.en_gb/strings.po': 65 * 1024,
+                limit = {ADDON / 'resources/language/resource.language.en_gb/strings.po': 67 * 1024,
                          LIB / 'kodi_ui.py': 49 * 1024}.get(file, 256 * 1024 if file in screenshots else 49152)
                 self.assertLess(file.stat().st_size, limit, str(file.relative_to(ADDON)))
 

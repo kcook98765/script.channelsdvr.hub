@@ -15,8 +15,8 @@ from .ui_search import TABS as SEARCH_TABS
 
 CONTENT = 100
 DETAILS = 300
-GUIDE_COPY = 311
-GUIDE_ACTIONS = (306, 307, 308, 309, DETAILS, 304, GUIDE_COPY, 305)
+GUIDE_WATCH, GUIDE_RECORD, GUIDE_OTHER_TIMES, GUIDE_MORE = 301, 302, 311, 304
+GUIDE_ACTIONS = (GUIDE_WATCH, GUIDE_RECORD, GUIDE_OTHER_TIMES, DETAILS, GUIDE_MORE)
 NAV = dict(zip(range(200, 206), DESTINATIONS))
 TABS = {**RECORDINGS_TABS, **{ident: code for ident, (code, _) in DVR_TABS.items()}}
 ACTIONS = {
@@ -25,12 +25,14 @@ ACTIONS = {
     304: ('window.actions',), 305: ('window.back',),
     306: ('search.query',), 307: ('search.clear',),
     308: ('connection.configure',), 309: ('connection.connect',), 310: ('dashboard.refresh',),
-    GUIDE_COPY: ('guide.kodi_copy',),
+    GUIDE_OTHER_TIMES: ('guide.other_times',),
     **TOOLS,
 }
-VIEW_ACTIONS = {('Guide', 306): ('guide.collection',), ('Guide', 307): ('guide.time',),
-                ('Guide', 308): ('guide.now',), ('Guide', 309): ('guide.source',), ('DVR', 303): ('dvr.manage',),
-                ('DVR', 306): ('dvr.refresh',), ('Search', 304): ('search.coverage',)}
+VIEW_ACTIONS = {
+    ('Guide', GUIDE_WATCH): ('playback.play',), ('Guide', GUIDE_RECORD): ('guide.record',),
+    ('Guide', DETAILS): ('guide.info',), ('Guide', GUIDE_MORE): ('guide.more',),
+    ('DVR', 303): ('dvr.manage',), ('DVR', 306): ('dvr.refresh',), ('Search', 304): ('search.coverage',),
+}
 # Kodi Omega ActionIDs; Select is delivered by native onClick (including mouse).
 LEFT, RIGHT, UP, DOWN, PAGE_UP, PAGE_DOWN = 1, 2, 3, 4, 5, 6
 BACK, INFO, NAV_BACK, CONTEXT = 10, 11, 92, 117
@@ -150,8 +152,8 @@ class WindowChrome:
                 scope += (row.id if row else None,)
             elif w.view == 'Guide':
                 scope += (w.guide.selection, w.guide.group)
-                if code == 'guide.kodi_copy':
-                    scope += (w._guide_input.copy_proof(),)
+                if code == 'guide.record':
+                    scope += (w._recording_ui.pane_action(),)
             else:
                 scope += (w._dvr_selected,)
         product = getattr(w.guide, 'current_product', None) if w.view == 'Guide' else None
@@ -228,7 +230,7 @@ class WindowChrome:
             if self.guide_region == 'grid':
                 return CONTENT
             if self.guide_region == 'pane':
-                return DETAILS if DETAILS in self.presented else 305
+                return next((i for i in (GUIDE_WATCH, DETAILS, GUIDE_MORE) if i in self.presented), None)
         if CONTENT in self.presented:
             return CONTENT
         if self.w.view == 'DVR' and (tab := self._active_tab()) in self.presented:
@@ -278,6 +280,15 @@ class WindowChrome:
                     break
         return visible
 
+    def guide_record_changed(self):
+        if self.guide_region != 'pane' or not self.w._owns_input():
+            return False
+        current = self.presented.get(GUIDE_RECORD)
+        label = command_label(self.w, 'guide.record')
+        if current is None or label is None:
+            return current is not None or label is not None
+        return not current.matches(self._activation(GUIDE_RECORD, 'guide.record', label))
+
     def render(self, gui=None, plan=()):
         w = self.w
         guide = w.view == 'Guide'
@@ -288,10 +299,13 @@ class WindowChrome:
         spacing, width = (290, 280) if len(rail) <= 6 else (252, 242)
         disabled = {}
         if pane:
-            rail = tuple(i for i in GUIDE_ACTIONS if i != GUIDE_COPY or i in available)
+            rail = GUIDE_ACTIONS
             disabled = {i: LABELS[VIEW_ACTIONS.get(('Guide', i), ACTIONS[i])[0]]
                         for i in rail if i not in available}
-            spacing = (GUIDE_ACTION_RIGHT - GUIDE_ACTION_LEFT + 8) // len(rail)
+            if GUIDE_WATCH in disabled:
+                disabled[GUIDE_WATCH] = 'guide_watch'
+            more_width = 84
+            spacing = (GUIDE_ACTION_RIGHT - GUIDE_ACTION_LEFT - more_width) // (len(rail) - 1)
             width = spacing - 8
         active_tab = self._active_tab()
         for ident in (*NAV, *TABS, *ACTIONS):
@@ -307,7 +321,8 @@ class WindowChrome:
                     left, top, height = ((GUIDE_ACTION_LEFT, GUIDE_ACTION_TOP, GUIDE_ACTION_HEIGHT)
                                          if guide else (80, 1000, 50))
                     required.extend((('setPosition', (left + rail.index(ident)*spacing, top)),
-                                     ('setWidth', (width,)), ('setHeight', (height,))))
+                                     ('setWidth', (more_width if pane and ident == GUIDE_MORE else width,)),
+                                     ('setHeight', (height,))))
                 if ident in NAV:
                     left, top, step, nav_width = ((GUIDE_NAV_LEFT, GUIDE_NAV_TOP, GUIDE_NAV_STEP, GUIDE_NAV_WIDTH)
                                                    if guide else (80, 110, 296, 280))
@@ -357,7 +372,7 @@ class WindowChrome:
                 state[ident] = ButtonActivation(ident, 'selection.hit', '', scope, anchor.snapshot, anchor.channels, hit.key)
         self.presented = MappingProxyType(state)
         self.selection = anchor
-        # An expired copy or loading snapshot can withdraw a focused action.
+        # A changed job or loading snapshot can withdraw a focused action.
         # Only recover within the current pane, never across an owned modal.
         if pane and previous_focus in ACTIONS and previous_focus not in state and w._owns_input():
             self.initialize_focus()
@@ -365,7 +380,7 @@ class WindowChrome:
     def _focus_guide_pane(self):
         if self.w.view != 'Guide' or command_label(self.w, 'selection.open') is None:
             return False
-        self.show_guide_region('pane', DETAILS)
+        self.show_guide_region('pane', None)
         return True
 
     def click(self, activation, gui):
@@ -427,7 +442,9 @@ class WindowChrome:
                     return True
             if (action not in (PAGE_UP, PAGE_DOWN)
                     or (focus == CONTENT and (self.w.view != 'Guide' or self.guide_region == 'grid'))):
-                execute_command(self.w, gui, SHORTCUTS[action], origin=focus)
+                code = ('guide.info' if action == INFO and self.w.view == 'Guide'
+                        and self.guide_region == 'pane' else SHORTCUTS[action])
+                execute_command(self.w, gui, code, origin=focus)
             return True
         if action not in (LEFT, RIGHT, UP, DOWN):
             return False

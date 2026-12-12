@@ -1,0 +1,139 @@
+"""Synthetic contracts for the Guide programme pane and its write boundary."""
+from dataclasses import replace
+from types import SimpleNamespace
+import unittest
+from unittest.mock import Mock, patch
+
+from channels_dvr.guide_index import IndexInput, build_index
+from channels_dvr.guide_programme_ui import info_label, show_other_times
+from channels_dvr.guide_projection import ChannelProjection
+from channels_dvr.guide_recording import recording_action
+from channels_dvr.metadata_models import guide_window
+from channels_dvr.models import AiringFacts, Channel, ChannelKey, Event, Job
+from channels_dvr.normalization import DataState
+from channels_dvr.recording_commands import RecordingError, RecordingPlan
+from channels_dvr.recording_worker import RecordingResult, RecordingWorker
+from channels_dvr.session import Presentation
+from channels_dvr.ui_text import FALLBACK, text
+
+NOW = 1_800_000_000
+A = ChannelKey('synthetic', 'antenna', '01')
+B = ChannelKey('synthetic', 'cable', '01')
+EVENT = Event('programme', A, NOW + 3600, NOW + 5400, 'Synthetic programme')
+JOB = Job('scheduled', 'Different display text', EVENT.start, EVENT.end, (A,), (EVENT.id,))
+
+
+def publication(items=(), state=None, **kwargs):
+    return replace(Presentation(items, state or (DataState.READY if items else DataState.EMPTY),
+                                False, False, NOW, 0, '', '', bool(items)), **kwargs)
+
+
+class GuideProgrammeTests(unittest.TestCase):
+    def test_info_label_from_admitted_channels_facts(self):
+        channel = Channel(A, '1', 'Station')
+        for facts, label in (
+            ({'Categories': ['Movie'], 'SeriesID': 'incidental'}, 'guide_movie_info'),
+            ({'Categories': ['Series']}, 'guide_series_info'),
+            ({'SeasonNumber': 0, 'EpisodeNumber': 2}, 'guide_series_info'),
+            ({'SeriesID': 'series', 'EpisodeTitle': 'Second'}, 'guide_series_info'),
+            ({'SeriesID': 'uncorroborated', 'ReleaseYear': 2000}, 'guide_other_info'),
+            ({'Categories': 'Movie'}, 'guide_other_info'),
+        ):
+            with self.subTest(facts=facts):
+                row = {'Channel': {'DeviceID': A.source_id, 'ChannelID': A.channel_id},
+                       'Airings': [{'ProgramID': 'p', 'Title': 'Same Kodi title', 'Time': NOW,
+                                    'Duration': 600, **facts}]}
+                batch = guide_window([row], (channel,), A.namespace, NOW)
+                self.assertEqual(info_label(batch.items[0]), label)
+
+    def test_other_times_includes_other_sources_and_has_read_only_details(self):
+        station = Channel(A, '1', 'First', source_name='Antenna lineup')
+        alternative = Channel(B, '14', 'Second', source_name='Cable lineup')
+        earlier = replace(EVENT, channel=B, start=NOW + 600, end=NOW + 1800)
+        later = replace(EVENT, channel=B, start=NOW + 4000, end=NOW + 5800)
+        same_title = replace(later, id='different-programme', start=NOW + 4100)
+        horizon = (NOW, NOW + 7200)
+        source = IndexInput((EVENT, later, earlier, same_title), (station, alternative),
+                            A.namespace, 'fixture', horizon, NOW, 1, object(), object())
+        product = build_index(source)
+        guide = SimpleNamespace(channels=(station,), current_product=product, projection=ChannelProjection())
+        anchor = object()
+        chrome = SimpleNamespace(selection=anchor, selection_current=lambda value: value is anchor)
+        w = SimpleNamespace(guide=guide, _live_session=object(), _chrome=chrome,
+                            selected_indexed_event=lambda: EVENT, _owns_input=lambda: True,
+                            utc_now=lambda: NOW + 3000, _current_data=lambda: publication(state=DataState.PARTIAL),
+                            strings=FALLBACK, t=lambda key, **kwargs: text(FALLBACK, key, **kwargs),
+                            time_display=SimpleNamespace(stamp=lambda n, **_: f'time:{n}'), path='fixture')
+        dialog = Mock()
+        dialog.select.return_value = 1
+        with (patch('channels_dvr.guide_programme_ui.dialog_for', return_value=dialog),
+              patch('channels_dvr.guide_programme_ui.show_scope', return_value=True) as scope):
+            show_other_times(w, object())
+            labels = dialog.select.call_args.args[1]
+            self.assertEqual(len(labels), 3)
+            self.assertIn('Partial loaded Guide', labels[0])
+            self.assertIn(f'time:{NOW} – time:{NOW + 7200}', labels[0])
+            self.assertIn(f'time:{earlier.start}  ·  14 Second  ·  Cable lineup', labels[1])
+            self.assertIn(f'time:{later.start}  ·  14 Second  ·  Cable lineup', labels[2])
+            self.assertIn('14 Second', scope.call_args.args[2])
+            self.assertIn(f'time:{earlier.start}', scope.call_args.args[2])
+            self.assertIs(w.selected_indexed_event(), EVENT)
+
+            scope.reset_mock()
+            def replace_publication(*_):
+                guide.current_product = object()
+                return 1
+
+            dialog.select.side_effect = replace_publication
+            show_other_times(w, object())
+            scope.assert_not_called()
+
+    def test_known_series_title_and_year_are_insufficient_for_other_times(self):
+        from channels_dvr.guide_other_times import other_times
+        series = replace(EVENT, facts=AiringFacts(release_year=2020, kind='series'))
+        movie = replace(EVENT, channel=B, facts=AiringFacts(release_year=2020, kind='movie'))
+        unclassified = replace(movie, id='different', facts=AiringFacts(release_year=2020))
+        self.assertEqual(other_times(series, (movie, unclassified), now=NOW).events, ())
+
+    def test_record_action_requires_fresh_unique_scoped_job(self):
+        title_only = replace(JOB, title=EVENT.title, event_ids=())
+        unscoped = replace(JOB, candidates=())
+        owned = RecordingResult('status', 'owned', 1, EVENT, True, owned_job_id=JOB.id,
+                                owned_airing=(EVENT.id, EVENT.start))
+        for rows, evidence, label, reason in (
+            ((JOB,), None, 'guide_cancel_rec', None),
+            ((title_only,), None, 'guide_record', 'guide_record_scope_unverified'),
+            ((unscoped,), None, 'guide_record', 'guide_record_scope_unverified'),
+            ((unscoped,), owned, 'guide_cancel_rec', None),
+            ((unscoped,), replace(owned, event=replace(EVENT, channel=B)), 'guide_record',
+             'guide_record_scope_unverified'),
+            ((JOB, replace(JOB, id='second')), owned, 'guide_record', 'guide_record_ambiguous'),
+            ((replace(JOB, candidates=(B,)),), owned, 'guide_record', None),
+        ):
+            with self.subTest(rows=rows, evidence=evidence):
+                result = recording_action(EVENT, publication(rows), NOW, create_allowed=True, owned=evidence)
+                self.assertEqual((result.label, result.reason), (label, reason))
+        for jobs in (publication((JOB,), DataState.PARTIAL), publication((JOB,), stale=True), None):
+            result = recording_action(EVENT, jobs, NOW, create_allowed=True, owned=owned)
+            self.assertEqual(result.reason, 'guide_record_jobs_unavailable')
+        self.assertFalse(recording_action(EVENT, publication(), NOW, create_allowed=False).enabled)
+        self.assertFalse(recording_action(EVENT, publication(), EVENT.start, create_allowed=True).enabled)
+
+    def test_worker_refuses_to_cancel_a_different_owned_job_even_with_valid_token(self):
+        worker = RecordingWorker(SimpleNamespace(namespace=A.namespace), '/unused',
+                                 write_allowed=lambda _: True, clock=lambda: NOW)
+        worker._storage = Mock()
+        worker._transport = Mock()
+        worker._client = Mock()
+        worker._plan = RecordingPlan.from_airing(
+            {'ProgramID': EVENT.id, 'Title': EVENT.title, 'Time': EVENT.start,
+             'Duration': 1800, 'Channel': A.channel_id}, now=NOW)
+        worker._event = EVENT
+        worker._command = Mock()
+        worker._command.private_checkpoint.return_value = {'returned_id': JOB.id}
+        for event, job_id in ((EVENT, 'different-job'), (replace(EVENT, channel=B), JOB.id),
+                              (replace(EVENT, id='other-event'), JOB.id)):
+            with self.subTest(event=event, job_id=job_id), self.assertRaises(RecordingError) as error:
+                worker._execute('cancel', event, worker._token, True, job_id=job_id)
+            self.assertEqual(error.exception.code, 'ownership_unverified')
+        worker._command.cancel_owned.assert_not_called()

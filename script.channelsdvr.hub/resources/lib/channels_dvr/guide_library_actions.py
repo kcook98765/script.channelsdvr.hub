@@ -1,11 +1,12 @@
 """Explicit, title-scoped Kodi library browsing and playback; never a DVR call."""
 from dataclasses import dataclass
 from threading import Event, Thread
+import re
 
 from .guide_library_match import EPISODES, SHOWS, _clean, _key, _library_rows, movie_evidence, rpc_result
 from .pass_browser import display_text
-from .ui_menu import command, select
-from .ui_modal import dialog_for, modal_input
+from .ui_menu import command
+from .ui_modal import dialog_for, modal_call, modal_input
 
 
 @dataclass(frozen=True)
@@ -81,13 +82,17 @@ def candidates(rpc, title, subtitle, release_year=None, *, verified_kind=None):
     return tuple(_movie(row, alias) for row, alias in movies.matches), 'library_copy_none'
 
 
-def current_copy(rpc, copy, *, plot=False):
+def current_copy(rpc, copy, *, plot=False, native=False):
+    if type(copy.ident) is not int or not 0 < copy.ident <= 2147483647:
+        raise ValueError('invalid library id')
     episode = copy.show_id is not None
     method, key, properties = ('VideoLibrary.GetEpisodeDetails', 'episodedetails',
                               ['title', 'tvshowid', 'showtitle', 'season', 'episode']) if episode else (
                               'VideoLibrary.GetMovieDetails', 'moviedetails', ['title', 'year'])
-    if plot:
+    if plot or native:
         properties.append('plot')
+    if native:
+        properties.append('file')
     if copy.original_title:
         properties.append('originaltitle')
     result = rpc_result(rpc, method, {copy.field: copy.ident, 'properties': properties})
@@ -100,7 +105,35 @@ def current_copy(rpc, copy, *, plot=False):
     fresh = (_episode(row, copy.show, copy.show_id) if episode else _movie(row, alias))
     if fresh != copy:
         raise ValueError('library copy changed')
-    return row.get('plot') if plot else True
+    return row if native else row.get('plot') if plot else True
+
+
+def _native_info(w, gui, copy, detail, plot):
+    # Accept file paths from the freshly verified library row. Plugin, HTTP and
+    # other executable or streaming URLs are ineligible for this native handoff.
+    path = detail.get('file')
+    if (type(path) is not str or not 0 < len(path) <= 4096 or not path.isprintable()
+            or '|' in path or not re.match(r'^(?:/(?!/)|[A-Za-z]:[\\/]|smb://[^/]+/|nfs://[^/]+/)', path)):
+        return False
+    try:
+        item = gui.ListItem(label=copy.title, path=path, offscreen=True)
+        tag = item.getVideoInfoTag()
+        tag.setDbId(copy.ident)
+        tag.setMediaType('episode' if copy.show_id is not None else 'movie')
+        tag.setTitle(copy.title)
+        tag.setPlot(plot)
+        tag.setFilenameAndPath(path)
+        if copy.year is not None:
+            tag.setYear(copy.year)
+        if copy.show_id is not None:
+            tag.setTvShowTitle(copy.show)
+            if copy.season is not None:
+                tag.setSeason(copy.season)
+            if copy.episode is not None:
+                tag.setEpisode(copy.episode)
+        return modal_call(w, gui.Dialog().info, item) is True
+    except Exception:
+        return False
 
 
 class LibraryActions:
@@ -139,7 +172,7 @@ class LibraryActions:
             rpc, event.title, event.episode_title, event.facts.release_year, verified_kind=verified_kind))
         return result[0] if result is not None else ()
 
-    def show(self, w, gui, copies, current):
+    def show(self, w, gui, copies, current, *, native=False):
         w._dispatcher.assert_owner()
         if not copies or not current():
             return
@@ -155,17 +188,21 @@ class LibraryActions:
         else:
             copy = copies[0]
         action = command((('view', ''), ('play', '')), dialog.select(
-            copy.caption(w), [w.t('library_copy_view'), w.t('library_copy_play')]))
+            copy.caption(w), [w.t('library_copy_native' if native else 'library_copy_view'),
+                              w.t('library_copy_play')]))
         if action is None or not current():
             return
-        detail = self._read(w, lambda rpc: current_copy(rpc, copy, plot=action == 'view') or '')
+        detail = self._read(w, lambda rpc: current_copy(
+            rpc, copy, plot=action == 'view', native=native and action == 'view') or '')
         if not current():
             return
         if detail is None:
             dialog.ok(w.t('guide_library_copies'), w.t('library_copy_changed'))
         elif action == 'view':
-            plot = display_text(detail, 3500, w.strings) or w.t('no_description')
-            dialog.textviewer(copy.caption(w), plot)
+            plot = display_text(detail.get('plot') if native else detail, 3500, w.strings) or w.t('no_description')
+            if not native or not _native_info(w, gui, copy, detail, plot):
+                if current():
+                    dialog.textviewer(copy.caption(w), plot)
         elif detail is True and w._owns_playback_foreground():
             # Only a freshly revalidated Kodi DB id from an expressly selected copy.
             # Not a DVR playback request, path, addon URL, or arbitrary command.

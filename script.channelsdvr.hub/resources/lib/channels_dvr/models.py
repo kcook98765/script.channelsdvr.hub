@@ -32,6 +32,7 @@ class AiringFacts:
     cast: tuple[str, ...] = ()
     directors: tuple[str, ...] = ()
     description: str = ''
+    kind: str | None = None
 
 
 @dataclass(frozen=True)

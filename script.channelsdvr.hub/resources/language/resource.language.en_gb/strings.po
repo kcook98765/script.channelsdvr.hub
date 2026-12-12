@@ -3040,7 +3040,7 @@ msgid "Ends {end}"
 msgstr ""
 
 msgctxt "#31262"
-msgid "Left/Right: Actions  ·  Back or Up/Down: Listings"
+msgid "… More options  ·  Back or Up/Down: Listings"
 msgstr ""
 
 msgctxt "#31263"
@@ -3065,4 +3065,100 @@ msgstr ""
 
 msgctxt "#31268"
 msgid "Context: Guide actions  ·  Back: Hub tabs"
+msgstr ""
+
+msgctxt "#31269"
+msgid "Watch"
+msgstr ""
+
+msgctxt "#31270"
+msgid "Record"
+msgstr ""
+
+msgctxt "#31271"
+msgid "Cancel Rec."
+msgstr ""
+
+msgctxt "#31272"
+msgid "Other Times"
+msgstr ""
+
+msgctxt "#31273"
+msgid "Movie Info"
+msgstr ""
+
+msgctxt "#31274"
+msgid "Series Info"
+msgstr ""
+
+msgctxt "#31275"
+msgid "Other Info"
+msgstr ""
+
+msgctxt "#31276"
+msgid "…"
+msgstr ""
+
+msgctxt "#31278"
+msgid "Kodi video info"
+msgstr ""
+
+msgctxt "#31279"
+msgid "Loaded Guide from {start} to {end} across all admitted sources. Results are limited to that range."
+msgstr ""
+
+msgctxt "#31280"
+msgid "The loaded listings are partial or out of date. Some airings may be missing."
+msgstr ""
+
+msgctxt "#31281"
+msgid "Showing {count} airings near Now. More matches exist in the loaded Guide."
+msgstr ""
+
+msgctxt "#31282"
+msgid "No other airing could be identified with the available programme details."
+msgstr ""
+
+msgctxt "#31283"
+msgid "{start}  ·  {station}  ·  {source}"
+msgstr ""
+
+msgctxt "#31284"
+msgid "Loaded range and limits  ·  {start} – {end}"
+msgstr ""
+
+msgctxt "#31285"
+msgid "Choose an airing to read its programme details. Your Guide selection stays in place."
+msgstr ""
+
+msgctxt "#31286"
+msgid "The scheduled jobs list is unavailable, incomplete or out of date. Refresh the Guide before recording."
+msgstr ""
+
+msgctxt "#31287"
+msgid "More than one scheduled job could match this airing. Recording controls are unavailable for this selection."
+msgstr ""
+
+msgctxt "#31288"
+msgid "A scheduled job may match this airing, but its source and channel could not be verified. This selection is read-only."
+msgstr ""
+
+msgctxt "#31289"
+msgid "This job could not be verified as a recording owned by this add-on. This selection is read-only."
+msgstr ""
+
+msgctxt "#31290"
+msgid "This recording matches the selected airing. Use Cancel Rec. to review cancellation."
+msgstr ""
+
+msgctxt "#31291"
+msgid "Cancel the verified recording of {title} at {start}?"
+msgstr ""
+
+msgctxt "#31292"
+msgid "Recording scheduled and verified in Channels DVR."
+msgstr ""
+
+msgctxt "#31293"
+msgid "Partial loaded Guide  ·  {start} – {end}"
 msgstr ""

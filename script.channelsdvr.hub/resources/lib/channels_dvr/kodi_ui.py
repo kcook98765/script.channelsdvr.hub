@@ -244,6 +244,8 @@ class ChannelsWindow(xbmcgui.WindowXML):
                 elif self.view == 'Guide':
                     paint_guide_notice(self, self._current_data())
                     paint_clock(self)
+                    if self._chrome.guide_record_changed():
+                        self.render()
                 else:
                     self._label(114, self._current_data().banner)
                 self._status_tick = now
@@ -919,7 +921,8 @@ class ChannelsWindow(xbmcgui.WindowXML):
         return self._guide_runtime.selected(event)
 
     def _show_event_details(self, event: Event) -> None:
-        show_event_details(self, event, dialog_for(self, xbmcgui), gui=xbmcgui)
+        show_event_details(self, event, dialog_for(self, xbmcgui), gui=xbmcgui,
+                           native=self.view == 'Guide' and self._chrome.guide_region == 'pane')
 
     def _set_search_query(self, text: str) -> None:
         normalized = normalize_query(text)

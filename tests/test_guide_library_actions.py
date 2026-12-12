@@ -110,6 +110,48 @@ class CopyTests(unittest.TestCase):
                     self.assertEqual(calls[-1]['params'], {'item': {'movieid': 2}})
 
 
+    def test_explicit_native_info_uses_fresh_episode_metadata_or_falls_back(self):
+        copy = LibraryCopy('Pilot', 2, show_id=4, show='Series', season=1, episode=3)
+        row = {'episodeid': 2, 'title': 'Pilot', 'tvshowid': 4, 'showtitle': 'Series',
+               'season': 1, 'episode': 3, 'plot': 'Local plot', 'file': '/fixture/local.mkv'}
+        for choice, detail, opened, current_after_read, calls_info, fallback in (
+            (-1, row, True, True, False, False),
+            (0, row, True, True, True, False),
+            (0, row, False, True, True, True),
+            (0, dict(row, episodeid=True), True, True, False, False),
+            (0, dict(row, file='plugin://unsafe'), True, True, False, True),
+            (0, row, True, False, False, False),
+        ):
+            with self.subTest(choice=choice, detail=detail, opened=opened):
+                calls = []
+
+                def rpc(raw):
+                    calls.append(json.loads(raw))
+                    return fake(detail=detail)(raw)
+
+                window = SimpleNamespace(_dispatcher=SimpleNamespace(assert_owner=Mock()),
+                                         strings=FALLBACK, t=lambda key: FALLBACK[key])
+                gui = Mock()
+                gui.Dialog.return_value.select.return_value = choice
+                gui.Dialog.return_value.info.return_value = opened
+                LibraryActions(rpc).show(window, gui, (copy,), lambda: not calls or current_after_read, native=True)
+                self.assertEqual(gui.Dialog.return_value.select.call_args.args[1],
+                                 ['Kodi video info', FALLBACK['library_copy_play']])
+                self.assertEqual([item['method'] for item in calls],
+                                 [] if choice < 0 else ['VideoLibrary.GetEpisodeDetails'])
+                self.assertEqual(gui.Dialog.return_value.info.called, calls_info)
+                self.assertEqual(gui.Dialog.return_value.textviewer.called, fallback)
+                if calls_info:
+                    tag = gui.ListItem.return_value.getVideoInfoTag.return_value
+                    tag.setDbId.assert_called_once_with(2)
+                    tag.setMediaType.assert_called_once_with('episode')
+                    tag.setTvShowTitle.assert_called_once_with('Series')
+                    tag.setEpisode.assert_called_once_with(3)
+                    gui.Dialog.return_value.info.assert_called_once_with(gui.ListItem.return_value)
+                if fallback:
+                    self.assertEqual(gui.Dialog.return_value.textviewer.call_args.args[1], 'Local plot')
+
+
 class DetailsLinkTests(unittest.TestCase):
     def test_match_only_link_and_back_returns_to_details(self):
         from channels_dvr.event_details_ui import show_event_details

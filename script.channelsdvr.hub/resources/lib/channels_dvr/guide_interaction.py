@@ -18,7 +18,6 @@ class GuideInteraction:
         self.preview_at = None
         self.match_text = None
         self.match_enabled = None
-        self.copy_proposed = None
 
     def publish_grid(self):
         w = self.w
@@ -88,7 +87,6 @@ class GuideInteraction:
                 clear_preview(w)
         w._artwork_ui.update(guide_preview=self.preview_at is None)
         w._artwork_ui.draw(self.gui)
-        self.copy_proposed = self.copy_proof() if w.view == 'Guide' else None
         self.grid_dirty = False
         self.publish_grid()
 
@@ -103,47 +101,6 @@ class GuideInteraction:
         w._artwork_ui.update()
         w._artwork_ui.draw(self.gui)
         return True
-
-    def copy_proof(self):
-        w = self.w
-        if (w._chrome.guide_region != 'pane' or not self.match_enabled or self.preview_at is not None
-                or self.selection is None or self.selection != self._selection_identity()
-                or not w._guide_runtime.ready or w._development_blocked is not None):
-            return None
-        event = w.guide.selected_event()
-        proof = self.match.copy_proof(event) if event is not None else None
-        if proof is not None:
-            data = w._current_data()
-            if data.can_browse and not (data.loading or data.stale):
-                return proof
-        return None
-
-    def open_copy(self, gui):
-        w = self.w
-        event = w.selected_indexed_event()
-        proof = self.copy_proof()
-        if event is None or proof is None:
-            return
-        intent = w._chrome.command_activation('guide.kodi_copy', 'guide_kodi_copy')
-
-        def current():
-            try:
-                return (w._owns_input() and w.get_setting('guide_local_library_match') is True
-                        and w.selected_indexed_event() is event and w._chrome.command_current(intent))
-            except (AttributeError, RuntimeError, TypeError, ValueError):
-                return False
-
-        if not current():
-            return
-        kind = 'episode' if proof[2] == 'local_match_episode' else 'movie'
-        copies = w._library_actions.preview(w, event, verified_kind=kind)
-        # Details can still offer the explicit multi-copy chooser if the
-        # library changed since this single match was observed.
-        if current() and len(copies) == 1:
-            w._library_actions.show(w, gui, copies, current)
-        elif current():
-            self.reset_match(forget=True)
-            w.render()
 
     def poll(self):
         w = self.w
@@ -170,5 +127,3 @@ class GuideInteraction:
             else:
                 key = self.match.poll(event, quiet_elapsed=quiet_elapsed)
                 self._set_match(w.t(key) if key else '')
-        if region == 'pane' and self.copy_proof() != self.copy_proposed:
-            w.render()

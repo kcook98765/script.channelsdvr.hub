@@ -4,6 +4,7 @@ from types import MappingProxyType
 
 from .dvr_ui import DVR_LABELS, DVR_MORE
 from .guide_screen import choose_group, choose_source, choose_time
+from .guide_programme_ui import info_label, show_other_times
 from .ui_menu import CONNECTION, DEVELOPER, SETTINGS, command, select
 from .dvr_write_controls import RECORD_CREATE
 from .ui_modal import ModalGui, dialog_for, modal_call
@@ -19,7 +20,8 @@ LABELS = MappingProxyType({
     **ui_search.LABELS,
     **ui_recordings.LABELS, 'guide.collection': 'collection',
     'guide.source': 'guide_source',
-    'guide.kodi_copy': 'guide_kodi_copy',
+    'guide.info': 'guide_other_info', 'guide.record': 'guide_record',
+    'guide.other_times': 'guide_other_times', 'guide.more': 'guide_more_button',
     'guide.manual_timer': 'manual_timer_draft',
     'guide.top_navigation': 'guide_top_navigation',
     'guide.channel_preferences': 'hub_channel_prefs',
@@ -49,14 +51,18 @@ MORE_COMMANDS = {
 SELECTION_COMMANDS = frozenset(('selection.activate', 'selection.open', 'selection.info', 'window.actions',
                                 'playback.play', 'playback.resume', 'recording.schedule', 'recording.status', 'programme.tools',
                                 'search.reveal', 'series.manager', 'dvr.manage', 'dvr.advanced', 'dvr.status',
-                                'guide.kodi_copy'))
+                                'guide.info', 'guide.record', 'guide.other_times', 'guide.more'))
 
 
 def more_entries(w):
     direct = {intent.command for intent in w._chrome.presented.values()
               if intent.context[0] is w._chrome.layout}
     disconnected = w._live_session is None or w._development_blocked is not None
-    for code in MORE_COMMANDS[w.view]:
+    pane = w.view == 'Guide' and w._chrome.guide_region == 'pane'
+    codes = (*MORE_COMMANDS[w.view], 'window.back') if pane else MORE_COMMANDS[w.view]
+    for code in codes:
+        if pane and code in ('selection.open', 'playback.play', 'recording.schedule', 'recording.status'):
+            continue
         # Guide's context shortcut also exposes controls from the grid.
         if (w.view != 'Guide' and code in direct) or (code == 'view.settings' and not disconnected):
             continue
@@ -134,8 +140,19 @@ def command_label(w, code):
         return 'dashboard_configure'
     if code == 'guide.top_navigation':
         return label if view == 'Guide' else None
-    if code == 'guide.kodi_copy':
-        return label if view == 'Guide' and w._guide_input.copy_proof() is not None else None
+    if code in ('guide.info', 'guide.record', 'guide.other_times', 'guide.more'):
+        if view != 'Guide' or w._chrome.guide_region != 'pane':
+            return None
+        if code == 'guide.more':
+            return label
+        event = w.selected_indexed_event()
+        if code == 'guide.record':
+            action = w._recording_ui.pane_action(event)
+            return action.label if action.enabled else None
+        if event is not None:
+            return info_label(event) if code == 'guide.info' else label
+        # Preserve access to the Guide's existing station/gap information.
+        return label if code == 'guide.info' and command_label(w, 'selection.open') else None
     if code.startswith('guide.'):
         if view != 'Guide' or w._development_blocked is not None or (w._live_session is None and not w.demo_allowed()):
             return None
@@ -166,6 +183,8 @@ def command_label(w, code):
         if code == 'playback.play':
             if view not in ('Guide', 'Search', 'Recordings') or w._playback_ui.selection(rebind=False) is None:
                 return None
+            if view == 'Guide' and w._chrome.guide_region == 'pane':
+                return 'guide_watch'
             return 'watch_short' if view in ('Guide', 'Search') else label
         if code == 'recording.schedule':
             if (view != 'Guide' or w._live_session is None or w.demo_allowed()
@@ -247,15 +266,11 @@ def execute_command(w, gui, selected, *, origin=100, via_button=False):
             and ui_recordings.open_folder(w)):
         return True
     w._playback_ui.cancel()
-    if selected == 'window.actions':
+    if selected in ('window.actions', 'guide.more'):
         main_menu(w, gui, origin)
         return True
     if selected == 'guide.top_navigation':
         w._chrome.show_guide_region('tabs', 201)
-        return True
-    if selected == 'guide.kodi_copy':
-        if via_button:
-            w._guide_input.open_copy(gui)
         return True
     if selected in ('selection.page-up', 'selection.page-down'):
         w._navigate(3 if selected == 'selection.page-up' else 4, page=True)
@@ -283,8 +298,12 @@ def execute_command(w, gui, selected, *, origin=100, via_button=False):
 
 
 def _execute_workflow(w, gui, selected, origin):
-    if selected in ('selection.activate', 'selection.open', 'selection.info'):
+    if selected in ('selection.activate', 'selection.open', 'selection.info', 'guide.info'):
         w._details(allow_search_action=selected != 'selection.info', origin=origin)
+    elif selected == 'guide.record':
+        w._recording_ui.request_pane()
+    elif selected == 'guide.other_times':
+        show_other_times(w, gui)
     elif selected == 'kodi.favourites':
         dialog = dialog_for(w, gui)
         entries = (('Guide', 'guide'), ('Recordings', 'recordings'))
