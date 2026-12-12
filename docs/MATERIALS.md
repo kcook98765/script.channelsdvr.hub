@@ -41,3 +41,6 @@ Kodi 21.3 at 1920×1080. The examples use a synthetic local DVR with fictional
 listings, names, inventory and passes. The illustrative Guide poster is
 geometric fixture art. The screenshots do not include third-party programme
 art, stream frames, real DVR data, addresses or credentials.
+
+The 0.3.1 Guide screenshot is also an original capture, at 1280×720, with
+fictional channels and locally generated geometric artwork.

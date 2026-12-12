@@ -15,5 +15,4 @@ ROWS = (
     ('live_recheck_notice', 30712, 'Channel: {channel}\nYes checks this same channel again before tuning. No does not tune. Confirmation is one use and lasts up to five minutes. Shared tuner availability remains UNKNOWN.'),
     ('play_read_hint_required', 30713, 'Select a recording file or channel from connected DVR listings. Play rechecks the DVR. Folders, jobs, imports, demo and failed or incomplete listings cannot play.'),
     ('playback_start_windowed', 30714, 'Start video in background'),
-    ('guide_ok_watch_live', 30715, 'Guide OK: Watch live (on now)'),
 )

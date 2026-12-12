@@ -8,9 +8,12 @@ from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
 from channels_dvr.browser import library_rows, recording_row, scheduled_rows
+from channels_dvr.channel_preferences import GROUP_FAVOURITES, GROUP_HIDDEN
 from channels_dvr.guide import GuideController, Selection, time_label
 from channels_dvr.guide_render import GRID_LEFT, GRID_WIDTH, ROW_TOP
 from channels_dvr.guide_screen import cell_rect, day_choices, now_position, time_axis, timeline_x
+from channels_dvr.guide_source_filter import match_saved, updated
+from channels_dvr.live_loader import DevelopmentConfig
 from channels_dvr.models import Channel, ChannelKey, Event, Recording
 from channels_dvr.repository import MockRepository
 from channels_dvr.requests import LatestRequest
@@ -35,6 +38,48 @@ class GuideTests(unittest.TestCase):
         self.repo.events = tuple(Event("same-id", c.key, 1800, 7200, c.name)
                                  for c in self.repo.channels)
         self.guide = GuideController(self.repo)
+
+    def test_source_filter_uses_exact_keys_and_intersects_channel_collections(self):
+        first, second, other_server, *_ = self.repo.channels
+        first = replace(first, groups=('Subset',), source_name='Xfinity 98335')
+        second = replace(second, source_name='Xfinity 98335')
+        hidden = replace(first, key=replace(first.key, channel_id='2'))
+        self.repo.channels = (first, second, other_server, hidden)
+        self.guide.refresh()
+        self.guide.set_group('Subset')
+        self.guide.apply_channel_preferences((frozenset((first.key, second.key)), frozenset((hidden.key,))))
+        self.guide.jump(4500)
+        before = self.guide.bookmark()
+        self.guide.set_source_filter((first.key.namespace, first.key.source_id))
+        self.assertEqual(self.guide.bookmark(), before)
+        self.assertEqual(self.guide.channels, (first,))
+        self.guide.set_group('All')
+        self.assertEqual(self.guide.channels, (first,))
+        self.guide.set_group(GROUP_FAVOURITES)
+        self.assertEqual(self.guide.channels, (first,))
+        self.guide.set_group(GROUP_HIDDEN)
+        self.assertEqual(self.guide.channels, (hidden,))
+        self.guide.set_source_filter((second.key.namespace, second.key.source_id))
+        self.assertEqual(self.guide.channels, ())
+        self.assertEqual((self.guide.group, self.guide.selection.anchor, self.guide.viewport),
+                         (GROUP_HIDDEN, before[1].anchor, before[3]))
+        self.guide.set_source_filter(None)
+        self.assertEqual(self.guide.channels, (hidden,))
+        self.assertEqual(self.repo.channels, (first, second, other_server, hidden))
+
+    def test_saved_source_is_scoped_to_server_and_matches_exact_source_id(self):
+        first = DevelopmentConfig.from_address('192.0.2.10')
+        second = DevelopmentConfig.from_address('192.0.2.11')
+        source = first.namespace, 'DVRSource-a'
+        self.assertEqual(match_saved('', first, ('DVRSource-a',)), (None, False))
+        raw = updated('', first, source)
+        self.assertEqual(match_saved(raw, first, ('dvrsource-a', 'DVRSource-a')), (source, False))
+        self.assertEqual(match_saved(raw, first, ('dvrsource-a',)), (None, True))
+        self.assertEqual(match_saved(raw, second, ('DVRSource-a',)), (None, False))
+        raw = updated(raw, second, (second.namespace, 'DVRSource-b'))
+        self.assertEqual(match_saved(raw, first, ('DVRSource-a',)), (source, False))
+        self.assertEqual(match_saved(updated(raw, first, None), second, ('DVRSource-b',)),
+                         ((second.namespace, 'DVRSource-b'), False))
 
     def test_selection_is_source_identity_not_row_or_control(self):
         first = self.guide.selection
@@ -430,10 +475,10 @@ class GuideTests(unittest.TestCase):
         self.guide.jump(left)
         cells = {cell.event_id: cell for cell in self.guide.cells(0) if cell.channel == key}
         rect = lambda key: cell_rect(cells[key], left, self.guide.span, False)
-        self.assertEqual(rect('before'), (GRID_LEFT, ROW_TOP, 178, 73))
-        self.assertEqual(rect('short'), (GRID_LEFT + 180, ROW_TOP, 1, 73))
-        self.assertEqual(rect('long'), (GRID_LEFT + 181, ROW_TOP, 358, 73))
-        self.assertEqual(rect('after'), (GRID_LEFT + 1080, ROW_TOP, 358, 73))
+        self.assertEqual(rect('before'), (GRID_LEFT, ROW_TOP, 186, 73))
+        self.assertEqual(rect('short'), (GRID_LEFT + 188, ROW_TOP, 1, 73))
+        self.assertEqual(rect('long'), (GRID_LEFT + 189, ROW_TOP, 374, 73))
+        self.assertEqual(rect('after'), (GRID_LEFT + 1129, ROW_TOP, 375, 73))
         self.assertTrue(cells['before'].continues_left and cells['after'].continues_right)
         self.assertEqual(rect('short')[0], now_position(left + 900, left, self.guide.span))
         self.assertEqual(now_position(left, left, self.guide.span), GRID_LEFT)
@@ -496,7 +541,7 @@ class GuideTests(unittest.TestCase):
         self.assertEqual(days[0][2], (fold - 7,))
         self.assertEqual(days[1][2], tuple(range(fold, fold + 5 * 3600, 1800)))
         axis = time_axis(fold + 3600, 7200, zone)
-        self.assertEqual(axis, tuple(zip(range(GRID_LEFT, GRID_LEFT + GRID_WIDTH, 360),
+        self.assertEqual(axis, tuple(zip((GRID_LEFT + index * GRID_WIDTH // 4 for index in range(4)),
                                         ('01:00 -0700', '01:30 -0700', '01:00 -0800', '01:30 -0800'))))
         spring_slots = day_choices(spring, spring + 5 * 3600, zone)[0][2]
         self.assertFalse(any(' 02:' in time_label(slot, zone) for slot in spring_slots))

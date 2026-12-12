@@ -9,6 +9,7 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 from threading import get_ident
 
+from . import guide_source_filter
 from .guide import GuideController
 from .guide_fixture_data import FixtureMode
 from .guide_index import IndexInput, IndexProduct, matches_input
@@ -19,6 +20,7 @@ from .live_loader import (DevelopmentConfig, FixtureSubmission, IndexedLoadResul
 from .live_loader import StatusObservation
 from .metadata_http import valid_status_sample
 from .live_session import DevelopmentRepository, LiveDataSession
+from .metadata_repository import DevelopmentSnapshot
 from .models import Event
 from .normalization import DataState
 from .repository import MockRepository
@@ -65,6 +67,8 @@ class GuideRuntime:
         self.result: IndexedLoadResult | IndexResult | None = None
         self.display: IndexedLoadResult | IndexResult | None = None
         self.error: str | None = None
+        self.source_filter: tuple[str, str] | None = None
+        self.source_filter_missing = False
         self.revision = 0
         self._needs_prepare = True
         self._fixture: FixtureMode | None = None
@@ -361,6 +365,8 @@ class GuideRuntime:
                     and w.get_setting('development_metadata_enabled') is True
                     and w._metadata_loader.owns_result(result, context.receipt)):
                 accepted = w._live_session.apply(result)
+                if accepted and result.snapshot is not None:
+                    self._apply_source_catalog(result.snapshot)
                 self.latest_status = None
                 observation = result.status_observation
                 if (accepted and type(observation) is StatusObservation
@@ -435,6 +441,30 @@ class GuideRuntime:
         w._metadata_loader.commit_retirement(token)
         return True
 
+    def _apply_source_catalog(self, snapshot: DevelopmentSnapshot) -> None:
+        w = self.window
+        batch = snapshot.channels
+        if batch.state not in (DataState.READY, DataState.EMPTY):
+            return
+        inventory = w._live_session.channel_inventory()
+        if inventory is None or inventory[2] or inventory[0] is not batch.items:
+            return
+        config = w._development_config
+        try:
+            raw = w.get_setting(guide_source_filter.SETTING)
+        except RuntimeError:
+            return
+        source_ids = snapshot.channel_source_ids
+        if source_ids is None:
+            source_ids = dict.fromkeys(c.key.source_id for c in batch.items if c.key.namespace == config.namespace)
+        self.source_filter, missing = guide_source_filter.match_saved(raw, config, source_ids)
+        if missing:
+            self.source_filter_missing = True
+            guide_source_filter.save(w, raw, config, None)
+            w.guide.set_source_filter(None)
+        elif self.source_filter is not None:
+            self.source_filter_missing = False
+
     def _adopt(self, result: IndexedLoadResult | IndexResult, product: IndexProduct,
                source: IndexInput) -> bool:
         w = self.window
@@ -450,6 +480,7 @@ class GuideRuntime:
         if w._live_session is not None:
             from .channel_preferences_ui import read
             controller.apply_channel_preferences(read(w, w._development_config, repository.channels), refresh=False)
+            controller.set_source_filter(self.source_filter, refresh=False)
         controller.group = w.guide.group if w.guide.group in controller.groups else "All"
         controller.selection, controller.viewport, controller.top = (
             w.guide.selection, w.guide.viewport, w.guide.top)
@@ -513,6 +544,8 @@ class GuideRuntime:
         if kind in ('live', 'no_connection'):
             self.window.transient_demo_mode = False
         self._source_epoch = object()
+        self.source_filter = None
+        self.source_filter_missing = False
         self._request = None
         self.window._intended_anchor = None
         self._mode = (kind, config)

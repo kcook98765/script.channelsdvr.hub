@@ -1,6 +1,6 @@
 # Limitations and acceptance status
 
-## 0.3.0 ALPHA acceptance
+## 0.3.1 ALPHA acceptance
 
 Kodi 21 Omega is the only supported distribution lane. Managed native tests
 covered representative navigation at 720p. The reference is Kodi 21.3 with
@@ -49,9 +49,9 @@ activity lists do not prove future free capacity or exclusive use of a source.
   retention editing and completed-recording deletion are unavailable. A preview
   match count is not proof that all future recordings will be made.
 - DVR watched/resume synchronization is not provided.
-- Playback requires an explicit action and fresh eligibility checks. OK opens
-  a menu for a Guide programme by default; the optional Guide OK-to-Watch
-  shortcut still requires live confirmation.
+- Playback requires an explicit action and fresh eligibility checks. Guide
+  OK focuses the lower pane. **Programme actions → Watch** requires live
+  confirmation.
   There is no autoplay, and Guide exit does not automatically stop playback.
 - Native Kodi handles artwork and media. The client does not guarantee artwork
   delivery, formats, cache behavior, audio, seeking or playback on every platform.

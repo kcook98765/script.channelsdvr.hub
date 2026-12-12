@@ -52,7 +52,9 @@ class ChannelProjection:
         return self
 
     def source_label(self, key):
-        source = (key.namespace, key.source_id)
+        return self.source_label_for((key.namespace, key.source_id))
+
+    def source_label_for(self, source):
         ordinal = self.sources.get(source)
         if ordinal is None:
             return text(self.strings, 'source_unavailable')

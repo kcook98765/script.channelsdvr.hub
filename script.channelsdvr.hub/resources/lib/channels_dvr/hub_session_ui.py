@@ -304,7 +304,8 @@ class HubSessionUI:
                 group = model.guide_group if model.guide_group in guide.repository.groups else 'All'
                 guide.set_group(group)
                 channel = guide.channel(model.guide_channel) if model.guide_channel is not None else None
-                if group != 'All' and (not guide.channels or (model.guide_channel is not None and channel is None)):
+                if (guide.source_filter is None and not w._guide_runtime.source_filter_missing and group != 'All'
+                        and (not guide.channels or (model.guide_channel is not None and channel is None))):
                     group = 'All'
                     guide.set_group(group)
                     channel = guide.channel(model.guide_channel) if model.guide_channel is not None else None

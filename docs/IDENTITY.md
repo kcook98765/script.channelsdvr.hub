@@ -4,7 +4,7 @@
 | --- | --- |
 | Name | Channels DVR Hub |
 | Kodi add-on ID and package folder | `script.channelsdvr.hub` |
-| Version | `0.3.0` ALPHA |
+| Version | `0.3.1` ALPHA |
 | Target | Kodi 21 / Omega |
 | Entry | Program script, `default.py` |
 | Python namespace | `channels_dvr` |

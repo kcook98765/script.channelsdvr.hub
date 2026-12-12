@@ -3,19 +3,23 @@ from bisect import bisect_right
 from datetime import date, tzinfo
 from itertools import chain
 
+from . import guide_source_filter
 from .event_details_ui import MAX_EVENT_TIME
 from .guide import Cell, local_stamp, time_label
 from .guide_gap import station_label
-from .guide_render import AXIS_TOP, GRID_LEFT, GRID_WIDTH, ROW_PITCH, ROW_TOP, draw
+from .guide_render import (AXIS_INSET, AXIS_TOP, GRID_LEFT, GRID_WIDTH, GUIDE_BANNER_WIDTH, GUIDE_STATUS_WIDTH,
+                           ROW_PITCH, ROW_TOP, draw)
 from .pass_browser import display_text
 from .ui_hits import Hit
 from .ui_menu import command, group_label
 from .ui_modal import dialog_for
 from .ui_routes import route_fence
 from .airing_facts import subtitle_line
+from .time_display import DEFAULT as DEFAULT_TIME
 
-TITLE, METADATA, DESCRIPTION, RANGE, NOW, PANEL, POSTER_WELL, RATINGS = range(150, 158)
-LOCAL_MATCH = 158
+TITLE, METADATA, DESCRIPTION, RANGE, NOW = range(150, 155)
+RATINGS, LOCAL_MATCH, DAY, STATION, AIRING_END, EPISODE, CLOCK, HEADING = range(157, 165)
+GUIDE_SURFACE = 450
 TICK_SECONDS = 1800
 
 
@@ -59,35 +63,65 @@ def _set(w, ident, method, *args):
 
 
 def hide_guide(w):
-    _guide_status(w, False)
-    for ident in (TITLE, METADATA, DESCRIPTION, RANGE, NOW, PANEL, POSTER_WELL, RATINGS, LOCAL_MATCH, *range(126, 132)):
+    _layout_guide(w, False)
+    _hide_listings(w)
+
+
+def prepare_guide(w):
+    _layout_guide(w, True)
+    w._label(HEADING, w.t('demo_guide' if w.demo_allowed() else 'guide_listings'))
+    for tick in range(4):
+        w._label(140 + tick, '')
+
+
+def paint_empty_guide(w):
+    _hide_listings(w)
+    paint_clock(w, visible=False)
+
+
+def _hide_listings(w):
+    for ident in (TITLE, METADATA, DESCRIPTION, RANGE, NOW, RATINGS, LOCAL_MATCH,
+                  DAY, STATION, EPISODE, AIRING_END, *range(120, 132), *range(140, 144)):
         _set(w, ident, 'setVisible', False)
     for tick in w._guide_ticks:
         w._render_memo.best_effort(tick, 'setVisible', False)
 
 
-def _guide_status(w, active):
-    # Keep shared banner/status controls outside the grid and the details panel.
-    # Revert the same two controls when changing views or showing no grid.
-    for ident, top, height in ((114, 178, 30), (113, 207, 26)) if active else (
-            (114, 825, 40), (113, 870, 80)):
-        _set(w, ident, 'setPosition', 80, top)
+def _layout_guide(w, active):
+    _set(w, GUIDE_SURFACE, 'setVisible', active)
+    for ident in (109, 110):
+        _set(w, ident, 'setVisible', not active)
+    # Shared notices and the footer move with the Guide and return to their
+    # original XML positions on every other Hub route.
+    rects = ((112, 64, 166, 1792, 40), (114, 64, 673, GUIDE_BANNER_WIDTH, 29),
+             (113, 600, 637, GUIDE_STATUS_WIDTH, 29), (115, 300, 947, 1556, 28)) if active else (
+             (112, 80, 175, 1760, 40), (114, 80, 825, 1760, 40),
+             (113, 80, 870, 1760, 80), (115, 80, 960, 1760, 36))
+    for ident, left, top, width, height in rects:
+        _set(w, ident, 'setPosition', left, top)
+        # Artwork owns status width on the Hub's other routes.
+        if active or ident != 113:
+            _set(w, ident, 'setWidth', width)
         _set(w, ident, 'setHeight', height)
 
 
 def paint_clock(w, *, visible=None):
-    """Only update the marker, not the grid/hits/focus, on the owner status tick."""
+    """Refresh the header clock and live marker on the owner status tick."""
+    guide = w.guide
+    now = w.utc_now() if w._live_session is not None else guide.repository.now
+    w._label(CLOCK, getattr(w, 'time_display', DEFAULT_TIME).clock(now, None))
     if visible is None:
         visible = w._render_memo.values.get((w._chrome.control(RANGE), 'setVisible')) == (True,)
     x, width = None, 0
     if visible:
-        guide = w.guide
-        now = w.utc_now() if w._live_session is not None else guide.repository.now
         start, end = guide.repository.horizon
         x = now_position(now, guide.viewport, guide.span) if start <= now < end else None
         if x is not None:
             right = timeline_x(min(guide.viewport + guide.span, end), guide.viewport, guide.span)
-            width = min(4, right - x)
+            if right > GRID_LEFT:
+                # The final live instant can quantize to the clipped edge.
+                x = min(x, right - 1)
+                width = min(4, right - x)
     if x is not None and width > 0:
         _set(w, NOW, 'setPosition', x, ROW_TOP - 6)
         _set(w, NOW, 'setWidth', width)
@@ -110,7 +144,13 @@ def paint_clock(w, *, visible=None):
 
 def station_rows(w, data):
     return (w._live_session is not None and w.guide.prepared_ready and w._guide_runtime.ready
-            and bool(w.guide.channels) and data.updated_at is not None)
+            and (bool(w.guide.channels) or w.guide.source_filter is not None)
+            and data.updated_at is not None)
+
+
+def paint_source_notice(w):
+    if w._guide_runtime.source_filter_missing and w._development_blocked is None:
+        w._label(113, w.t('guide_source_missing'))
 
 
 def paint_guide(w, retained):
@@ -118,18 +158,20 @@ def paint_guide(w, retained):
     live = w._live_session is not None
     hittable = not retained and w._guide_runtime.ready
     group = display_text(group_label(w.strings, guide.group), 100, w.strings) or w.t('unknown')
+    if guide.source_filter is not None:
+        group = w.t('guide_source_group', group=group, source=_source_label(w, guide.source_filter))
     horizon_end = guide.repository.horizon[1]
     end = min(guide.viewport + guide.span, horizon_end)
-    w._label(RANGE, w.t('guide_range', group=group,
-                       start=_listing_time(w, guide.viewport), end=_listing_time(w, end)))
-    _guide_status(w, True)
-    for ident in (TITLE, METADATA, DESCRIPTION, RANGE, PANEL, POSTER_WELL, RATINGS, LOCAL_MATCH):
+    w._label(RANGE, group)
+    w._label(DAY, getattr(w, 'time_display', DEFAULT_TIME).date(guide.viewport, None))
+    for ident in (TITLE, METADATA, DESCRIPTION, RANGE, RATINGS, LOCAL_MATCH, DAY, STATION, EPISODE, AIRING_END,
+                  *range(140, 144)):
         _set(w, ident, 'setVisible', True)
     axis_right = timeline_x(end, guide.viewport, guide.span)
     for index, (x, caption) in enumerate(time_axis(guide.viewport, guide.span, horizon_end=end,
                                                    time_display=getattr(w, 'time_display', None))):
-        _set(w, 140 + index, 'setPosition', x, AXIS_TOP)
-        _set(w, 140 + index, 'setWidth', max(0, min(355, axis_right - x)))
+        _set(w, 140 + index, 'setPosition', x + AXIS_INSET, AXIS_TOP)
+        _set(w, 140 + index, 'setWidth', max(0, min(GRID_WIDTH // 4, axis_right - x) - AXIS_INSET))
         w._label(140 + index, caption)
 
     cells = guide.cells(overscan=0)
@@ -151,6 +193,7 @@ def paint_guide(w, retained):
                 cursor_row = cell.row
     channels = guide.channels[guide.top:guide.top + guide.rows]
     for index in range(guide.rows):
+        _set(w, 120 + index, 'setVisible', index < len(channels))
         _set(w, 126 + index, 'setVisible', index < len(channels))
         if index < len(channels):
             name, source = _station(w, channels[index])
@@ -163,15 +206,16 @@ def paint_guide(w, retained):
         title = display_text(cell.title, 160, w.strings) or w.t('untitled')
         if live and cell.event_id is None and not cell.overflow:
             title = station_label(guide.channel(cell.channel), title, w.strings)
-        caption = ('‹ ' if cell.continues_left else '') + title + (' ›' if cell.continues_right else '')
+        caption = ('› ' if cell.selected else '') + ('‹ ' if cell.continues_left else '') + title
+        if cell.continues_right:
+            caption += ' ›'
         draw(w, index, x, y, width, height + 3, caption, cell.selected,
-             cell.event_id is None, gutter=0)
+             cell.event_id is None, gutter=0, caption_top=3 if cell.row in split_rows else 22)
     paint_clock(w, visible=True)
     _context(w, retained)
     if limited:
         w._label(113, w.t('guide_dense_notice'))
-    footer = w.t('demo_footer' if w.demo_allowed() else 'listings_footer')
-    w._label(115, w.t('guide_watch_keys' if w._playback_ui.guide_ok_watch_enabled() else 'guide_keys', footer=footer))
+    w._label(115, w.t('guide_pane_keys'))
 
 
 def _station(w, channel):
@@ -194,7 +238,7 @@ def _listing_time(w, seconds):
 def _context(w, retained):
     guide = w.guide
     channel = guide.channel(guide.selection.channel)
-    title = body = metadata = ratings = ''
+    title = body = station = metadata = airing_end = episode = ratings = ''
     if retained:
         title = w.t('guide_retained_status', status=w.t('guide_unavailable' if w._guide_runtime.error else 'preparing_guide'))
     elif channel is None:
@@ -205,18 +249,16 @@ def _context(w, retained):
         if event is None:
             gap = station_label(channel, strings=w.strings)
             title = gap or w.t('no_listing_selected')
-            metadata = f'{station}  |  {_listing_time(w, guide.selection.anchor)}'
+            metadata = _listing_time(w, guide.selection.anchor)
             body = w.t('guide_station_detail' if gap else 'temporal_gap')
         else:
             title = display_text(event.title, 180, w.strings) or w.t('untitled')
-            end = _listing_time(w, event.end) if event.end is not None else w.t('unknown_end')
-            metadata = f'{station}  |  {_listing_time(w, event.start)} — {end}'
+            metadata = _listing_time(w, event.start)
+            airing_end = (w.t('guide_airing_end', end=_listing_time(w, event.end))
+                          if event.end is not None else w.t('unknown_end'))
             episode = display_text(event.episode_title, 80, w.strings)
             cue = subtitle_line(event.facts, w.strings)
-            if cue:
-                title += f'  ·  {cue}'
-            if episode and episode != title:
-                metadata += f'  ·  {episode}'
+            episode = ' · '.join(filter(None, (cue, episode if episode != title else '')))
             rating = display_text(event.content_rating, 24, w.strings)
             quality = event.quality_rating
             score = (w.t('guide_quality_rating', rating=f'{quality:g}')
@@ -225,6 +267,9 @@ def _context(w, retained):
             body = display_text(event.description, 360, w.strings) or w.t('no_description')
     w._label(TITLE, title)
     w._label(METADATA, metadata)
+    w._label(AIRING_END, airing_end)
+    w._label(STATION, station)
+    w._label(EPISODE, episode)
     w._label(RATINGS, ratings)
     _set(w, DESCRIPTION, 'setText', body)
 
@@ -268,6 +313,53 @@ def choose_group(w, gui):
             and chosen in w.guide.groups):
         w.guide.set_group(chosen)
         route_fence(w)
+
+
+def _source_label(w, source):
+    projection = w.guide.projection.update(w.guide.repository.channels)
+    if source not in projection.sources:
+        return w.t('guide_source_no_listed_channels')
+    label = display_text(projection.source_label_for(source), 100, w.strings) or w.t('unknown')
+    if label.casefold() == w.t('all_sources').casefold():
+        return w.t('source_duplicate_name', name=label,
+                   fallback=w.t('source_ordinal', ordinal=projection.sources[source]))
+    return label
+
+
+def choose_source(w, gui):
+    runtime, guide = w._guide_runtime, w.guide
+    config = w._development_config
+
+    def current():
+        return (not w._closed and w.view == 'Guide' and runtime.ready and w.guide is guide
+                and w._owns_input() and w._development_blocked is None
+                and w.get_setting('development_metadata_enabled') is True and w._saved_config() == config)
+
+    if config is None or not current():
+        return
+    proof = _scope(w)
+    raw = w.get_setting(guide_source_filter.SETTING)
+    projection = guide.projection.update(guide.repository.channels)
+    sources = [None, *(source for source in projection.sources if source[0] == config.namespace)]
+    if guide.source_filter not in sources:
+        sources.append(guide.source_filter)
+    labels = [w.t('all_sources'), *(_source_label(w, source) for source in sources[1:])]
+    dialog = dialog_for(w, gui)
+    title = w.t('guide_source')
+    answer = dialog.select(title, labels, preselect=sources.index(guide.source_filter))
+    if (type(answer) is not int or not 0 <= answer < len(sources) or not current()
+            or not proof.matches(_scope(w)) or w.get_setting(guide_source_filter.SETTING) != raw):
+        return
+    chosen = sources[answer]
+    if chosen == guide.source_filter and not runtime.source_filter_missing:
+        return
+    if not guide_source_filter.save(w, raw, config, chosen):
+        dialog.ok(title, w.t('guide_source_save_failed'))
+        return
+    runtime.source_filter = chosen
+    runtime.source_filter_missing = False
+    guide.set_source_filter(chosen)
+    route_fence(w)
 
 
 def choose_time(w, gui):

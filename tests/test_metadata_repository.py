@@ -252,11 +252,13 @@ class MetadataRepositoryTests(unittest.TestCase):
                     snapshot = load_metadata(client, time_s=NOW, guide_windows=4)
                 self.assertEqual([f.name for f in fields(DevelopmentSnapshot)],
                                  ["namespace", "version", "fetched_at", "horizon", "channels",
-                                   "events", "recordings", "jobs", "artwork"])
-                art_field = fields(DevelopmentSnapshot)[-1]
+                                   "events", "recordings", "jobs", "artwork", "channel_source_ids"])
+                art_field, source_field = fields(DevelopmentSnapshot)[-2:]
                 self.assertFalse(art_field.compare)
                 self.assertFalse(art_field.repr)
                 self.assertTrue(art_field.kw_only)
+                self.assertTrue(source_field.kw_only)
+                self.assertEqual(snapshot.channel_source_ids, ('source-a',) if inventory else ())
                 with self.assertRaises(FrozenInstanceError):
                     setattr(snapshot, "namespace", "other")
                 self.assertEqual(snapshot.horizon, (NOW, NOW + 7200))

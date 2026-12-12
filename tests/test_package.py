@@ -49,7 +49,7 @@ class PackageTests(unittest.TestCase):
         root = ET.parse(ADDON / "addon.xml").getroot()
         self.assertEqual(root.tag, "addon")
         self.assertEqual(root.get("id"), "script.channelsdvr.hub")
-        self.assertEqual(root.get("version"), "0.3.0")
+        self.assertEqual(root.get("version"), "0.3.1")
         self.assertEqual([(n.get("addon"), n.get("version")) for n in root.findall("requires/import")],
                          [("xbmc.python", "3.0.1")])
         entries = {n.get("point"): n for n in root.findall("extension")}
@@ -67,7 +67,7 @@ class PackageTests(unittest.TestCase):
             with self.subTest(asset=node.text):
                 self.assert_exact_file(node.text)
 
-    def test_gallery_manifest_and_readme_use_the_same_bounded_full_hd_captures(self):
+    def test_gallery_manifest_and_readme_use_the_same_bounded_hd_captures(self):
         root = ET.parse(ADDON / "addon.xml").getroot()
         gallery = {node.text for node in root.findall("extension/assets/screenshot")}
         names = {'guide', 'dashboard', 'theme-preview', 'passes'}
@@ -79,7 +79,9 @@ class PackageTests(unittest.TestCase):
             raw = (ADDON / name).read_bytes()
             self.assertEqual(raw[:8], bytes.fromhex('89504e470d0a1a0a'))
             self.assertEqual(raw[12:16], b'IHDR')
-            self.assertEqual((int.from_bytes(raw[16:20],'big'), int.from_bytes(raw[20:24],'big')), (1920,1080))
+            expected_resolution = (1280, 720) if name.endswith('/guide.png') else (1920, 1080)
+            self.assertEqual((int.from_bytes(raw[16:20], 'big'), int.from_bytes(raw[20:24], 'big')),
+                             expected_resolution)
             self.assertIn('script.channelsdvr.hub/' + name, intro)
             total += len(raw)
         self.assertLess(total, 768 * 1024)
@@ -223,9 +225,9 @@ class PackageTests(unittest.TestCase):
         controls = root.findall(".//control[@id]")
         ids = [int(n.get("id")) for n in controls]
         self.assertEqual(len(ids), len(set(ids)))
-        self.assertEqual(set(ids), {100, 110, 112, 113, 114, 115, 116, 117, *range(120, 132), *range(140, 144),
-                                    *range(150, 159), *range(200, 212), *range(220, 225), 230, 231,
-                                    *range(300, 311), *range(320, 323), *range(400, 406), 420})
+        self.assertEqual(set(ids), {100, 109, 110, 112, 113, 114, 115, 116, 117, *range(120, 132), *range(140, 144),
+                                    *range(150, 165), *range(200, 212), *range(220, 225), 230, 231,
+                                    *range(300, 311), *range(320, 323), *range(400, 406), 420, 450})
         self.assertTrue(all(n.get('type') == 'button' for n in controls
                             if 200 <= int(n.get('id')) < 400 and not 206 <= int(n.get('id')) <= 211))
         self.assertTrue(all(n.get('type') == 'textbox' for n in controls
@@ -258,7 +260,7 @@ class PackageTests(unittest.TestCase):
             previous_right = x + width
 
     def test_guide_skin_positions_share_the_presenter_coordinates(self):
-        from channels_dvr.guide_render import GRID_LEFT, GRID_WIDTH, ROW_PITCH, ROW_TOP
+        from channels_dvr.guide_render import AXIS_INSET, AXIS_TOP, GRID_LEFT, GRID_WIDTH, ROW_PITCH, ROW_TOP
         root = ET.parse(SKIN / '1080i/ChannelsDvr.xml').getroot()
         controls = {int(n.get('id')): n for n in root.findall('.//control[@id]')}
         self.assertEqual(controls[152].get('type'), 'textbox')
@@ -267,10 +269,38 @@ class PackageTests(unittest.TestCase):
         # Static cap ends exactly where the foreground owner-drawn line begins.
         self.assertEqual(int(controls[154].findtext('top')) + int(controls[154].findtext('height')), ROW_TOP)
         for tick in range(4):
-            self.assertEqual(int(controls[140 + tick].findtext('left')), GRID_LEFT + tick * GRID_WIDTH // 4)
+            self.assertEqual(int(controls[140 + tick].findtext('left')), GRID_LEFT + tick * GRID_WIDTH // 4 + AXIS_INSET)
+            self.assertEqual(int(controls[140 + tick].findtext('top')), AXIS_TOP)
         for row in range(6):
             self.assertEqual(int(controls[120 + row].findtext('top')), ROW_TOP + row * ROW_PITCH + 9)
             self.assertEqual(int(controls[126 + row].findtext('top')), ROW_TOP + row * ROW_PITCH + 43)
+
+    def test_guide_group_contains_the_grid_chrome_and_persistent_info_pane(self):
+        from channels_dvr.guide_render import (GRID_LEFT, GRID_WIDTH, GUIDE_ACTION_HEIGHT, GUIDE_ACTION_LEFT,
+                                               GUIDE_ACTION_RIGHT, GUIDE_ACTION_TOP, GUIDE_POSTER, ROW_PITCH, ROW_TOP)
+        from channels_dvr.guide_screen import EPISODE, GUIDE_SURFACE, METADATA, STATION, TITLE
+        root = ET.parse(SKIN / '1080i/ChannelsDvr.xml').getroot()
+        group = root.find(f"./controls/control[@id='{GUIDE_SURFACE}']")
+        self.assertEqual(group.get('type'), 'group')
+
+        def rect(ident):
+            node = group.find(f"./control[@id='{ident}']")
+            return tuple(int(node.findtext(key)) for key in ('left', 'top', 'width', 'height'))
+
+        left, top, width, height = rect(155)
+        self.assertGreater(top, ROW_TOP + 6 * ROW_PITCH)
+        self.assertEqual(left + width, GRID_LEFT + GRID_WIDTH)
+        self.assertEqual(rect(156), GUIDE_POSTER)
+        poster_left, _, poster_width, _ = GUIDE_POSTER
+        for ident in (TITLE, EPISODE, 152):
+            x, y, w, h = rect(ident)
+            self.assertGreater(x, poster_left + poster_width)
+            self.assertLess(x + w, rect(STATION)[0])
+            self.assertLess(y + h, GUIDE_ACTION_TOP)
+        self.assertEqual(rect(STATION)[0], rect(METADATA)[0])
+        self.assertGreater(GUIDE_ACTION_LEFT, poster_left + poster_width)
+        self.assertLessEqual(GUIDE_ACTION_RIGHT, left + width)
+        self.assertLessEqual(GUIDE_ACTION_TOP + GUIDE_ACTION_HEIGHT, top + height)
 
     def test_server_setting_defaults_blank(self):
         root = ET.parse(ADDON / "resources/settings.xml").getroot()
@@ -287,19 +317,17 @@ class PackageTests(unittest.TestCase):
     def test_hub_choices_are_closed_and_safe_by_default(self):
         from channels_dvr.ui_text import IDS
         root = ET.parse(ADDON / 'resources/settings.xml').getroot()
-        for key, default, values in (
-            ('hub_startup_view', 'Dashboard', (('dashboard', 'Dashboard'), ('guide', 'Guide'),
-                ('recordings', 'Recordings'), ('dvr_view', 'DVR'), ('startup_last', 'Last'))),
-            ('hub_guide_ok', 'details', (('details', 'details'),)),
-        ):
-            with self.subTest(setting=key):
-                node = root.find(f".//category[@id='hub']//setting[@id='{key}']")
-                self.assertIsNotNone(node)
-                self.assertEqual(node.get('type'), 'string')
-                self.assertEqual(node.findtext('default'), default)
-                self.assertEqual(node.findtext('level'), '4' if key == 'hub_guide_ok' else '0')
-                self.assertEqual([(n.get('label'), n.text) for n in node.findall('constraints/options/option')],
-                                 [(str(IDS[label]), value) for label, value in values])
+        node = root.find(".//category[@id='hub']//setting[@id='hub_startup_view']")
+        self.assertIsNotNone(node)
+        self.assertEqual(node.get('type'), 'string')
+        self.assertEqual(node.findtext('default'), 'Dashboard')
+        self.assertEqual(node.findtext('level'), '0')
+        values = (('dashboard', 'Dashboard'), ('guide', 'Guide'), ('recordings', 'Recordings'),
+                  ('dvr_view', 'DVR'), ('startup_last', 'Last'))
+        self.assertEqual([(n.get('label'), n.text) for n in node.findall('constraints/options/option')],
+                         [(str(IDS[label]), value) for label, value in values])
+        for retired in ('hub_guide_ok', 'guide_ok_watch_live'):
+            self.assertIsNone(root.find(f".//setting[@id='{retired}']"))
 
     def test_development_metadata_optin_is_false_and_build_pin_is_explicit(self):
         root = ET.parse(ADDON / "resources/settings.xml").getroot()
@@ -311,13 +339,13 @@ class PackageTests(unittest.TestCase):
         self.assertEqual(version.findtext("default"), "2026.08.07.0346")
         self.assertEqual(root.findtext(".//setting[@id='development_metadata_enabled']/default"), "false")
 
-    def test_playback_preferences_are_separate_visible_boolean_opt_ins(self):
+    def test_windowed_playback_is_a_visible_boolean_opt_in(self):
         from channels_dvr.ui_text import IDS
         root = ET.parse(ADDON / 'resources/settings.xml').getroot()
         category = root.find(".//category[@id='playback']")
         self.assertEqual(category.get('label'), str(IDS['playback']))
         settings = category.findall('./group/setting')
-        self.assertEqual({s.get('id') for s in settings}, {'playback_start_windowed', 'guide_ok_watch_live'})
+        self.assertEqual({s.get('id') for s in settings}, {'playback_start_windowed'})
         for setting in settings:
             self.assertEqual(setting.get('label'), str(IDS[setting.get('id')]))
             self.assertEqual(setting.get('type'), 'boolean')
@@ -483,7 +511,7 @@ class PackageTests(unittest.TestCase):
                 # Full-HD gallery captures are bounded separately; no broader asset exception.
                 screenshots = {ADDON / 'resources/screenshots' / (name + '.png')
                                for name in ('guide', 'dashboard', 'theme-preview', 'passes')}
-                limit = {ADDON / 'resources/language/resource.language.en_gb/strings.po': 64 * 1024,
+                limit = {ADDON / 'resources/language/resource.language.en_gb/strings.po': 65 * 1024,
                          LIB / 'kodi_ui.py': 49 * 1024}.get(file, 256 * 1024 if file in screenshots else 49152)
                 self.assertLess(file.stat().st_size, limit, str(file.relative_to(ADDON)))
 
@@ -520,7 +548,8 @@ class PackageTests(unittest.TestCase):
                     if owned_write:
                         self.assertTrue(node.args)
                         self.assertIsInstance(node.args[0], ast.Constant)
-                        allowed = ({"server_origin", "server_expected_version", "hub_channel_preferences", "hub_theme"}
+                        allowed = ({"server_origin", "server_expected_version", "hub_channel_preferences",
+                                    "hub_theme", "hub_guide_source"}
                                    if leaf == "setSettingString" else {"development_metadata_enabled"})
                         self.assertIn(node.args[0].value, allowed)
                     elif path == LIB / 'playback_native.py' and qualified == 'player.play':

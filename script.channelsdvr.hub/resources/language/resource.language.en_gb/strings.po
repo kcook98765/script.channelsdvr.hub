@@ -67,7 +67,7 @@ msgid "Recording tools"
 msgstr ""
 
 msgctxt "#30111"
-msgid "Channel collection"
+msgid "Collection"
 msgstr ""
 
 msgctxt "#30112"
@@ -1935,10 +1935,6 @@ msgctxt "#30714"
 msgid "Start video in background"
 msgstr ""
 
-msgctxt "#30715"
-msgid "Guide OK: Watch live (on now)"
-msgstr ""
-
 msgctxt "#30900"
 msgid "Dashboard"
 msgstr ""
@@ -2227,14 +2223,6 @@ msgctxt "#30981"
 msgid "No channels here"
 msgstr ""
 
-msgctxt "#30982"
-msgid "Guide controls"
-msgstr ""
-
-msgctxt "#30983"
-msgid "OK: programme actions | Info: details | PgUp/PgDn: channels | {footer}"
-msgstr ""
-
 msgctxt "#30984"
 msgid "Some listings hidden. Use arrows or change time."
 msgstr ""
@@ -2289,10 +2277,6 @@ msgstr ""
 
 msgctxt "#30997"
 msgid "Last primary view"
-msgstr ""
-
-msgctxt "#30998"
-msgid "Guide OK action"
 msgstr ""
 
 msgctxt "#30950"
@@ -2581,10 +2565,6 @@ msgstr ""
 
 msgctxt "#31149"
 msgid "Programme actions"
-msgstr ""
-
-msgctxt "#31150"
-msgid "OK: Watch live when available, otherwise actions | Info: details | {footer}"
 msgstr ""
 
 msgctxt "#31151"
@@ -3029,4 +3009,40 @@ msgstr ""
 
 msgctxt "#30678"
 msgid "No matching teams in this DVR guide. Try another name."
+msgstr ""
+
+msgctxt "#31255"
+msgid "Guide source"
+msgstr ""
+
+msgctxt "#31256"
+msgid "{group} · {source}"
+msgstr ""
+
+msgctxt "#31257"
+msgid "The saved Guide source is no longer in the DVR channel catalog. Showing All sources."
+msgstr ""
+
+msgctxt "#31258"
+msgid "Could not save the Guide source preference."
+msgstr ""
+
+msgctxt "#31259"
+msgid "Selected source (no listed channels)"
+msgstr ""
+
+msgctxt "#31260"
+msgid "TV Listings"
+msgstr ""
+
+msgctxt "#31261"
+msgid "Ends {end}"
+msgstr ""
+
+msgctxt "#31262"
+msgid "OK: Focus Details  ·  Pane: Left/Right for actions, Up/Down/Back for listings  ·  Info: Details"
+msgstr ""
+
+msgctxt "#31263"
+msgid "Actions"
 msgstr ""
