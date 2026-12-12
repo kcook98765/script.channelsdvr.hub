@@ -16,8 +16,8 @@ from .ui_search import TABS as SEARCH_TABS
 CONTENT = 100
 DETAILS = 300
 GUIDE_WATCH, GUIDE_RECORD, GUIDE_OTHER_TIMES, GUIDE_MORE = 301, 302, 311, 304
-GUIDE_EPISODES = 312
-GUIDE_ACTIONS = (GUIDE_WATCH, GUIDE_RECORD, GUIDE_OTHER_TIMES, DETAILS, GUIDE_EPISODES, GUIDE_MORE)
+GUIDE_EPISODES, GUIDE_LIBRARY = 312, 313
+GUIDE_ACTIONS = (GUIDE_WATCH, GUIDE_RECORD, GUIDE_OTHER_TIMES, DETAILS, GUIDE_EPISODES, GUIDE_LIBRARY, GUIDE_MORE)
 NAV = dict(zip(range(200, 206), DESTINATIONS))
 TABS = {**RECORDINGS_TABS, **{ident: code for ident, (code, _) in DVR_TABS.items()}}
 ACTIONS = {
@@ -26,7 +26,7 @@ ACTIONS = {
     304: ('window.actions',), 305: ('window.back',),
     306: ('search.query',), 307: ('search.clear',),
     308: ('connection.configure',), 309: ('connection.connect',), 310: ('dashboard.refresh',),
-    GUIDE_OTHER_TIMES: ('guide.other_times',), GUIDE_EPISODES: ('guide.episodes',),
+    GUIDE_OTHER_TIMES: ('guide.other_times',), GUIDE_EPISODES: ('guide.episodes',), GUIDE_LIBRARY: ('guide.library',),
     **TOOLS,
 }
 VIEW_ACTIONS = {
@@ -298,15 +298,10 @@ class WindowChrome:
         available = self.available()
         rail = RECORDINGS_ACTIONS if w.view == 'Recordings' else tuple(ident for ident in available if ident in ACTIONS)
         spacing, width = (290, 280) if len(rail) <= 6 else (252, 242)
-        disabled = {}
         if pane:
-            rail = tuple(i for i in GUIDE_ACTIONS if i != GUIDE_EPISODES or i in available)
-            disabled = {i: LABELS[VIEW_ACTIONS.get(('Guide', i), ACTIONS[i])[0]]
-                        for i in rail if i not in available}
-            if GUIDE_WATCH in disabled:
-                disabled[GUIDE_WATCH] = 'guide_watch'
+            rail = tuple(i for i in GUIDE_ACTIONS if i in available)
             more_width = 84
-            spacing = (GUIDE_ACTION_RIGHT - GUIDE_ACTION_LEFT - more_width) // (len(rail) - 1)
+            spacing = (GUIDE_ACTION_RIGHT - GUIDE_ACTION_LEFT - more_width) // max(1, len(rail) - 1)
             width = spacing - 8
         active_tab = self._active_tab()
         for ident in (*NAV, *TABS, *ACTIONS):
@@ -315,20 +310,21 @@ class WindowChrome:
                 self._withdraw(ident)
                 available.pop(ident, None)
                 continue
-            shown = ident in available or ident in disabled
+            shown = ident in available
             required: list[tuple[str, tuple]] = [('setVisible', (shown,)), ('setEnabled', (ident in available,))]
             if shown:
                 if ident in ACTIONS:
                     left, top, height = ((GUIDE_ACTION_LEFT, GUIDE_ACTION_TOP, GUIDE_ACTION_HEIGHT)
                                          if guide else (80, 1000, 50))
-                    required.extend((('setPosition', (left + rail.index(ident)*spacing, top)),
+                    x = GUIDE_ACTION_RIGHT - more_width if pane and ident == GUIDE_MORE else left + rail.index(ident)*spacing
+                    required.extend((('setPosition', (x, top)),
                                      ('setWidth', (more_width if pane and ident == GUIDE_MORE else width,)),
                                      ('setHeight', (height,))))
                 if ident in NAV:
                     left, top, step, nav_width = ((GUIDE_NAV_LEFT, GUIDE_NAV_TOP, GUIDE_NAV_STEP, GUIDE_NAV_WIDTH)
                                                    if guide else (80, 110, 296, 280))
                     required.extend((('setPosition', (left + (ident - 200)*step, top)), ('setWidth', (nav_width,))))
-                label = w.t(disabled[ident] if ident in disabled else available[ident][1])
+                label = w.t(available[ident][1])
                 if ident == active_tab:
                     label = w.t('recordings_active_tab', tab=label)  # Shared ASCII active-tab marker.
                 required.append(('setLabel', (label,)))

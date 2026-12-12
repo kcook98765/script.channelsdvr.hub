@@ -5,7 +5,7 @@ from types import MappingProxyType
 from .dvr_ui import DVR_LABELS, DVR_MORE
 from .guide_screen import choose_group, choose_source, choose_time
 from .guide_episode_link import open_episodes
-from .guide_programme_ui import info_label, show_other_times
+from .guide_programme_ui import info_label, open_library, show_other_times
 from .ui_menu import CONNECTION, DEVELOPER, SETTINGS, command, select
 from .dvr_write_controls import RECORD_CREATE
 from .ui_modal import ModalGui, dialog_for, modal_call
@@ -22,7 +22,7 @@ LABELS = MappingProxyType({
     **ui_recordings.LABELS, 'guide.collection': 'collection',
     'guide.source': 'guide_source', 'guide.origin_labels': 'guide_origin_labels',
     'guide.info': 'guide_other_info', 'guide.record': 'guide_record',
-    'guide.other_times': 'guide_other_times', 'guide.episodes': 'guide_episodes', 'guide.more': 'guide_more_button',
+    'guide.other_times': 'guide_other_times', 'guide.episodes': 'guide_episodes', 'guide.more': 'guide_more_button', 'guide.library': 'guide_library_short',
     'guide.manual_timer': 'manual_timer_draft',
     'guide.top_navigation': 'guide_top_navigation',
     'guide.channel_preferences': 'hub_channel_prefs',
@@ -52,7 +52,7 @@ MORE_COMMANDS = {
 SELECTION_COMMANDS = frozenset(('selection.activate', 'selection.open', 'selection.info', 'window.actions',
                                 'playback.play', 'playback.resume', 'recording.schedule', 'recording.status', 'programme.tools',
                                 'search.reveal', 'series.manager', 'dvr.manage', 'dvr.advanced', 'dvr.status',
-                                'guide.info', 'guide.record', 'guide.other_times', 'guide.episodes', 'guide.more'))
+                                'guide.info', 'guide.record', 'guide.other_times', 'guide.episodes', 'guide.library', 'guide.more'))
 
 
 def more_entries(w):
@@ -141,6 +141,8 @@ def command_label(w, code):
         return 'dashboard_configure'
     if code == 'guide.top_navigation':
         return label if view == 'Guide' else None
+    if code == 'guide.library':
+        return label if view == 'Guide' and w._chrome.guide_region == 'pane' and w._guide_input.copy_proof() else None
     if code == 'guide.episodes':
         if view != 'Guide' or w._chrome.guide_region != 'pane':
             return None
@@ -153,7 +155,13 @@ def command_label(w, code):
         event = w.selected_indexed_event()
         if code == 'guide.record':
             action = w._recording_ui.pane_action(event)
-            return action.label if action.enabled else None
+            if not action.enabled or action.reason:
+                return None
+            if action.job_id is not None:
+                from .dvr_write_controls import RECORD_CANCEL, PASS_REMOVE
+                if not any(w.dvr_write_allowed(k) for k in (RECORD_CANCEL, PASS_REMOVE)):
+                    return None
+            return action.label
         if event is not None:
             return info_label(event) if code == 'guide.info' else label
         # Preserve access to the Guide's existing station/gap information.
@@ -311,6 +319,8 @@ def _execute_workflow(w, gui, selected, origin):
         show_other_times(w, gui)
     elif selected == 'guide.episodes':
         open_episodes(w, gui)
+    elif selected == 'guide.library':
+        open_library(w, gui)
     elif selected == 'kodi.favourites':
         dialog = dialog_for(w, gui)
         entries = (('Guide', 'guide'), ('Recordings', 'recordings'))

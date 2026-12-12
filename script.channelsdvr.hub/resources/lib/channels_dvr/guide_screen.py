@@ -113,13 +113,13 @@ def _layout_guide(w, active):
         _set(w, GUIDE_PANEL, 'setHeight', GUIDE_PANEL_BOTTOM - pane)
         _set(w, GUIDE_PANEL_EDGE, 'setPosition', 64, pane)
         _set(w, 156, 'setPosition', *guide_poster(region)[:2])
-        for ident, x, dy in ((TITLE, 336, 16), (EPISODE, 336, 71), (DESCRIPTION, 336, 112),
+        for ident, x, dy in ((TITLE, 380, 16), (LOCAL_MATCH, 336, 22), (EPISODE, 336, 71), (DESCRIPTION, 336, 112),
                              (GUIDE_PANEL_DIVIDER, 1314, 25), (STATION, 1334, 25),
                              (METADATA, 1334, 71), (AIRING_END, 1334, 107), (RATINGS, 1334, 159)):
             _set(w, ident, 'setPosition', x, pane + dy)
         context_bottom = 952 if region == 'pane' else 1016
-        _set(w, DESCRIPTION, 'setHeight', context_bottom - pane - 149)
-        _set(w, LOCAL_MATCH, 'setPosition', 336, context_bottom - 25)
+        _set(w, DESCRIPTION, 'setHeight', context_bottom - pane - 121)
+        _set(w, TITLE, 'setWidth', 888)
     # Shared notices and the footer move with the Guide and return to their
     # original XML positions on every other Hub route.
     rects = ((112, 64, ROW_TOP + inset + 12, 1792, 40), (114, 76, 1045, 880, 28),
@@ -210,7 +210,7 @@ def paint_guide(w, retained):
     w._label(RANGE, group)
     w._label(DAY, getattr(w, 'time_display', DEFAULT_TIME).date(guide.viewport, None))
     _set(w, RANGE, 'setVisible', region != 'tabs')
-    for ident in (TITLE, METADATA, RATINGS, LOCAL_MATCH, DAY, STATION, EPISODE, AIRING_END,
+    for ident in (TITLE, METADATA, RATINGS, DAY, STATION, EPISODE, AIRING_END,
                   *range(140, 144)):
         _set(w, ident, 'setVisible', True)
     axis_right = timeline_x(end, guide.viewport, guide.span)
@@ -265,6 +265,8 @@ def paint_guide(w, retained):
              cell.event_id is None, gutter=0, caption_top=3 if cell.row in split_rows else 22)
     paint_clock(w, visible=True)
     _context(w, retained)
+    status = getattr(getattr(w, '_guide_input', None), 'match_text', '')
+    paint_match_badge(w, '' if retained else status)
     if region == 'grid' and (retained or not channels):
         w._label(115, w.t('guide_empty_keys'))
     if limited:
@@ -327,6 +329,17 @@ def _context(w, retained):
     w._label(EPISODE, episode)
 
 
+def paint_match_badge(w, status):
+    artwork = {
+        'local_match_movie': 'library-match.png',
+        'local_match_episode': 'library-match.png',
+        'local_match_show': 'library-match.png',
+        'local_match_none': 'library-miss.png',
+    }.get(status)
+    shown = bool(artwork and _set(w, LOCAL_MATCH, 'setImage', w._texture_file(artwork)))
+    _set(w, LOCAL_MATCH, 'setVisible', shown)
+
+
 def clear_preview(w):
     # Withdraw old text before the next airing's title can be published.
     _set(w, DESCRIPTION, 'setVisible', False)
@@ -354,7 +367,7 @@ def paint_preview(w, retained=False):
                 score = (w.t('guide_quality_rating', rating=f'{quality:g}')
                          if type(quality) in (int, float) and 0 < quality <= 100 else '')
             ratings = '  ·  '.join(filter(None, (rating, score)))
-            body = display_text(event.description, 360, w.strings) or w.t('no_description')
+            body = display_text(event.description, 820, w.strings) or w.t('no_description')
     _set(w, DESCRIPTION, 'setVisible', _set(w, DESCRIPTION, 'setText', body))
     w._label(RATINGS, ratings)
 

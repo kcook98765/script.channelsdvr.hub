@@ -43,7 +43,7 @@ from channels_dvr.search import airing_key
 from channels_dvr.search_projection import PassId, ProgrammeId, RecordingId, ScheduledId, SearchCategory
 from channels_dvr.series_manager_models import GeneralSeriesPlan, ManagerView, rule_rows
 from channels_dvr.session import OfflineDataSession
-from channels_dvr.ui_chrome import (ACTIONS, BACK, CONTENT, CONTEXT, DETAILS, DOWN, GUIDE_ACTIONS,
+from channels_dvr.ui_chrome import (ACTIONS, BACK, CONTENT, CONTEXT, DETAILS, DOWN, GUIDE_ACTIONS, GUIDE_LIBRARY, GUIDE_OTHER_TIMES,
                                    GUIDE_MORE, GUIDE_RECORD, GUIDE_WATCH, INFO, LEFT, NAV, NAV_BACK,
                                    PAGE_DOWN, PAGE_UP, RIGHT, UP, WHEEL_DOWN, WHEEL_UP)
 from channels_dvr.ui_navigation import command_label, execute_command, execute_connection
@@ -930,8 +930,10 @@ class NavigationTests(unittest.TestCase):
         with patch.object(self.adapter, 'show_event_details') as details:
             self.click(CONTENT)
             self.assertEqual(w.getFocusId(), DETAILS)
-            for ident, label in zip((i for i in GUIDE_ACTIONS if i != 312), ('Watch', 'Record', 'Other Times', 'Other Info', '…')):
+            for ident, label in ((GUIDE_OTHER_TIMES, 'Other Times'), (DETAILS, 'Other Info'), (GUIDE_MORE, '…')):
                 self.assertEqual(w.controls[ident].properties['setLabel'], (label,))
+            for ident in (GUIDE_WATCH, GUIDE_RECORD, GUIDE_LIBRARY):
+                self.assertEqual(w.controls[ident].properties['setVisible'], (False,))
             details.assert_not_called()
             self.click(DETAILS)
             details.assert_called_once()
@@ -1043,7 +1045,8 @@ class NavigationTests(unittest.TestCase):
         match.poll.return_value = 'local_match_movie'
         w._guide_input.match_enabled = True
         w.process_pending()
-        self.assertEqual(w.controls[LOCAL_MATCH].properties['setLabel'], (w.t('local_match_movie'),))
+        self.assertEqual(w.controls[LOCAL_MATCH].properties['setVisible'], (True,))
+        self.assertTrue(w.controls[LOCAL_MATCH].properties['setImage'][0].endswith('library-match.png'))
         match.reset_mock()
 
         title = w.controls[TITLE]
@@ -1051,7 +1054,7 @@ class NavigationTests(unittest.TestCase):
 
         def check_withdrawal(value):
             self.assertEqual(w.controls[DESCRIPTION].properties['setText'], ('',))
-            self.assertEqual(w.controls[LOCAL_MATCH].properties['setLabel'], ('',))
+            self.assertEqual(w.controls[LOCAL_MATCH].properties['setVisible'], (False,))
             self.assertEqual(poster.properties['setVisible'], (False,))
             write_title(value)
 
@@ -1339,7 +1342,7 @@ class NavigationTests(unittest.TestCase):
         self.assertEqual(w.controls[207].properties['setVisible'], (False,))
         self.click(CONTENT)
         rail = [i for i in GUIDE_ACTIONS if w.controls[i].properties['setVisible'] == (True,)]
-        self.assertEqual(rail, [i for i in GUIDE_ACTIONS if i != 312])
+        self.assertEqual(rail, [GUIDE_WATCH, GUIDE_OTHER_TIMES, DETAILS, GUIDE_MORE])
         self.assertEqual(w.getFocusId(), GUIDE_WATCH)
         previous_end = 0
         for ident in rail:
@@ -3340,15 +3343,13 @@ class NavigationTests(unittest.TestCase):
         job = Job('selected-job', event.title, event.start, event.end, (), (event.id,))
         w._live_session.jobs.return_value = replace(jobs, items=(job,), state=DataState.READY)
         w.render()
-        self.assertEqual(w.controls[GUIDE_RECORD].properties['setLabel'], ('Record',))
+        self.assertEqual(w.controls[GUIDE_RECORD].properties['setVisible'], (False,))
         owned = RecordingResult('status', 'owned', 21, event, True, owned_job_id=job.id,
                                 owned_airing=(event.id, event.start))
 
-        worker.poll.side_effect = [owned, None]
         self.click(GUIDE_RECORD)
-        worker.submit.assert_called_once_with('status', event=event)
+        worker.submit.assert_not_called()
         self.dialog.yesno.assert_not_called()
-        self.assertEqual(w.controls[GUIDE_RECORD].properties['setLabel'], ('Cancel Rec.',))
 
         # Even with exact source/channel publication, another owned job must
         # never be substituted for the selected job.
@@ -3358,7 +3359,7 @@ class NavigationTests(unittest.TestCase):
         worker.poll.side_effect = [replace(owned, owned_job_id='different-job'), None]
         self.click(GUIDE_RECORD)
         self.dialog.yesno.assert_not_called()
-        self.assertEqual(worker.submit.call_count, 2)
+        self.assertEqual(worker.submit.call_count, 1)
         self.assertIn('could not be verified', self.dialog.ok.call_args.args[1])
 
         def revoke(*args, **kwargs):
@@ -3368,7 +3369,7 @@ class NavigationTests(unittest.TestCase):
         worker.poll.side_effect = [owned, None]
         self.dialog.yesno.side_effect = revoke
         self.click(GUIDE_RECORD)
-        self.assertEqual(worker.submit.call_count, 3)
+        self.assertEqual(worker.submit.call_count, 2)
         self.dialog.yesno.assert_called_once()
 
         w._addon.getSettingBool = lambda _: True

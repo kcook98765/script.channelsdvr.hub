@@ -137,3 +137,25 @@ class GuideProgrammeTests(unittest.TestCase):
                 worker._execute('cancel', event, worker._token, True, job_id=job_id)
             self.assertEqual(error.exception.code, 'ownership_unverified')
         worker._command.cancel_owned.assert_not_called()
+
+
+class GuideLibraryJumpTests(unittest.TestCase):
+    def test_exact_copy_only_and_stale_proof_is_refused(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from channels_dvr.guide_programme_ui import open_library
+        event=SimpleNamespace(facts=SimpleNamespace(kind='movie'))
+        native=object()
+        for drift in (False,True):
+            with self.subTest(drift=drift):
+                anchor, proof=object(),(object(), 60, 'local_match_movie')
+                match=Mock(side_effect=[proof,object() if drift else proof])
+                library=Mock()
+                library.preview.return_value=(native,)
+                w=SimpleNamespace(selected_indexed_event=lambda:event,_guide_input=SimpleNamespace(copy_proof=match),
+                    _chrome=SimpleNamespace(selection=anchor,selection_current=lambda a:a is anchor, guide_region='pane'),
+                    _owns_playback_foreground=lambda:True,_library_actions=library)
+                open_library(w,object())
+                library.preview.assert_called_once_with(w,event,verified_kind='movie')
+                self.assertEqual(not drift,library.show_exact_info.called)
+                library.show.assert_not_called()

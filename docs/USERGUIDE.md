@@ -97,7 +97,10 @@ return to Dashboard and stale statistics with automatic refresh disabled still w
   If a local copy is verified, press **Right** for **Kodi library copies…**
   to view or explicitly play the match. TV episodes never fall back to a
   same-title movie. **Episodes** opens the Kodi series list if the show is
-  matched. Library copies are separate from DVR recordings and live TV.
+  matched. A small blue plus marks a Kodi match; a red minus marks no match.
+  The short **Library** button opens the verified copy’s Kodi information
+  without playing it. Inapplicable buttons are hidden. Library copies are
+  separate from DVR recordings and live TV.
 - Browse recordings by show, season and episode, Recent or Movies, or search
   loaded data locally. DVR, Imported and Unknown provenance stay distinct.
 - **OK opens details by default in the Library.** An explicit Play action can

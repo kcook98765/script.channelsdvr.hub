@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<addon id="script.channelsdvr.hub" name="Channels DVR Hub" version="0.3.8" provider-name="kcook98765">
+<addon id="script.channelsdvr.hub" name="Channels DVR Hub" version="0.3.9" provider-name="kcook98765">
   <requires>
     <import addon="xbmc.python" version="3.0.1"/>
   </requires>
@@ -18,6 +18,6 @@
       <screenshot>resources/screenshots/theme-preview.png</screenshot>
       <screenshot>resources/screenshots/passes.png</screenshot>
     </assets>
-    <news>0.3.8 Alpha development build. Import optional original source names for the Guide without changing lineup filters, playback or recordings.</news>
+    <news>0.3.9 Alpha development build. Optional original source labels, compact Kodi match badges and a Library action. Inapplicable Guide actions stay hidden.</news>
   </extension>
 </addon>
