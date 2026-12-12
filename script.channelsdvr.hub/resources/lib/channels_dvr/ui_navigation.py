@@ -13,7 +13,7 @@ from . import channel_preferences_ui, sources_ui, ui_recordings, ui_search
 from .ui_routes import VIEW_KEYS, back, enter, route_fence
 
 DESTINATIONS = MappingProxyType({'view.' + view.lower(): view for view in VIEW_KEYS})
-NAV_NAMES = MappingProxyType({'Dashboard': 'nav_home', 'Recordings': 'nav_library'})
+NAV_NAMES = MappingProxyType({'Recordings': 'nav_library'})
 LABELS = MappingProxyType({
     **{code: NAV_NAMES.get(view, VIEW_KEYS[view]) for code, view in DESTINATIONS.items()},
     'selection.activate': 'details', 'selection.open': 'details', 'selection.info': 'details',
