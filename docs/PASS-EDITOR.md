@@ -1,6 +1,6 @@
 # Pass editor fixture
 
-**DVR → Passes → More → Create Team or Advanced Pass** opens the editor after
+**DVR → Passes → Create pass** opens the editor after
 the existing type and team selection. **DVR → Passes → Series actions → Edit
 pass** opens it for managed Series and Team episode/channel scope, or a managed
 Advanced exact title. The existing worker verifies the build, permissions,

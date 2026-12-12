@@ -3882,15 +3882,16 @@ class NavigationTests(unittest.TestCase):
         self.addCleanup(fakes.stop)
         return instances
 
-    def test_dvr_more_create_opens_studio_then_reviews_exact_worker_plan(self):
+    def test_dvr_toolbar_create_opens_studio_then_reviews_exact_worker_plan(self):
         workers, rows = self.connected_pass_fixture()
         w = self.w
         self.pass_result(workers[0], rows)
         worker = Mock()
         worker.poll.return_value = None
         w.dvr_write_allowed = lambda key: key == 'dvr_allow_pass_create'
-        self.dialog.select.side_effect = lambda heading, choices, **_: (
-            choices.index(w.t('series_new')) if w.t('series_new') in choices else 1)
+        self.dialog.select.return_value = 1
+        w.render()
+        self.assertEqual(w._chrome.presented[308].command, 'dvr.new_pass')
         self.dialog.input.return_value = 'Fixture games'
 
         def drive(window):
@@ -3906,7 +3907,8 @@ class NavigationTests(unittest.TestCase):
 
         instances = self.pass_studio_fixture(drive)
         with patch('channels_dvr.series_manager_worker.SeriesManagerWorker', return_value=worker):
-            self.action(CONTEXT)
+            w.onClick(308)
+            w.process_pending()
         self.assertEqual(len(instances), 1)
         worker.submit.assert_called_once_with('prepare_scoped', family='advanced', name='Fixture games',
                                              match='Fixture games', new_only=True, channel='', team_token=None)
