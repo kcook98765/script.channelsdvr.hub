@@ -33,6 +33,7 @@ LABELS = MappingProxyType({
     'programme.tools': 'programme_tools', 'series.manager': 'series_manager',
     'connection.menu': 'connection', 'addon.settings': 'connection_settings', **dict(SETTINGS),
     'dashboard.refresh': 'dashboard_refresh', 'developer.menu': 'developer',
+    'view.layout': 'list_layout',
     'window.actions': 'more', 'window.back': 'back', 'window.exit': 'exit',
     **DVR_LABELS, 'dvr.new_pass': 'series_new',
 })
@@ -105,6 +106,9 @@ def command_label(w, code):
                                                and w._development_blocked is None) else None
     if code == 'series.manager' and view != 'Guide':
         return None
+    if code == 'view.layout':
+        from .list_layouts import current
+        return label if current(w) is not None else None
     if code == 'window.actions':
         if view == 'Guide':
             return 'guide_actions_button'  # Go to top tabs is always available in Guide.
@@ -367,6 +371,9 @@ def _execute_workflow(w, gui, selected, origin):
         execute_connection(w, gui, selected)
     elif selected == 'connection.menu':
         connection_menu(w, gui)
+    elif selected == 'view.layout':
+        from .list_layouts import show
+        show(w, gui, origin)
     elif selected == 'appearance.theme':
         from .theme_picker import show_picker
         show_picker(w, gui)

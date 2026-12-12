@@ -177,6 +177,22 @@
         <control type="label"><left>22</left><top>42</top><width>1700</width><height>28</height><font>font12</font><textcolor>FFD9D9E0</textcolor><label>$INFO[ListItem.Label2]</label></control>
       </focusedlayout>
     </control>
+    <control type="list" id="344">
+      <left>80</left><top>311</top><width>1760</width><height>486</height>
+      <enable>false</enable><orientation>vertical</orientation>
+      <itemlayout width="1760" height="54">
+        <control type="image"><left>0</left><top>0</top><width>1760</width><height>50</height><texture>teal-nav-surface.png</texture></control>
+        <control type="image"><left>0</left><top>0</top><width>8</width><height>50</height><texture>teal-nav-active.png</texture><visible>String.IsEqual(ListItem.Property(HubSelected),1)</visible></control>
+        <control type="label"><left>22</left><top>6</top><width>990</width><height>38</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label>$INFO[ListItem.Label]</label></control>
+        <control type="label"><left>1032</left><top>8</top><width>704</width><height>34</height><font>font12</font><textcolor>FFD9D9E0</textcolor><label>$INFO[ListItem.Label2]</label></control>
+      </itemlayout>
+      <focusedlayout width="1760" height="54">
+        <control type="image"><left>0</left><top>0</top><width>1760</width><height>50</height><texture>teal-nav-surface.png</texture></control>
+        <control type="image"><left>0</left><top>0</top><width>8</width><height>50</height><texture>teal-nav-active.png</texture><visible>String.IsEqual(ListItem.Property(HubSelected),1)</visible></control>
+        <control type="label"><left>22</left><top>6</top><width>990</width><height>38</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label>$INFO[ListItem.Label]</label></control>
+        <control type="label"><left>1032</left><top>8</top><width>704</width><height>34</height><font>font12</font><textcolor>FFD9D9E0</textcolor><label>$INFO[ListItem.Label2]</label></control>
+      </focusedlayout>
+    </control>
     <control type="image" id="343"><left>80</left><top>867</top><width>1760</width><height>88</height><texture>teal-nav-surface.png</texture><visible>!String.IsEmpty(Control.GetLabel(341))</visible></control>
     <control type="label" id="341"><left>344</left><top>868</top><width>1468</width><height>37</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label></label></control>
     <control type="textbox" id="342"><left>344</left><top>906</top><width>1468</width><height>47</height><font>font12</font><textcolor>FFECE7F2</textcolor><label></label></control>

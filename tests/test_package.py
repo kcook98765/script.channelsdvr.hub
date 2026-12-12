@@ -235,7 +235,7 @@ class PackageTests(unittest.TestCase):
         self.assertEqual(len(ids), len(set(ids)))
         self.assertEqual(set(ids), {100, 109, 110, 112, 113, 114, 115, 116, 117, 118, *range(120, 132), *range(140, 144),
                                     *range(150, 165), *range(200, 212), *range(220, 225), 230, 231,
-                                    *range(300, 314), *range(320, 323), *range(330, 334), *range(340, 344), *range(400, 406), 420,
+                                    *range(300, 314), *range(320, 323), *range(330, 334), *range(340, 345), *range(400, 406), 420,
                                     *range(450, 456), *range(460, 472)})
         self.assertTrue(all(n.get('type') == 'button' for n in controls
                             if 200 <= int(n.get('id')) <= 322 and not 206 <= int(n.get('id')) <= 211))
@@ -467,7 +467,7 @@ class PackageTests(unittest.TestCase):
                                 self.assertIsInstance(node, ast.Import)
                                 self.assertIn(name, {'xbmc','xbmcgui'})
                                 continue
-                            if path in {LIB / "recording_ui.py", LIB / "storage_ui.py", LIB / "pass_ui.py", LIB / "programme_scope_ui.py", LIB / "theme_picker.py"}:
+                            if path in {LIB / "recording_ui.py", LIB / "storage_ui.py", LIB / "pass_ui.py", LIB / "programme_scope_ui.py", LIB / "theme_picker.py", LIB / "list_layout_picker.py"}:
                                 self.assertIsInstance(node, ast.Import)
                                 self.assertIn(name, {"xbmcgui", "xbmcvfs"} if path.name in {"recording_ui.py","storage_ui.py"} else {"xbmcgui"})
                                 continue
@@ -528,7 +528,7 @@ class PackageTests(unittest.TestCase):
                 # Full-HD gallery captures are bounded separately; no broader asset exception.
                 screenshots = {ADDON / 'resources/screenshots' / (name + '.png')
                                for name in ('guide', 'dashboard', 'theme-preview', 'passes')}
-                limit = {ADDON / 'resources/language/resource.language.en_gb/strings.po': 70 * 1024,
+                limit = {ADDON / 'resources/language/resource.language.en_gb/strings.po': 72 * 1024,
                          LIB / 'kodi_ui.py': 49 * 1024}.get(file, 256 * 1024 if file in screenshots else 49152)
                 self.assertLess(file.stat().st_size, limit, str(file.relative_to(ADDON)))
 
@@ -569,6 +569,8 @@ class PackageTests(unittest.TestCase):
                                     "hub_theme", "hub_guide_source", "hub_guide_origin_labels"}
                                    if leaf == "setSettingString" else {"development_metadata_enabled"})
                         self.assertIn(node.args[0].value, allowed)
+                    elif path == LIB / 'list_layouts.py' and qualified == 'addon.setSettingString':
+                        self.assertEqual(ast.unparse(node), "addon.setSettingString('hub_list_layouts', value)")
                     elif path == LIB / 'playback_native.py' and qualified == 'player.play':
                         # Exactly the reviewed direct script adapter, not a global
                         # exemption for Player/play/resolvers/builtins elsewhere.

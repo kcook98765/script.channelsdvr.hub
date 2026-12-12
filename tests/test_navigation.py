@@ -4221,3 +4221,13 @@ class DvrNativeRowTests(unittest.TestCase):
         native.setProperty.assert_any_call('IsPlayable', 'false')
         native.setProperty.assert_any_call('HubSelected', '1')
         native.getVideoInfoTag.assert_not_called()
+
+
+class DisplayLayoutChoicesTests(unittest.TestCase):
+    def test_only_each_surfaces_whitelisted_alternative_is_accepted(self):
+        from channels_dvr.list_layouts import decode
+        self.assertEqual(decode('posters|compact|details'),
+                         {'library': 'posters', 'scheduled': 'compact', 'passes': 'details'})
+        self.assertEqual(decode('compact|posters|unknown'),
+                         {'library': 'details', 'scheduled': 'details', 'passes': 'details'})
+        self.assertEqual(decode(None), decode(''))

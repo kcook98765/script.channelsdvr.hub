@@ -3324,7 +3324,7 @@ msgid "Add-on preferences"
 msgstr ""
 
 msgctxt "#31366"
-msgid "Connection diagnostics"
+msgid "Diagnostics"
 msgstr ""
 
 msgctxt "#31367"
@@ -3337,4 +3337,40 @@ msgstr ""
 
 msgctxt "#31369"
 msgid "Pass drafts"
+msgstr ""
+
+msgctxt "#31370"
+msgid "View layout"
+msgstr ""
+
+msgctxt "#31371"
+msgid "Move to preview · OK to save · Back to cancel"
+msgstr ""
+
+msgctxt "#31372"
+msgid "Details"
+msgstr ""
+
+msgctxt "#31373"
+msgid "Poster row"
+msgstr ""
+
+msgctxt "#31374"
+msgid "Compact"
+msgstr ""
+
+msgctxt "#31375"
+msgid "Larger rows with room for a title and subtitle."
+msgstr ""
+
+msgctxt "#31376"
+msgid "Browse sideways by poster; the lower pane follows your selection."
+msgstr ""
+
+msgctxt "#31377"
+msgid "See more entries at once, with their time or status."
+msgstr ""
+
+msgctxt "#31378"
+msgid "The layout could not be saved. The previous layout is unchanged."
 msgstr ""

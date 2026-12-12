@@ -2,8 +2,8 @@
 from .library import PAGE_ROWS
 from .ui_hits import Hit
 
-LIST, TITLE, PREVIEW, PANEL = 340, 341, 342, 343
-_CONTROLS = (LIST, TITLE, PREVIEW, PANEL)
+LIST, TITLE, PREVIEW, PANEL, COMPACT = 340, 341, 342, 343, 344
+_CONTROLS = (LIST, TITLE, PREVIEW, PANEL, COMPACT)
 _LEFT, _TOP, _WIDTH, _PITCH = 80, 311, 1760, 82
 
 
@@ -12,7 +12,8 @@ def leave(w):
         return
     for ident in _CONTROLS:
         w.getControl(ident).setVisible(False)
-    w.getControl(LIST).reset()
+    for ident in (LIST, COMPACT):
+        w.getControl(ident).reset()
     w.getControl(TITLE).setLabel('')
     w.getControl(PREVIEW).setText('')
     w._dvr_list_key = None
@@ -31,12 +32,18 @@ def render(w, gui, rows):
     if not rows:
         leave(w)
         return selected
-    first = selected // PAGE_ROWS * PAGE_ROWS
-    page = rows[first:first + PAGE_ROWS]
+    lane = 'passes' if w._dvr.passes else 'scheduled'
+    compact = getattr(w, '_layout_choices', {}).get(lane) == 'compact'
+    size, pitch, active = (9, 54, COMPACT) if compact else (PAGE_ROWS, _PITCH, LIST)
+    first = selected // size * size
+    page = rows[first:first + size]
     index = selected - first
-    key = (w._dvr.tab, w._route.parent, page, index)
+    key = (w._dvr.tab, w._route.parent, page, index, active)
     if key != getattr(w, '_dvr_list_key', None):
-        control = w.getControl(LIST)
+        hidden = w.getControl(LIST if compact else COMPACT)
+        hidden.setVisible(False)
+        hidden.reset()
+        control = w.getControl(active)
         control.reset()
         control.addItems([item(gui, row, i == index) for i, row in enumerate(page)])
         control.selectItem(index)
@@ -45,10 +52,10 @@ def render(w, gui, rows):
         # Compact preview; OK / Details still opens the complete read-only text.
         preview = row.detail.splitlines()
         w.getControl(PREVIEW).setText(' · '.join(preview[1:3] if w._dvr.passes else preview[:1]))
-        for ident in _CONTROLS:
+        for ident in (active, TITLE, PREVIEW, PANEL):
             w.getControl(ident).setVisible(True)
         w._dvr_list_key = key
     for i, row in enumerate(page):
-        rect = (_LEFT, _TOP + i * _PITCH, _WIDTH, _PITCH)
+        rect = (_LEFT, _TOP + i * pitch, _WIDTH, pitch)
         w._hit_plan.append(Hit(rect, ('row', row.id)))
     return selected

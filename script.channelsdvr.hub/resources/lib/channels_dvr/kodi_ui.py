@@ -53,7 +53,7 @@ from .ui_navigation import execute_command
 from .ui_routes import Route, SearchReturn, VIEW_KEYS, enter, launch_view, presentation_scope
 from .ui_hits import Hit
 from .ui_modal import ModalGui, dialog_for, modal_input
-from . import dvr_list_ui, library_list_ui, settings_grid
+from . import dvr_list_ui, library_list_ui, list_layouts, settings_grid
 from .ui_search import SearchUI
 from .ui_status import STATUS_KEYS
 from .artwork_ui import ArtworkUI, show_media_details
@@ -772,6 +772,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
                                   len(self.pool), self._visible_count)
 
     def _render(self) -> bool | None:
+        list_layouts.load(self)
         settings_grid.leave(self)
         if self.view != 'DVR':
             dvr_list_ui.leave(self)
