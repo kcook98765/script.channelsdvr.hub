@@ -184,6 +184,36 @@ class GuideTests(unittest.TestCase):
         self.guide.horizontal(-1)
         self.assertEqual(self.guide.selection.event_id, "0")
 
+    def test_right_pans_when_entering_and_crossing_a_clipped_airing(self):
+        key = self.repo.channels[0].key
+        short = Event("short", key, 3600, 5400, "Short")
+        long = Event("repeat", key, 5400, 16200, "Feature")
+        overlap = Event("overlap", key, 8100, 10000, "Overlap")
+        later = Event("repeat", key, 16200, 18000, "Later showing")
+        self.repo.events = (short, long, overlap, later)
+        self.guide.jump(3600)
+        for view in (5400, 7200, 9000):
+            self.assertFalse(self.guide.horizontal(1))
+            self.assertEqual(self.guide.viewport, view)
+            self.assertEqual(self.guide.selected_event(), long)
+            self.assertEqual(self.guide.selection, Selection(key, "repeat", view, 5400))
+        # Overlap did not replace the selected airing during the pan.
+        self.assertFalse(self.guide.horizontal(1))
+        self.assertEqual(self.guide.selected_event(), overlap)
+
+    def test_right_requests_more_only_if_accepted_horizon_blocks_pan(self):
+        key = self.repo.channels[0].key
+        self.repo.horizon = (3600, 10800)
+        first = Event("first", key, 3600, 5400, "Lead in")
+        long = Event("feature", key, 5400, 16200, "Feature")
+        self.repo.events = (first, long)
+        self.guide.jump(3600)
+        self.assertTrue(self.guide.horizontal(1))
+        book = self.guide.bookmark()
+        self.assertEqual(self.guide.selected_event(), long)
+        self.assertTrue(self.guide.horizontal(1))
+        self.assertEqual(self.guide.bookmark(), book)
+
     def test_horizon_is_half_open_and_empty_filter_stays_navigable(self):
         for value, expected in ((-999, 0), (10**9, self.repo.horizon[1] - 1)):
             self.guide.jump(value)

@@ -35,8 +35,11 @@ class DailyGuideTests(unittest.TestCase):
         controller = GuideController(repo, deferred=True)
         self.assertTrue(controller.adopt_prepared(product, source))
         before = tuple(client.calls)
-        for _ in range(3):
+        for step in range(27):
+            previous = controller.viewport
             controller.horizontal(1)
+            if step < 8:
+                self.assertEqual(controller.viewport, previous + 1800)
         self.assertEqual('Evening feature', controller.selected_event().title)
         self.assertEqual(tuple(client.calls), before)
 
@@ -116,12 +119,35 @@ class DailyGuideTests(unittest.TestCase):
 
     def test_repeated_right_at_pending_edge_records_at_most_one_advance(self):
         w=NS(repository=NS(horizon=(NOW,NOW+DAY_SECONDS)),_request_live=Mock(),
-             guide=NS(selection=NS(anchor=NOW+DAY_SECONDS-1)))
+             guide=NS(selection=NS(anchor=NOW+DAY_SECONDS-1), continues_right=lambda: False))
         runtime=GuideRuntime(w)
         runtime.context=NS(staged_focus=NOW+18*3600,right_boundary=NOW+DAY_SECONDS,queued_right_from=None)
         for _ in range(8):
             runtime.cross_edge(False)
         self.assertEqual(runtime.context.queued_right_from,NOW+DAY_SECONDS-1)
+        w._request_live.assert_not_called()
+
+    def test_continuation_edge_only_queues_one_exact_bookmark(self):
+        w = NS(repository=NS(horizon=(NOW, NOW+DAY_SECONDS)), _request_live=Mock(),
+               guide=NS(continues_right=lambda: True, bookmark=lambda: ('bookmark',)))
+        runtime = GuideRuntime(w)
+        context = NS(staged_focus=NOW, right_boundary=NOW+DAY_SECONDS, queued_right_pan=None)
+        runtime.context = context
+        for _ in range(8):
+            runtime.cross_edge(False)
+        self.assertEqual(context.queued_right_pan, ('bookmark',))
+        w._request_live.assert_not_called()
+
+    def test_compact_continuation_uses_bounded_overlapping_worker(self):
+        w = NS(repository=NS(horizon=(NOW, NOW+7200)), _request_live=Mock(),
+               guide=NS(continues_right=lambda: True, viewport=NOW, selection=NS(anchor=NOW+1800)),
+               _metadata_loader=NS(work_quiet=True))
+        runtime = GuideRuntime(w)
+        runtime.request = Mock()
+        with patch('channels_dvr.guide_runtime.monotonic', return_value=100):
+            for _ in range(8):
+                runtime.cross_edge(False)
+        runtime.request.assert_called_once_with(NOW+1800, focus=NOW+1800, background=True)
         w._request_live.assert_not_called()
 
     def test_refresh_settings_are_bounded(self):

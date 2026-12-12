@@ -992,8 +992,8 @@ class ChannelsWindow(xbmcgui.WindowXML):
             if self.view == "Guide":
                 before = self.guide.bookmark()
                 if action_id in (LEFT, RIGHT):
-                    self.guide.horizontal(-1 if action_id == LEFT else 1)
-                    if live_guide and before[1] == self.guide.selection:
+                    edge = self.guide.horizontal(-1 if action_id == LEFT else 1)
+                    if live_guide and (edge or before == self.guide.bookmark()):
                         self._guide_input.flush_grid()
                         self._guide_runtime.cross_edge(action_id == LEFT)
                 elif page:

@@ -11,7 +11,7 @@ from threading import get_ident
 from time import monotonic
 
 from . import guide_source_filter
-from .guide import GuideController
+from .guide import GuideController, Selection
 from .guide_limits import COMPACT_SLOTS, DAY_BATCH, DAY_SLOTS, DAY_SECONDS, SLOT, refresh_interval
 from .guide_fixture_data import FixtureMode
 from .guide_index import IndexInput, IndexProduct, matches_input
@@ -53,6 +53,7 @@ class TicketContext:
     staged_focus: int | None = None
     right_boundary: int | None = None
     queued_right_from: int | None = None
+    queued_right_pan: tuple[str, Selection, int, int] | None = None
     saved_connect: object = None
     saved_developer: object = None
 
@@ -277,9 +278,30 @@ class GuideRuntime:
         self._next_edge_attempt = tick + 15
         self.request(end - _RIGHT_OVERLAP, focus=current, background=True)
 
+    def _pan_at_edge(self) -> None:
+        """Extend a clipped programme without crossing to the next airing."""
+        w = self.window
+        context = self.context
+        if context is not None:
+            if context.staged_focus is not None and context.queued_right_pan is None:
+                # One repeat-proof gesture, revoked by any changed bookmark.
+                context.queued_right_pan = w.guide.bookmark()
+                context.queued_right_from = None
+            return
+        # Compact coverage or an unavailable preload: use a single bounded,
+        # overlapping worker request starting at the next visible tick.
+        tick = monotonic()
+        if self._request is None and w._metadata_loader.work_quiet and tick >= self._next_edge_attempt:
+            self._next_edge_attempt = tick + 15
+            viewport = w.guide.viewport + SLOT
+            self.request(viewport, focus=max(viewport, w.guide.selection.anchor), background=True)
+
     def cross_edge(self, left: bool) -> None:
         start, end = self.window.repository.horizon
         if not left:
+            if self.window.guide.continues_right():
+                self._pan_at_edge()
+                return
             # The preload already covers this next time; do not restart it on
             # rapid Right repeats. Moving forward works after its bounded swap.
             context = self.context
@@ -619,6 +641,9 @@ class GuideRuntime:
         if not controller.adopt_prepared(product, source):
             self.error = "index_unavailable"
             return False
+        if (self.context is not None and self.context.queued_right_pan == w.guide.bookmark()
+                and controller.selection == w.guide.selection and controller.viewport == w.guide.viewport):
+            controller.pan_right_continuation()
         if fixture is None and w._live_session is None and not source.events:
             # Preserve the synthetic scenario bookmark independently of the
             # accepted empty index; selected() still rejects an empty schedule.
