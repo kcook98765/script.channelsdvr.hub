@@ -20,7 +20,7 @@ from channels_dvr.guide import GuideController
 from channels_dvr.guide_fixtures import stress_repository
 from channels_dvr.guide_index import IndexInput, build_index
 from channels_dvr.guide_render import (GRID_LEFT, GUIDE_PANEL_TOP, GUIDE_TAB_INSET, ROW_PITCH, ROW_TOP)
-from channels_dvr.guide_screen import (AIRING_END, CLOCK, DAY, DESCRIPTION, GUIDE_SURFACE, HEADING, LOCAL_MATCH,
+from channels_dvr.guide_screen import (CLOCK, DAY, DESCRIPTION, GUIDE_SURFACE, HEADING, LOCAL_MATCH, METADATA,
                                        NOW, RANGE, RATINGS, TITLE, day_choices, paint_clock, timeline_x)
 from channels_dvr.guide_source_filter import SETTING as GUIDE_SOURCE, updated as saved_guide_source
 from channels_dvr.hub_bookmarks import (
@@ -1522,7 +1522,8 @@ class NavigationTests(unittest.TestCase):
         self.assertEqual(w.controls[DAY].properties['setLabel'], (f'date:{viewport}',))
         event = w.guide.selected_event()
         self.assertIsNotNone(event)
-        self.assertIn(f'stamp:{event.start}', w.controls[151].properties['setLabel'][0])
+        self.assertEqual(w.controls[METADATA].properties['setLabel'],
+                         (f'clock:{event.start} – clock:{event.end}',))
         from channels_dvr.event_details_ui import selected_text
         details = selected_text(w, event)
         self.assertIn(f'precise:{event.start}', details)
@@ -3304,7 +3305,7 @@ class NavigationTests(unittest.TestCase):
         w.guide = GuideController(repo, strings=w.strings)
         self.enter('Guide')
         self.assertEqual(w.controls[TITLE].properties['setLabel'], (event.title,))
-        self.assertIn(w.t('time_unavailable'), w.controls[AIRING_END].properties['setLabel'][0])
+        self.assertIn(w.t('time_unavailable'), w.controls[METADATA].properties['setLabel'][0])
         self.assertIn(airing_key(event), self.hits('cell'))
         self.action(NAV_BACK)
         self.action(NAV_BACK)

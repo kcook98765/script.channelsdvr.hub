@@ -51,7 +51,7 @@
       <control type="image" id="455"><left>1314</left><top>602</top><width>2</width><height>185</height><texture>teal-cell.png</texture></control>
       <control type="label" id="160"><left>1334</left><top>602</top><width>498</width><height>38</height><font>font13</font><textcolor>FFFFFFFF</textcolor><align>right</align><aligny>center</aligny><label></label></control>
       <control type="label" id="151"><left>1334</left><top>648</top><width>498</width><height>32</height><font>font13</font><textcolor>FFD7F1EC</textcolor><align>right</align><aligny>center</aligny><label></label></control>
-      <control type="label" id="161"><left>1334</left><top>684</top><width>498</width><height>32</height><font>font13</font><textcolor>FFD7F1EC</textcolor><align>right</align><aligny>center</aligny><label></label></control>
+      <control type="image" id="161"><left>1334</left><top>725</top><width>498</width><height>148</height><aspectratio align="right" aligny="center">keep</aspectratio></control>
       <control type="label" id="157"><left>1334</left><top>736</top><width>498</width><height>33</height><font>font13</font><textcolor>FFB7FBE9</textcolor><align>right</align><aligny>center</aligny><label></label></control>
     </control>
     <!-- All native buttons self-link. Owner routes directions without moving

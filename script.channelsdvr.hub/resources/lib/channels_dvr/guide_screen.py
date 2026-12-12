@@ -22,7 +22,8 @@ from .guide_local_facts import LocalFacts
 from .hub_header import paint_header
 
 TITLE, METADATA, DESCRIPTION, RANGE, NOW = range(150, 155)
-RATINGS, LOCAL_MATCH, DAY, STATION, AIRING_END, EPISODE, CLOCK, HEADING = range(157, 165)
+RATINGS, LOCAL_MATCH, DAY, STATION = range(157, 161)
+EPISODE, CLOCK, HEADING = range(162, 165)
 GUIDE_SURFACE = 450
 GUIDE_HEADER, GUIDE_ACTIVE_TAB, GUIDE_TIMELINE, GUIDE_PANEL_EDGE, GUIDE_PANEL_DIVIDER = range(451, 456)
 GUIDE_PANEL = 155
@@ -84,7 +85,7 @@ def paint_empty_guide(w):
 def _hide_listings(w):
     w._guide_marker_deadline = None
     for ident in (TITLE, METADATA, DESCRIPTION, RANGE, NOW, RATINGS, LOCAL_MATCH,
-                  DAY, STATION, EPISODE, AIRING_END, *range(120, 132), *range(140, 144)):
+                  DAY, STATION, EPISODE, *range(120, 132), *range(140, 144)):
         _set(w, ident, 'setVisible', False)
     for tick in (*w._guide_ticks, *getattr(w, '_guide_job_icons', ())):
         w._render_memo.best_effort(tick, 'setVisible', False)
@@ -118,7 +119,7 @@ def _layout_guide(w, active):
         _set(w, 156, 'setPosition', *guide_poster(region)[:2])
         for ident, x, dy in ((TITLE, 380, 16), (LOCAL_MATCH, 336, 22), (EPISODE, 336, 71), (DESCRIPTION, 336, 112),
                              (GUIDE_PANEL_DIVIDER, 1314, 25), (STATION, 1334, 25),
-                             (METADATA, 1334, 71), (AIRING_END, 1334, 107), (RATINGS, 1334, 159)):
+                             (METADATA, 1334, 66), (RATINGS, 1334, 105)):
             _set(w, ident, 'setPosition', x, pane + dy)
         context_bottom = 952 if region == 'pane' else 1016
         _set(w, DESCRIPTION, 'setHeight', context_bottom - pane - 121)
@@ -126,7 +127,7 @@ def _layout_guide(w, active):
     # Shared notices and the footer move with the Guide and return to their
     # original XML positions on every other Hub route.
     rects = ((112, 64, ROW_TOP + inset + 12, 1792, 40), (114, 76, 1045, 880, 28),
-             (113, 1334, pane + 213, GUIDE_STATUS_WIDTH, 76), (115, 960, 1045, 884, 28)) if active else (
+             (113, 1334, pane + 306, GUIDE_STATUS_WIDTH, 76), (115, 960, 1045, 884, 28)) if active else (
              (112, 80, 175, 1760, 40), (114, 80, 825, 1760, 40),
              (113, 80, 870, 1760, 80), (115, 80, 960, 1760, 36))
     for ident, left, top, width, height in rects:
@@ -231,7 +232,7 @@ def paint_guide(w, retained):
     w._label(RANGE, group)
     w._label(DAY, getattr(w, 'time_display', DEFAULT_TIME).date(guide.viewport, None))
     _set(w, RANGE, 'setVisible', region != 'tabs')
-    for ident in (TITLE, METADATA, RATINGS, DAY, STATION, EPISODE, AIRING_END,
+    for ident in (TITLE, METADATA, RATINGS, DAY, STATION, EPISODE,
                   *range(140, 144)):
         _set(w, ident, 'setVisible', True)
     axis_right = timeline_x(end, guide.viewport, guide.span)
@@ -316,10 +317,11 @@ def _station(w, channel, original=None):
     return f'{number} {name}'.strip(), source
 
 
-def _listing_time(w, seconds):
+def _listing_time(w, seconds, *, compact=False):
     if 0 <= seconds <= MAX_EVENT_TIME:
         try:
-            return getattr(w, 'time_display', DEFAULT_TIME).stamp(seconds)
+            fmt = getattr(w, 'time_display', DEFAULT_TIME)
+            return fmt.clock(seconds, None) if compact else fmt.stamp(seconds)
         except (OverflowError, OSError, ValueError):
             pass  # Even a valid UTC end may overflow in the local time zone.
     return w.t('time_unavailable')
@@ -335,7 +337,7 @@ def _local_facts(w, event):
 def _context(w, retained):
     guide = w.guide
     channel = guide.channel(guide.selection.channel)
-    title = station = metadata = airing_end = episode = ''
+    title = station = metadata = episode = ''
     if retained:
         title = w.t('guide_retained_status', status=w.t('guide_unavailable' if w._guide_runtime.error else 'preparing_guide'))
     elif channel is None:
@@ -346,12 +348,13 @@ def _context(w, retained):
         if event is None:
             gap = station_label(channel, strings=w.strings)
             title = gap or w.t('no_listing_selected')
-            metadata = _listing_time(w, guide.selection.anchor)
+            metadata = _listing_time(w, guide.selection.anchor, compact=True)
         else:
             title = display_text(event.title, 180, w.strings) or w.t('untitled')
-            metadata = _listing_time(w, event.start)
-            airing_end = (w.t('guide_airing_end', end=_listing_time(w, event.end))
-                          if event.end is not None else w.t('unknown_end'))
+            start = _listing_time(w, event.start, compact=True)
+            stop = (_listing_time(w, event.end, compact=True)
+                    if event.end is not None else w.t('unknown_end'))
+            metadata = f'{start} – {stop}'
             episode = display_text(event.episode_title, 80, w.strings)
             facts = _local_facts(w, event)
             genres = getattr(facts, 'genres', ())
@@ -360,7 +363,6 @@ def _context(w, retained):
             episode = ' · '.join(filter(None, (cue, episode if episode != title else '')))
     w._label(TITLE, title)
     w._label(METADATA, metadata)
-    w._label(AIRING_END, airing_end)
     w._label(STATION, station)
     w._label(EPISODE, episode)
 

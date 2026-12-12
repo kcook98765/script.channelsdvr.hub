@@ -6,7 +6,7 @@ cannot reliably trigger candidate fallback or text reflow through this SDK API.
 from .artwork import ArtKey, channel_key, event_key
 from .artwork_refs import first_reference
 from .guide_render import (GRID_LEFT, GUIDE_ROWS, GUIDE_STATUS_WIDTH, ROW_PITCH, ROW_TOP, RenderMemo,
-                           guide_inset, guide_poster)
+                           GUIDE_STATION_LOGO, guide_inset, guide_poster, guide_station_logo)
 from .ui_text import text
 
 
@@ -27,6 +27,8 @@ class ArtworkUI:
         self._logos: tuple[ArtKey, ...] = ()
         self._images = []
         self._preview = None
+        self._station_image = None
+        self._station_key = None
         self._memo = RenderMemo()
         self._assigned = {}
         self._strip_refs = False
@@ -34,6 +36,7 @@ class ArtworkUI:
         self._missing = 0
 
     def reset(self):
+        self._station_image = None  # Native XML controls are rebound at onInit.
         self._memo.reset()
         self._assigned.clear()
 
@@ -70,7 +73,7 @@ class ArtworkUI:
             return False
 
     def _hide(self):
-        for image in [*self._images, self._preview]:
+        for image in [*self._images, self._preview, self._station_image]:
             if image is not None:
                 hidden = self._try_apply(image, 'setVisible', False)
                 cleared = self._try_apply(image, 'setImage', '')
@@ -140,6 +143,7 @@ class ArtworkUI:
             self._hide()  # source/view/snapshot revocation BEFORE any new assignment
             self._binding = binding
         self._selected, self._logos, self._missing = None, (), 0
+        self._station_key = None
         self._guide_preview = guide_preview
         if binding is None or self._disabled:
             return
@@ -149,10 +153,14 @@ class ArtworkUI:
         if view == 'Guide' and w._guide_runtime.ready:
             count = GUIDE_ROWS - (w._chrome.guide_region == 'pane')
             self._logos = tuple(channel_key(c.key) for c in w.guide.channels[w.guide.top:w.guide.top + count])
+            current = w.guide.selection.channel
+            if current is not None and w.guide.channel(current) is not None:
+                self._station_key = channel_key(current)
         refs = {}
         # Coalesce repeated identities in one frame. Never fetch or inspect bytes.
         preview = (self._selected,) if guide_preview and self._selected is not None else ()
-        for key in dict.fromkeys((*preview, *self._logos)):
+        station = (self._station_key,) if self._station_key is not None else ()
+        for key in dict.fromkeys((*preview, *self._logos, *station)):
             ref = self._reference(inventory, config, key)
             if ref is None:
                 self._missing += 1
@@ -233,6 +241,16 @@ class ArtworkUI:
                         or not self._assign(image, key, ref)):
                     self._disable()
                     return
+        station_ref = self._refs.get(self._station_key) if guide else None
+        if station_ref and self._station_image is None:
+            self._station_image = self._control(GUIDE_STATION_LOGO)
+        if self._station_image is not None:
+            image = self._station_image
+            if station_ref and not self._try_apply(image, 'setPosition', *guide_station_logo(region)):
+                station_ref = None
+            if not self._assign(image, self._station_key, station_ref):
+                self._disable()
+                return
         ref = self.ready()
         rect = (guide_poster(region) if guide else (96, 885, 222, 145)
                 if self.window.view == 'Recordings' else (100, 874, 220, 80)

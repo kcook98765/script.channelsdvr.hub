@@ -10,7 +10,7 @@ from channels_dvr.artwork import ArtBuilder, channel_key, event_key, recording_k
 from channels_dvr.artwork_refs import resolve_reference, first_reference
 from channels_dvr.artwork_ui import ArtworkUI
 from channels_dvr import metadata_models as dto
-from channels_dvr.guide_render import GRID_LEFT, GUIDE_POSTER, ROW_PITCH, ROW_TOP
+from channels_dvr.guide_render import GRID_LEFT, GUIDE_POSTER, GUIDE_STATION_LOGO, ROW_PITCH, ROW_TOP, guide_station_logo
 from channels_dvr.models import ChannelKey, Event
 from channels_dvr.normalization import DataState
 
@@ -234,12 +234,13 @@ class GuideArtworkOwnerTests(unittest.TestCase):
         first.add(event_key(EVENT), '/programme-one')
         first.add(('recording', 'test'), '/recording-art', ('Recordings', 'leaf'))
         session = SimpleNamespace(artwork=first.freeze(), loading=False)
-        controls = {i: Control() for i in (113, *range(120, 132))}
+        controls = {i: Control() for i in (113, GUIDE_STATION_LOGO, *range(120, 132))}
         images = []
         chosen = EVENT
         channels = (KEY, other.channel, *(replace(KEY, channel_id=str(i)) for i in range(3, 6)), last)
         guide = SimpleNamespace(top=0, channels=tuple(SimpleNamespace(key=key) for key in channels),
-                                selected_event=lambda: chosen)
+                                selected_event=lambda: chosen, selection=SimpleNamespace(channel=KEY),
+                                channel=lambda key: key if key in channels else None)
         runtime = SimpleNamespace(ready=True, _mode=None)
         window = SimpleNamespace(_live_session=session, _development_config=SimpleNamespace(origin=ORIGIN),
                                   _development_blocked=None, _closed=False, _guide_runtime=runtime,
@@ -253,6 +254,9 @@ class GuideArtworkOwnerTests(unittest.TestCase):
         art.draw(gui)
         self.assertEqual(len(images), 7)
         logo, preview = images[0], images[-1]
+        station = controls[GUIDE_STATION_LOGO]
+        self.assertEqual(station.values['setImage'], ('http://192.0.2.10:8089/logo',))
+        self.assertEqual(station.values['setPosition'], guide_station_logo('grid'))
         self.assertEqual(logo.values['setImage'], ('http://192.0.2.10:8089/logo',))
         self.assertEqual(logo.init[:4], (80, ROW_TOP + (ROW_PITCH - 48)//2, 48, 48))
         self.assertEqual(controls[120].values['setPosition'], (137, ROW_TOP + 9))
@@ -266,6 +270,7 @@ class GuideArtworkOwnerTests(unittest.TestCase):
         art.update()
         art.draw(gui)
         self.assertEqual(images[5].values['setVisible'], (False,))
+        self.assertEqual(station.values['setPosition'], guide_station_logo('pane'))
         self.assertEqual(logo.values['setVisible'], (True,))
         self.assertEqual(preview.values['setPosition'], (76, ROW_TOP + 5 * ROW_PITCH + 20))
         window._chrome.guide_region = 'grid'
@@ -290,6 +295,8 @@ class GuideArtworkOwnerTests(unittest.TestCase):
         window.view = 'Recordings'
         art.update()
         art.draw(gui)
+        self.assertEqual(station.values['setVisible'], (False,))
+        self.assertEqual(station.values['setImage'], ('',))
         folder = SimpleNamespace(id='leaf', children=(object(),))
         self.assertEqual(art.recording_refs((*window._rows(), folder)),
                          ('http://192.0.2.10:8089/recording-art', None))
@@ -308,12 +315,14 @@ class GuideArtworkOwnerTests(unittest.TestCase):
         self.assertEqual(len(images), 7)
 
         chosen = other
+        guide.selection.channel = other.channel
         self.assertIsNone(art.ready(event_key(EVENT)))
         art.update()
         art.draw(gui)
         self.assertEqual(preview.values['setVisible'], (False,))
         self.assertEqual(preview.values['setImage'], ('',))
 
+        self.assertEqual(station.values['setVisible'], (False,))
         second = ArtBuilder()
         second.add(event_key(other), '/programme-two')
         session.artwork = second.freeze()  # New immutable result; first source's art is revoked.
