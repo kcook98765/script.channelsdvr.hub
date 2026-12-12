@@ -327,7 +327,14 @@ then choose **Import original source labels…** and select a JSON map.
 Rows with exact lineup, channel ID and number matches show the imported
 display name. Other rows still show the normal DVR source. The active Guide
 filter, other Hub views and playback and recording routing are unchanged.
-Choose **Restore DVR source names** in the same menu to remove the labels.
+Choose **Clear imported source labels** in the same menu to remove the overrides.
+
+For a selected custom M3U lineup, Hub also matches across the connected DVR’s
+catalog by channel name, using identical artwork links to break some ties. A
+unique match supplies the source name; unresolved rows keep the DVR’s original
+lineup name. This needs no imported file and never changes tuning, recording,
+or filtering. Turn it off under **Hub → Show matched source names in a custom
+lineup**. Imported overrides, if any, take precedence.
 
 A map contains only display data, for example:
 ```json

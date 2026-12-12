@@ -356,13 +356,13 @@ class ChannelsWindow(xbmcgui.WindowXML):
 
     def get_setting(self, key: str) -> str | bool:
         toggles = ('development_metadata_enabled', 'ShowDeveloperTools',
-                   'playback_start_windowed', 'guide_local_library_match', 'hub_header_clock', 'hub_header_temperature', *WRITE_KEYS)
+                   'playback_start_windowed', 'guide_local_library_match', 'hub_header_clock', 'hub_header_temperature', 'guide_match_sources', *WRITE_KEYS)
         if key not in (*toggles, 'server_origin', 'server_expected_version',
                        'dashboard_refresh_minutes', 'guide_refresh_hours', 'hub_startup_view', 'hub_channel_preferences',
                        'hub_theme', 'hub_guide_source', 'hub_guide_origin_labels'):
             raise ValueError("Unknown owned setting")
         if self._addon is None:
-            return key == 'hub_header_clock' if key in toggles else ""
+            return key in ('hub_header_clock', 'guide_match_sources') if key in toggles else ""
         if key in toggles:
             return self._addon.getSettingBool(key)
         return self._addon.getSettingString(key)
@@ -643,7 +643,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
         if self._dvr.passes:
             return self._dvr.rows()
         if self.view in ('Recordings', 'DVR') and self._guide_runtime._mode is not None:
-            return ()  # Retained for worker handoff, not for the active presentation.
+            return ()
         if self._development_blocked is not None or (self._live_session is None and not self.demo_allowed()):
             return ()
         if self.view == 'DVR':

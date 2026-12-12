@@ -243,14 +243,18 @@ def paint_guide(w, retained):
             if cell.selected:
                 cursor_row = cell.row
     from .guide_origin_labels import SETTING, label_for, labels_for
+    from .guide_catalog_sources import SETTING as MATCH_SOURCES, display_name
     origins = labels_for(w.get_setting(SETTING), w._development_config) if live else {}
+    auto_source = live and w.get_setting(MATCH_SOURCES) is True
     channels = guide.channels[guide.top:guide.top + guide.rows]
     for index in range(guide.rows):
         shown = index < len(channels) and not (region == 'pane' and index == GUIDE_ROWS - 1)
         _set(w, 120 + index, 'setVisible', shown)
         _set(w, 126 + index, 'setVisible', shown)
         if shown:
-            name, source = _station(w, channels[index], label_for(origins, channels[index]))
+            channel = channels[index]
+            original = label_for(origins, channel) or display_name(channel, guide, auto_source)
+            name, source = _station(w, channel, original)
             w._label(120 + index, '› ' + name if index == cursor_row else name)
             w._label(126 + index, source)
     # Keep the selected background on top of any overlapping cell backgrounds.

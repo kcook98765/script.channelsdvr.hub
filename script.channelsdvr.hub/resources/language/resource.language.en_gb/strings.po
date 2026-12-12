@@ -3244,11 +3244,11 @@ msgid "Import original source labels…"
 msgstr ""
 
 msgctxt "#31331"
-msgid "Restore DVR source names"
+msgid "Clear imported source labels"
 msgstr ""
 
 msgctxt "#31332"
-msgid "Showing the DVR’s source names again."
+msgid "Imported source labels cleared."
 msgstr ""
 
 msgctxt "#31333"
@@ -3377,4 +3377,12 @@ msgstr ""
 
 msgctxt "#31379"
 msgid "Layout"
+msgstr ""
+
+msgctxt "#31380"
+msgid "Show matched source names in a custom lineup"
+msgstr ""
+
+msgctxt "#31381"
+msgid "Use a unique name or name-and-logo match for display only. Ties keep the DVR source name."
 msgstr ""
