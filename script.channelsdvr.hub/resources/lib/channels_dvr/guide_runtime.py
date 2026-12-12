@@ -246,6 +246,13 @@ class GuideRuntime:
         self._request = None
         w._metadata_loader.commit_retirement(token)
 
+    def at_now_edge(self) -> bool:
+        w = self.window
+        if w._live_session is None:
+            return False
+        now = w.utc_now()
+        return w.guide.viewport <= now - now % SLOT and w.guide.selection.anchor <= now
+
     def cross_edge(self, left: bool) -> None:
         start, end = self.window.repository.horizon
         if not left:
@@ -254,8 +261,11 @@ class GuideRuntime:
             context = self.context
             if context is None or context.staged_focus is None:
                 self.window._request_live(end)
-        elif start > 0:
-            self.request(max(0, start - (end - start)), focus=max(0, start - SLOT))
+        else:
+            now = self.window.utc_now()
+            current_window = now - now % SLOT
+            if start > current_window:
+                self.request(max(current_window, start - (end - start)), focus=max(now, start - SLOT))
 
     def note_input(self) -> None:
         self._last_input = monotonic()

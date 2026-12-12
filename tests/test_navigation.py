@@ -772,7 +772,7 @@ class NavigationTests(unittest.TestCase):
                 self.assertEqual((w.view, w.library.depth, w.library.selected.id),
                                  ('Recordings', 0, repr(show_key)))
 
-    def test_guide_restore_uses_full_channel_key_in_all_when_favorite_is_lost(self):
+    def test_guide_restore_uses_last_played_full_key_when_favorite_is_lost(self):
         scope = BookmarkScope.from_config(DevelopmentConfig.from_address('192.0.2.10'))
         target = ChannelKey(scope.namespace, 'device', '1')
         other = ChannelKey(scope.namespace, 'another-device', '1')
@@ -780,13 +780,60 @@ class NavigationTests(unittest.TestCase):
         stations = (Channel(other, '1', 'Decoy'), Channel(target, '1', 'Original'))
         for saved_key, expected in ((target, target), (retired, other)):
             with self.subTest(saved_key=saved_key):
-                saved = HubBookmarks(scope, guide_group='Favorites', guide_channel=saved_key)
+                saved = HubBookmarks(scope, guide_group='Favorites', guide_channel=other, last_live_channel=saved_key)
                 w, worker, _, _, publish = self.pending_hub_startup('Guide', saved=saved)
                 publish(channels=stations)
                 w.process_pending()
                 self.assertEqual((w.view, w.guide.group, w.guide.selection.channel, w.guide.selection.anchor),
                                  ('Guide', 'All', expected, w.utc_now()))
                 worker.submit.assert_not_called()
+
+    def test_guide_reopen_goes_to_now_on_last_played_or_first_visible(self):
+        scope = BookmarkScope.from_config(DevelopmentConfig.from_address('192.0.2.10'))
+        first = ChannelKey(scope.namespace, 'one', 'same')
+        played = ChannelKey(scope.namespace, 'two', 'same')
+        for last, expected in ((None, first), (played, played)):
+            with self.subTest(last=last):
+                saved = HubBookmarks(scope, guide_channel=played, last_live_channel=last)
+                w, _, _, _, publish = self.pending_hub_startup('Guide', saved=saved)
+                publish(channels=(Channel(first,'1','First'),Channel(played,'2','Last played')))
+                w.process_pending()
+                self.assertEqual((expected,w.utc_now()),(w.guide.selection.channel,w.guide.selection.anchor))
+                w.guide.vertical(1 if last is None else -1)
+                w.guide.jump(w.utc_now()+600)
+                self.assertTrue(execute_command(w,self.gui,'view.settings'))
+                self.assertTrue(execute_command(w,self.gui,'view.guide'))
+                self.assertEqual((expected,w.utc_now()),(w.guide.selection.channel,w.guide.selection.anchor))
+
+    def test_left_at_current_time_edge_does_not_render_or_load(self):
+        w, _, _, _, publish = self.pending_hub_startup('Guide')
+        publish()
+        w.process_pending()
+        w._request_live.reset_mock()
+        old = w.guide.bookmark()
+        with patch.object(w,'render') as paint:
+            w._navigate(LEFT)
+            w._navigate(LEFT, defer_guide=True)
+        self.assertEqual(old,w.guide.bookmark())
+        paint.assert_not_called()
+        w._request_live.assert_not_called()
+
+    def test_live_bookmark_waits_for_matching_av_start(self):
+        worker, player, _ = self.watch_live_fixture()
+        w = self.w
+        remember = Mock()
+        w._hub_session.remember_live = remember
+        self.dialog.yesno.return_value = True
+        self.click(301)
+        self.prepare_playback_result(worker)
+        w.process_pending()
+        self.prepare_playback_result(worker)
+        w.process_pending()
+        remember.assert_not_called()
+        player.poll.return_value = ('av_started',)
+        w.process_pending()
+        w.process_pending()
+        remember.assert_called_once()
 
     def test_guide_startup_keeps_saved_collection_when_source_filter_excludes_saved_channel(self):
         scope = BookmarkScope.from_config(DevelopmentConfig.from_address('192.0.2.10'))
@@ -3903,7 +3950,7 @@ class HubBookmarkTests(unittest.TestCase):
     def test_round_trip_is_closed_and_does_not_include_server_address(self):
         root = json.loads(self.raw)
         self.assertEqual(set(root), {
-            'version', 'source', 'guide_group', 'guide_channel', 'recordings_category',
+            'version', 'source', 'guide_group', 'guide_channel', 'last_live_channel', 'recordings_category',
             'recordings_filter', 'recordings_sort', 'recording_selection', 'dvr_tab',
             'recent_terms', 'last_view',
         })

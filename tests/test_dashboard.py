@@ -1363,6 +1363,7 @@ class DashboardOwnerIntegrationTests(DashboardFixture):
         w._guide_runtime.presentation = lambda data: data
         w._guide_runtime.poll = Mock(return_value=False)
         w._hub_session = SimpleNamespace(poll=Mock(return_value=False), input_state=Mock(),
+                                         enter_guide_now=Mock(),
                                          note_input=Mock(), cancel_startup=Mock(), startup_failed=False)
         w._artwork_ui = SimpleNamespace(poll=Mock(return_value=False), update=Mock(), draw=Mock())
         w._recording_ui = SimpleNamespace(poll=Mock(), _current_config=lambda: None)

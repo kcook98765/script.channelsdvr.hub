@@ -92,7 +92,10 @@ return to Dashboard and stale statistics with automatic refresh disabled still w
 - Press **OK** on a Guide listing to expand its actions with **Watch**
   focused. **Left/Right** selects an action; **Up**, **Down**, or **Back**
   collapses the pane and returns to the same listing. Back from the grid
-  reveals the Hub tabs, and choosing Guide resumes the same listing.
+  reveals the Hub tabs. Choosing Guide again returns to Now on the last
+  live channel that started playing in Hub, or the first visible channel if
+  no previous channel is available in the current lineup. Left at the Now
+  edge does not reload the Guide.
 - Choose the programme's **Info** button or press the remote's **Info** key.
   If a local copy is verified, press **Right** for **Kodi library copies…**
   to view or explicitly play the match. TV episodes never fall back to a

@@ -123,6 +123,8 @@ class HubSessionUI:
         self.w = window
         self._worker = BookmarkWorker() if worker is None else worker
         self._startup = None
+        self._live_hint = None
+        self._guide_entry = False
         self.startup_failed = False
         self._binding: tuple | None = None
         self._write_lease: tuple[tuple, _WriteFence] | None = None
@@ -152,6 +154,8 @@ class HubSessionUI:
 
     def source_changed(self) -> None:
         self.cancel_startup()
+        self._live_hint = None
+        self._guide_entry = False
         self.startup_failed = False
         self._forget_source()
         self._write_lease = None
@@ -248,7 +252,10 @@ class HubSessionUI:
         changed_hint, self.startup_failed = self.startup_failed, False
         if self._binding is None:
             scope = BookmarkScope.from_config(binding[0])
+            hint = self._live_hint
             self._binding, self._model = binding, HubBookmarks(scope)
+            if hint is not None and hint[0] is w._live_session:
+                self._overlay['last_live_channel'] = hint[1]
             # Passive loss of admission can reopen the same slot, but cannot
             # clear a failed save for the same source incarnation.
             lease = self._write_lease
@@ -304,27 +311,21 @@ class HubSessionUI:
 
     def _restore(self) -> bool:
         w, model = self.w, self._model
-        if not self._unrestored or model is None or w._route.parent is not None:
+        if (not self._unrestored and not self._guide_entry) or model is None or w._route.parent is not None:
             return False
         changed = False
         if 'Guide' in self._unrestored and w._guide_runtime.ready:
             guide = w.guide
-            if model.guide_group is not None or model.guide_channel is not None:
+            if model.guide_group is not None:
                 group = model.guide_group if model.guide_group in guide.repository.groups else 'All'
                 guide.set_group(group)
-                channel = guide.channel(model.guide_channel) if model.guide_channel is not None else None
-                if (guide.source_filter is None and not w._guide_runtime.source_filter_missing and group != 'All'
-                        and (not guide.channels or (model.guide_channel is not None and channel is None))):
-                    group = 'All'
-                    guide.set_group(group)
-                    channel = guide.channel(model.guide_channel) if model.guide_channel is not None else None
-                now = w.utc_now()
-                start, end = guide.repository.horizon
-                anchor = min(max(now, start), end - 1)
-                guide.restore_bookmark((group, Selection(channel.key if channel else None, None, anchor),
-                                        0, anchor - anchor % 1800))
-                changed = True
+                if (guide.source_filter is None and not w._guide_runtime.source_filter_missing
+                        and group != 'All' and not guide.channels):
+                    guide.set_group('All')
+            changed = self._focus_now() or changed
             self._unrestored.discard('Guide')
+        elif self._guide_entry and w.view == 'Guide' and w._guide_runtime.ready:
+            changed = self._focus_now() or changed
         if 'Recordings' in self._unrestored:
             data = w._live_session.recordings()
             if data.state in _POSITIVE and not data.stale:
@@ -347,6 +348,46 @@ class HubSessionUI:
                 changed = True
             self._unrestored.discard('DVR')
         return changed
+
+    def remember_live(self, channel) -> None:
+        w = self.w
+        binding, admission = self._source()
+        if binding is None or admission is StartupAdmission.UNAVAILABLE:
+            return
+        self._live_hint = (w._live_session, channel)
+        if self._binding != binding or self._model is None:
+            return
+        model = replace(self._model, last_live_channel=channel)
+        if model != self._model:
+            self._model = model
+            if self._loaded:
+                self._save()
+            else:
+                self._overlay['last_live_channel'] = model.last_live_channel
+
+    def enter_guide_now(self) -> None:
+        self._guide_entry = True
+        self._focus_now()
+
+    def _focus_now(self) -> bool:
+        w, guide = self.w, self.w.guide
+        if not isinstance(w._live_session, LiveDataSession) or not w._guide_runtime.ready:
+            return False
+        now = w.utc_now()
+        first, last = guide.repository.horizon
+        if not first <= now < last:
+            if w.view == 'Guide':
+                w._request_live(now)
+            return False
+        key = self._model.last_live_channel if self._model is not None else None
+        if self._live_hint is not None and self._live_hint[0] is w._live_session:
+            key = self._live_hint[1]
+        if key is None or guide.channel(key) is None:
+            key = guide.channels[0].key if guide.channels else None
+        old = guide.bookmark()
+        guide.restore_bookmark((guide.group, Selection(key, None, now), 0, now - now % 1800))
+        self._guide_entry = False
+        return guide.bookmark() != old
 
     def input_state(self) -> tuple | None:
         w = self.w
@@ -373,6 +414,8 @@ class HubSessionUI:
         if view == before[0] and view in ('Guide', 'Recordings', 'DVR'):
             self._touched.add(view)
             self._unrestored.discard(view)
+            if view == 'Guide':
+                self._guide_entry = False
         if admission is not StartupAdmission.ADMITTED:
             return
         fields: dict[str, Any] = {}

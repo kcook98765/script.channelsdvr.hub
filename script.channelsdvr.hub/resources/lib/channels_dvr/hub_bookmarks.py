@@ -102,15 +102,19 @@ class HubBookmarks:
     dvr_tab: str | None = None  # stable key only; the DVR route owns its available tabs
     recent_terms: tuple[str, ...] = field(default=(), repr=False)
     last_view: str = 'Dashboard'
+    last_live_channel: ChannelKey | None = field(default=None, repr=False)
 
     def __post_init__(self) -> None:
         if type(self.source) is not BookmarkScope:
             raise ValueError('invalid_bookmark_scope')
-        channel = self.guide_channel
-        if (type(channel) is not ChannelKey or type(channel.namespace) is not str
-                or channel.namespace != self.source.namespace
-                or not _identifier(channel.source_id) or not _identifier(channel.channel_id)):
-            channel = None
+        def safe_channel(channel):
+            if (type(channel) is ChannelKey and type(channel.namespace) is str
+                    and channel.namespace == self.source.namespace
+                    and _identifier(channel.source_id) and _identifier(channel.channel_id)):
+                return channel
+            return None
+        channel = safe_channel(self.guide_channel)
+        object.__setattr__(self, 'last_live_channel', safe_channel(self.last_live_channel))
         category = _choice(self.recordings_category, _CATEGORIES)
         origin = _choice(self.recordings_filter, _FILTERS)
         selected = self.recording_selection
@@ -179,12 +183,14 @@ def encode_bookmarks(bookmarks: HubBookmarks) -> bytes:
     if type(bookmarks) is not HubBookmarks:
         raise ValueError('invalid_bookmarks')
     channel = bookmarks.guide_channel
+    live = bookmarks.last_live_channel
     selection = bookmarks.recording_selection
     root = {
         'version': VERSION,
         'source': bookmarks.source.server_key,
         'guide_group': bookmarks.guide_group,
         'guide_channel': (channel.source_id, channel.channel_id) if channel else None,
+        'last_live_channel': (live.source_id, live.channel_id) if live else None,
         'recordings_category': bookmarks.recordings_category,
         'recordings_filter': bookmarks.recordings_filter,
         'recordings_sort': bookmarks.recordings_sort,
@@ -235,11 +241,13 @@ def decode_bookmarks(source: BookmarkScope, raw: bytes | None) -> HubBookmarks |
             or root['version'] != VERSION or root.get('source') != source.server_key):
         return None
     channel = _pair(root.get('guide_channel'))
+    live = _pair(root.get('last_live_channel'))
     selection = _pair(root.get('recording_selection'))
     return HubBookmarks(
         source,
         guide_group=_safe_text(root.get('guide_group')),
         guide_channel=ChannelKey(source.namespace, *channel) if channel else None,
+        last_live_channel=ChannelKey(source.namespace, *live) if live else None,
         recordings_category=_choice(root.get('recordings_category'), _CATEGORIES) or '',
         recordings_filter=_choice(root.get('recordings_filter'), _FILTERS) or '',
         recordings_sort=_choice(root.get('recordings_sort'), _SORTS),

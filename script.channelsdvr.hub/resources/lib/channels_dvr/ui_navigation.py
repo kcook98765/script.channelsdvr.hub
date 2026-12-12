@@ -258,6 +258,8 @@ def execute_command(w, gui, selected, *, origin=100, via_button=False):
         destination = DESTINATIONS[selected]
         if w.view == destination == 'Guide' and via_button:
             from .ui_chrome import CONTENT
+            if w._chrome.guide_region == 'tabs' and w._route.parent is None:
+                w._hub_session.enter_guide_now()
             w._chrome.show_guide_region('grid', CONTENT)
             return True
         # The active top tab does not leave a nested view. Re-entering it

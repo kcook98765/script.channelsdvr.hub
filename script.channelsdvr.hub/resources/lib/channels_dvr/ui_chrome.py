@@ -418,6 +418,8 @@ class WindowChrome:
         if self.w.view == 'Guide':
             if ((self.guide_region == 'pane' and action in (UP, DOWN))
                     or (self.guide_region == 'tabs' and action == DOWN)):
+                if self.guide_region == 'tabs' and self.w._route.parent is None:
+                    self.w._hub_session.enter_guide_now()
                 self.show_guide_region('grid', CONTENT)
                 return True
         if action in (WHEEL_UP, WHEEL_DOWN) and self.w.view in ('Guide', 'Recordings', 'Search'):

@@ -40,6 +40,7 @@ class PlaybackUI:
         self._reviewing = False
         self.worker = None
         self.player = None
+        self._live_bookmark = None
         self.state = 'idle'
 
     def _config(self):
@@ -334,6 +335,8 @@ class PlaybackUI:
                         and w._dispatcher.commit_playback(lease))
                 outcome = self.player.handoff(descriptor, admit=admit,
                                               windowed=self._preference('playback_start_windowed'))
+                if outcome is True and selection.kind == 'live':
+                    self._live_bookmark = (w._live_session, w._development_config, selection.identity)
                 self.state = ('handoff' if outcome is True else
                               'handoff_unknown' if outcome is None else 'handoff_refused')
             except Exception:
@@ -346,6 +349,15 @@ class PlaybackUI:
             for state in self.player.poll():
                 if self._pending is None and self.state != 'handoff_unknown':
                     self.state = state  # callbacks cannot resolve an ambiguous send
+                    if state == 'av_started' and self._live_bookmark is not None:
+                        session, config, channel = self._live_bookmark
+                        self._live_bookmark = None
+                        hub = getattr(w, '_hub_session', None)
+                        if (hub is not None and w._live_session is session
+                                and w._development_config == config
+                                and w.get_setting('development_metadata_enabled') is True
+                                and w._saved_config() == config):
+                            hub.remember_live(channel)
 
     def diagnostic_text(self):
         self.window._dispatcher.assert_owner()
@@ -357,6 +369,7 @@ class PlaybackUI:
 
     def _detach_player(self):
         player, self.player = self.player, None
+        self._live_bookmark = None
         if player is not None:
             player.close()  # detach callbacks only; NEVER stop Kodi
 
