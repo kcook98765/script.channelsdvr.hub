@@ -3230,3 +3230,27 @@ msgstr ""
 msgctxt "#31326"
 msgid "For an episode scheduled by a pass, use Skip in the Channels DVR Schedule. The pass and other episodes stay scheduled."
 msgstr ""
+
+msgctxt "#31329"
+msgid "Original source labels"
+msgstr ""
+
+msgctxt "#31330"
+msgid "Import original source labels…"
+msgstr ""
+
+msgctxt "#31331"
+msgid "Restore DVR source names"
+msgstr ""
+
+msgctxt "#31332"
+msgid "Showing the DVR’s source names again."
+msgstr ""
+
+msgctxt "#31333"
+msgid "Could not import or save these labels. Choose a label file matching this DVR’s channel lineup."
+msgstr ""
+
+msgctxt "#31334"
+msgid "Imported {count} channel labels. The Guide filter and DVR settings are unchanged."
+msgstr ""

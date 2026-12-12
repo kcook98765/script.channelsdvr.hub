@@ -58,6 +58,12 @@
           <constraints><allowempty>true</allowempty></constraints>
           <control type="edit" format="string"/>
         </setting>
+        <setting id="hub_guide_origin_labels" type="string" label="31329">
+          <level>4</level>
+          <default></default>
+          <constraints><allowempty>true</allowempty></constraints>
+          <control type="edit" format="string"/>
+        </setting>
       </group>
     </category>
     <category id="dvr_permissions" label="31172">

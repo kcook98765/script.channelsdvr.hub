@@ -294,3 +294,20 @@ It does not send titles to Channels or a web service, change your library,
 or open media. The hint clears when you move away from the programme.
 To turn it off, use **Settings → Kodi add-on preferences → Appearance →
 Guide: check Kodi library**.
+
+### Show original providers in a custom Guide lineup
+
+In the listings select a programme, open **… → Original source labels**,
+then choose **Import original source labels…** and select a JSON map.
+Rows with exact lineup, channel ID and number matches show the imported
+display name. Other rows still show the normal DVR source. The active Guide
+filter, other Hub views and playback and recording routing are unchanged.
+Choose **Restore DVR source names** in the same menu to remove the labels.
+
+A map contains only display data, for example:
+```json
+{"schema":1,"lineup":"M3U-Example","channels":[{"id":"alias101","number":"101","label":"HDHomeRun"}]}
+```
+Import it while connected to its DVR. The file must match that DVR's channel
+catalog, and Hub will not show it on another server. If you rebuild or remap
+the lineup, regenerate and reimport its labels. Do not add URLs or credentials.

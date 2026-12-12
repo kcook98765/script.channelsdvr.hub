@@ -240,13 +240,15 @@ def paint_guide(w, retained):
             # Never borrow a live hit's pixel for a different airing's cursor.
             if cell.selected:
                 cursor_row = cell.row
+    from .guide_origin_labels import SETTING, label_for, labels_for
+    origins = labels_for(w.get_setting(SETTING), w._development_config) if live else {}
     channels = guide.channels[guide.top:guide.top + guide.rows]
     for index in range(guide.rows):
         shown = index < len(channels) and not (region == 'pane' and index == GUIDE_ROWS - 1)
         _set(w, 120 + index, 'setVisible', shown)
         _set(w, 126 + index, 'setVisible', shown)
         if shown:
-            name, source = _station(w, channels[index])
+            name, source = _station(w, channels[index], label_for(origins, channels[index]))
             w._label(120 + index, '› ' + name if index == cursor_row else name)
             w._label(126 + index, source)
     # Keep the selected background on top of any overlapping cell backgrounds.
@@ -269,10 +271,10 @@ def paint_guide(w, retained):
         w._label(113, w.t('guide_dense_notice'))
 
 
-def _station(w, channel):
+def _station(w, channel, original=None):
     number = display_text(channel.number, 32, w.strings) or ''
     name = display_text(channel.name, 100, w.strings) or w.t('unknown')
-    source = display_text(w._source_label(channel.key), 80, w.strings) or ''
+    source = display_text(original or w._source_label(channel.key), 80, w.strings) or ''
     return f'{number} {name}'.strip(), source
 
 

@@ -20,7 +20,7 @@ LABELS = MappingProxyType({
     'selection.page-up': 'previous_page', 'selection.page-down': 'next_page',
     **ui_search.LABELS,
     **ui_recordings.LABELS, 'guide.collection': 'collection',
-    'guide.source': 'guide_source',
+    'guide.source': 'guide_source', 'guide.origin_labels': 'guide_origin_labels',
     'guide.info': 'guide_other_info', 'guide.record': 'guide_record',
     'guide.other_times': 'guide_other_times', 'guide.episodes': 'guide_episodes', 'guide.more': 'guide_more_button',
     'guide.manual_timer': 'manual_timer_draft',
@@ -39,7 +39,7 @@ CONNECTION_ACTIONS = frozenset(code for code, _ in CONNECTION)
 MORE_COMMANDS = {
     'Dashboard': ('connection.status', 'developer.menu'),
     'Guide': ('selection.open', 'playback.play', 'recording.schedule', 'search.programmes',
-              'guide.top_navigation', 'guide.now', 'guide.time', 'guide.collection', 'guide.source',
+              'guide.top_navigation', 'guide.now', 'guide.time', 'guide.collection', 'guide.source', 'guide.origin_labels',
               'view.search', 'recording.status', 'guide.manual_timer', 'programme.tools',
               'guide.channel_preferences', 'sources.inspect', 'series.manager',
               'guide.previous', 'guide.next', 'view.settings', 'developer.menu'),
@@ -163,7 +163,7 @@ def command_label(w, code):
             return None
         if code in ('guide.time', 'guide.collection', 'guide.manual_timer') and not w._guide_runtime.ready:
             return None
-        if code == 'guide.source' and (w._live_session is None or not w._guide_runtime.ready):
+        if code in ('guide.source', 'guide.origin_labels') and (w._live_session is None or not w._guide_runtime.ready):
             return None
         if code == 'guide.now' and w._route.parent == 'Search':
             if not w._guide_runtime.ready:
@@ -377,6 +377,9 @@ def _execute_workflow(w, gui, selected, origin):
         choose_group(w, gui)
     elif selected == 'guide.source':
         choose_source(w, gui)
+    elif selected == 'guide.origin_labels':
+        from .guide_origin_labels import manage
+        manage(w, gui)
     elif selected == 'guide.now':
         w._jump_time(w.utc_now() if w._live_session is not None else w.repository.now)
     elif selected == 'guide.time':
