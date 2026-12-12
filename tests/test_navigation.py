@@ -2886,14 +2886,18 @@ class NavigationTests(unittest.TestCase):
             with self.subTest(view=view):
                 self.enter(view)
                 self.dialog.select.side_effect = lambda _, labels: labels.index(w.t(key))
-                with self.subTest(control=304):
-                    if view == 'Guide':
-                        self.click(CONTENT)
+                if view == 'Guide':
+                    self.click(CONTENT)
                     self.click(304)
-                    self.assertEqual(w._route, Route('Search', view))
-                    self.assertIs(w._search_ui.category, category)
-                    self.action(NAV_BACK)
-                    self.assertEqual((w._route, w.getFocusId()), (Route(view), 304))
+                    origin = 304
+                else:
+                    self.assertFalse({300, 304, 305} & w._chrome.available().keys())
+                    origin = w.getFocusId()
+                    self.action(CONTEXT)
+                self.assertEqual(w._route, Route('Search', view))
+                self.assertIs(w._search_ui.category, category)
+                self.action(NAV_BACK)
+                self.assertEqual((w._route, w.getFocusId()), (Route(view), origin))
         w._dvr._factory.assert_not_called()
         w._metadata_loader.request.assert_not_called()
 
