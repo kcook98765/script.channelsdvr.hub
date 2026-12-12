@@ -13,6 +13,7 @@ from .models import AiringFacts, Channel, ChannelKey, Event, Job, Recording, rec
 from .normalization import DataState
 from .source_labels import clean_source_name
 from .artwork import ArtBuilder, channel_key, event_key, recording_key, job_key
+from .guide_limits import valid_duration
 
 T = TypeVar("T")
 
@@ -201,7 +202,7 @@ def _airing_facts(airing, *, description=False):
 def guide_window(payload: object, channels: tuple[Channel, ...], namespace: str,
                   time_s: int, duration: int = 1800, *,
                   require_station: bool = False, art: ArtBuilder | None = None) -> MetadataBatch[Event]:
-    """Strict full-key joins and half-open overlap for the qualified 1800s window.
+    """Strict full-key joins and half-open overlap for the supported Guide windows.
 
     Current development HDHR build policy: an explicitly blank Station leaves
     joined airings unqualified, even with ProgramIDs. This known setup gap is a
@@ -218,7 +219,7 @@ def guide_window(payload: object, channels: tuple[Channel, ...], namespace: str,
     warnings: list[str] = []
     try:
         start = _integer(time_s)
-        if type(duration) is not int or duration != 1800:
+        if not valid_duration(duration):
             raise ValueError("invalid_window")
         _boolean(require_station)
         _text(namespace, required=True)

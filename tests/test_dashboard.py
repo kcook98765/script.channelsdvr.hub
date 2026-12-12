@@ -92,7 +92,7 @@ class Window:
         self._development_blocked = None
         self._development_config = CONFIG
         self._guide_runtime = SimpleNamespace(_mode=None, incarnation=object(), latest_status=None,
-                                             source_filter_missing=False)
+                                             source_filter_missing=False, note_input=lambda: None, automatic_refresh=lambda: None)
         self._live_session = SimpleNamespace(_generation=1, actual_version=VERSION,
             _version_blocked=False, summaries={}, incarnation=object(),
             summary_health=Mock(return_value=(False, False)))

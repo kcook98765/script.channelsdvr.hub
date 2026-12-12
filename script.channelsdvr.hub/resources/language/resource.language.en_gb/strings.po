@@ -3274,3 +3274,27 @@ msgstr ""
 msgctxt "#31338"
 msgid "No series pass could be verified for this airing. Nothing changed."
 msgstr ""
+
+msgctxt "#31340"
+msgid "Guide refresh"
+msgstr ""
+
+msgctxt "#31341"
+msgid "Recheck the cached Guide while Hub is open. You can also refresh it manually."
+msgstr ""
+
+msgctxt "#31342"
+msgid "Daily (default)"
+msgstr ""
+
+msgctxt "#31343"
+msgid "Every 12 hours"
+msgstr ""
+
+msgctxt "#31344"
+msgid "Every 6 hours"
+msgstr ""
+
+msgctxt "#31345"
+msgid "Manual only"
+msgstr ""

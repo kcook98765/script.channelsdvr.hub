@@ -13,6 +13,7 @@ from typing import Callable, TYPE_CHECKING, TypeVar
 
 from .cache import CacheView, SnapshotCache
 from .guide_projection import ChannelProjection
+from .guide_limits import DAY_SLOTS, DAY_SECONDS, valid_slots
 from .guide_index import IndexInput, IndexProduct, matches_input
 from .metadata_http import _CODES
 from .metadata_models import MetadataBatch
@@ -213,7 +214,7 @@ class LiveDataSession:
               index_ticket: object | None = None) -> None:
         # Validate everything before changing active scope, diagnostics or LRU.
         if (not _integer(generation) or not _integer(time_s)
-                or not _integer(guide_windows, 1) or guide_windows > 4
+                or not valid_slots(guide_windows)
                 or (self._generation is not None and generation <= self._generation)
                 or (index_ticket is not None and type(index_ticket) is not object)):
             raise ValueError("invalid_request")
@@ -227,7 +228,8 @@ class LiveDataSession:
             window = _Window(query)
             self._windows[horizon] = window
         self._windows.move_to_end(horizon)
-        while len(self._windows) > self._window_limit:
+        cache_limit = min(self._window_limit, 2) if guide_windows == DAY_SLOTS else self._window_limit
+        while len(self._windows) > cache_limit:
             self._windows.popitem(last=False)
         self._generation = generation
         self._index_ticket = object() if index_ticket is None else index_ticket
@@ -285,7 +287,7 @@ class LiveDataSession:
                 self._recordings.update(self._recordings_query, failure, now=now, ttl=self._ttl)
                 self._jobs.update(self._jobs_query, failure, now=now, ttl=self._ttl)
                 window = self._windows[self._horizon]
-                window.cache.update(window.query, failure, now=now, ttl=self._ttl)
+                window.cache.update(window.query, failure, now=now, ttl=self._event_ttl)
                 self._loading = False
                 self._last_error = 'worker_error'
                 self._last_request_count = result.request_count if _integer(result.request_count) else 0
@@ -298,7 +300,7 @@ class LiveDataSession:
             self._channels.update(self._channels_query, failure, now=now, ttl=self._ttl)
             self._recordings.update(self._recordings_query, failure, now=now, ttl=self._ttl)
             self._jobs.update(self._jobs_query, failure, now=now, ttl=self._ttl)
-            window.cache.update(window.query, failure, now=now, ttl=self._ttl)
+            window.cache.update(window.query, failure, now=now, ttl=self._event_ttl)
             self._last_error = (result.error_code if type(result.error_code) is str
                                 and result.error_code in _ERROR_CODES else "worker_error")
         else:
@@ -311,7 +313,7 @@ class LiveDataSession:
                 self._catalog_epoch = object()
             self._update(self._recordings, self._recordings_query, snapshot.recordings, now)
             self._update(self._jobs, self._jobs_query, snapshot.jobs, now)
-            view = self._update(window.cache, window.query, snapshot.events, now)
+            view = self._update(window.cache, window.query, snapshot.events, now, ttl=self._event_ttl)
             if view.state in _SUCCESS:
                 window.warnings = self._safe_warnings(snapshot.events.warnings)
                 # Event acceptance without a newly accepted qualifying catalog
@@ -337,6 +339,10 @@ class LiveDataSession:
             and all(self._positive(batch) for batch in (snapshot.channels, snapshot.events,
                 snapshot.recordings, snapshot.jobs)) else ArtInventory())
         return True
+
+    @property
+    def _event_ttl(self):
+        return DAY_SECONDS if self._guide_windows == DAY_SLOTS else self._ttl
 
     @staticmethod
     def _positive(batch: MetadataBatch) -> bool:
@@ -372,10 +378,10 @@ class LiveDataSession:
                                    if type(code) is str and code in _SAFE_WARNINGS))
 
     def _update(self, cache: SnapshotCache[T], query: Query, batch: MetadataBatch[T],
-                now: int) -> CacheView[T]:
+                now: int, *, ttl: int | None = None) -> CacheView[T]:
         # Detail is deliberately fixed, even for constructed/malformed batches.
         result = DataResult(batch.items, batch.state, "metadata_result_rejected")
-        view = cache.update(query, result, now=now, ttl=self._ttl)
+        view = cache.update(query, result, now=now, ttl=self._ttl if ttl is None else ttl)
         if (self._positive(batch) and view.items is batch.items and view.updated_at == now
                 and not self._version_blocked and self._horizon is not None):
             summary = ResourceSummary(self._namespace, self._version or '',
@@ -442,7 +448,8 @@ class LiveDataSession:
         state = presentation.state
         if not self._loading and channels and channels.state not in _SUCCESS:
             state = channels.state
-        stale = presentation.stale or bool(channels and channels.stale)
+        stale = presentation.stale or bool(channels and (
+            channels.state not in _SUCCESS if self._guide_windows == DAY_SLOTS else channels.stale))
         can_browse = (presentation.can_browse and channels is not None
                       and channels.updated_at is not None and bool(channels.items))
         gaps = self._channel_projection.update(self._repository.channels).footer
@@ -528,6 +535,7 @@ class LiveDataSession:
             if (horizon[0] <= anchor < horizon[1] and window.origin is not None
                     and window.origin.catalog_epoch is self._catalog_epoch):
                 self._horizon = horizon
+                self._guide_windows = (horizon[1] - horizon[0]) // 1800
                 if window.summary is not None:
                     self.summaries['events'] = window.summary
                 else:

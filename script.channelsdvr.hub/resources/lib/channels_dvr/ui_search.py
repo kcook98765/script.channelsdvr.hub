@@ -129,7 +129,8 @@ class SearchUI:
             return Listing(coverage=coverage)
         events, channels = data.items, w.repository.channels
         if w._search_index is None or w._search_snapshot is not events or w._search_channels is not channels:
-            w._search_index = ProgrammeSearchIndex(events, channels)
+            prepared = product.search_index if product is not None else None
+            w._search_index = prepared if prepared is not None else ProgrammeSearchIndex(events, channels)
             w._search_snapshot, w._search_channels = events, channels
         scope = GuideScope(w.repository.horizon, tuple(c.key for c in islice(w.guide.channels, MAX_SEARCH_CHANNELS)))
         return Listing(GuideSnapshot(w._search_index, scope), coverage)

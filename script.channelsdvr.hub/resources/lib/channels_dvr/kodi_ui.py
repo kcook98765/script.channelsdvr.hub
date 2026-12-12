@@ -212,6 +212,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
             elif not self._owns_input():
                 continue
             else:
+                self._guide_runtime.note_input()
                 previous = self._hub_session.input_state()
                 if kind == 'guide_direction':
                     self._guide_input.direction(value)
@@ -227,6 +228,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
             changed = self._guide_runtime.poll()
             if self.initialized:
                 changed = self._hub_session.poll() or changed
+                self._guide_runtime.automatic_refresh()
             changed = self._dvr.poll() or changed
             changed = self._artwork_ui.poll() or changed
             changed = self._dashboard_ui.poll() or changed
@@ -341,8 +343,10 @@ class ChannelsWindow(xbmcgui.WindowXML):
             if self.get_setting("development_metadata_enabled") is True:
                 config = self._saved_config()
                 if config is not None:
-                    self._activate(config)
                     if self._automatic_launch:
+                        self._hub_session.open_guide_shell()
+                    self._activate(config)
+                    if self._automatic_launch and self.view != 'Guide':
                         self._hub_session.arm_startup(config)
                     self._request_live(int(time()))
                 else:
@@ -354,7 +358,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
         toggles = ('development_metadata_enabled', 'ShowDeveloperTools',
                    'playback_start_windowed', 'guide_local_library_match', *WRITE_KEYS)
         if key not in (*toggles, 'server_origin', 'server_expected_version',
-                       'dashboard_refresh_minutes', 'hub_startup_view', 'hub_channel_preferences',
+                       'dashboard_refresh_minutes', 'guide_refresh_hours', 'hub_startup_view', 'hub_channel_preferences',
                        'hub_theme', 'hub_guide_source', 'hub_guide_origin_labels'):
             raise ValueError("Unknown owned setting")
         if self._addon is None:
@@ -984,17 +988,10 @@ class ChannelsWindow(xbmcgui.WindowXML):
             if self.view == "Guide":
                 before = self.guide.bookmark()
                 if action_id in (LEFT, RIGHT):
-                    if live_guide and self._live_session is not None and self._live_session.loading:
-                        anchor = (self._intended_anchor if self._intended_anchor is not None
-                                  else self.guide.selection.anchor)
-                        self._request_live(anchor + (-1800 if action_id == LEFT else 1800))
-                    else:
-                        self.guide.horizontal(-1 if action_id == LEFT else 1)
-                        if live_guide and before[1] == self.guide.selection:
-                            self._guide_input.flush_grid()
-                            start, end = self.repository.horizon
-                            target = start - 1800 if action_id == LEFT else end
-                            self._request_live(max(0, target))
+                    self.guide.horizontal(-1 if action_id == LEFT else 1)
+                    if live_guide and before[1] == self.guide.selection:
+                        self._guide_input.flush_grid()
+                        self._guide_runtime.cross_edge(action_id == LEFT)
                 elif page:
                     self.guide.page(-1 if action_id == UP else 1)
                 else:
@@ -1056,6 +1053,8 @@ def open_window(addon_path: str, addon: SettingsProtocol | None = None, *, start
                             time_display=TimeDisplay.from_kodi(xbmc, addon))
     window.path = addon_path
     window._addon = addon
+    if start_view is None:
+        window._hub_session.open_guide_shell()
     monitor = xbmc.Monitor()
     try:
         window.show()

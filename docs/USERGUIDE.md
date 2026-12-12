@@ -284,6 +284,24 @@ as daylight saving time ends. Close and reopen Hub to apply the settings.
 These settings change how Hub shows clock times. They do not change airing
 times, deadlines, recording lengths, or DVR schedules.
 
+### Guide cache and refresh
+
+When **Startup view** is set to **Guide**, Hub opens the Guide directly if a
+DVR connection is configured. The Guide shows a loading state until data is
+verified, rather than opening Home and switching views afterward.
+
+Hub opens with a small two-hour window, then prepares up to 24 hours in the background.
+Moving through that window does not ask the server for each new time slot.
+**Search → Guide programmes** and the loaded part of **Other Times** use the same
+window. This is not the DVR's entire multi-day schedule. Moving beyond the
+window loads a new range. If the DVR cannot supply the wider window within the
+read limits, Hub falls back to its shorter Guide window.
+
+In Kodi's add-on settings under **Hub**, **Guide refresh** defaults to daily.
+Automatic refresh runs while Hub is open and idle. It keeps the previous Guide
+if the background read fails. **Refresh listings** remains available in Hub's
+own Settings. The Guide cache is in memory and isn't retained across restarts.
+
 ### Check the Kodi library from the Guide
 
 Pause on a programme in the grid for about 2½ seconds. The bottom details

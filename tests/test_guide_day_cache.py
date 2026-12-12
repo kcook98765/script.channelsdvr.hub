@@ -1,0 +1,105 @@
+from types import SimpleNamespace as NS
+import unittest
+from unittest.mock import Mock, PropertyMock, patch
+
+from channels_dvr.guide import GuideController
+from channels_dvr.guide_index import IndexInput, build_index
+from channels_dvr.guide_limits import DAY_BATCH, DAY_SECONDS, DAY_SLOTS, refresh_interval
+from channels_dvr.guide_runtime import GuideRuntime
+from channels_dvr.live_session import DevelopmentRepository
+from channels_dvr.metadata_http import MetadataError
+from channels_dvr.metadata_repository import load_metadata
+from channels_dvr.normalization import DataState
+from test_metadata_repository import FakeClient, NOW, guide
+
+
+class DailyGuideTests(unittest.TestCase):
+    def result(self):
+        c = FakeClient()
+        c.windows = [[guide(start=NOW + i * DAY_BATCH, duration=DAY_BATCH,
+                            title='Evening feature' if i == 3 else 'Programme')]
+                     for i in range(4)]
+        return c, load_metadata(c, time_s=NOW, guide_windows=DAY_SLOTS)
+
+    def test_four_bounded_reads_provide_the_day_and_advance_focus_locally(self):
+        client, result = self.result()
+        self.assertEqual([('guide', NOW + i * DAY_BATCH, DAY_BATCH) for i in range(4)],
+                         [req for req in client.calls if req[0] == 'guide'])
+        self.assertEqual((NOW, NOW + DAY_SECONDS), result.horizon)
+        repo = DevelopmentRepository(NOW, result.horizon)
+        repo.channels, repo.events = result.channels.items, result.events.items
+        source = IndexInput(repo.events, repo.channels, result.namespace, result.version,
+                            result.horizon, NOW, 1, object(), object(), 1)
+        product = build_index(source)
+        self.assertEqual('Evening feature', product.search_index.search('Evening feature').matches[0].title)
+        controller = GuideController(repo, deferred=True)
+        self.assertTrue(controller.adopt_prepared(product, source))
+        before = tuple(client.calls)
+        for _ in range(3):
+            controller.horizontal(1)
+        self.assertEqual('Evening feature', controller.selected_event().title)
+        self.assertEqual(tuple(client.calls), before)
+
+    def test_partial_download_is_not_a_complete_day(self):
+        client = FakeClient()
+        client.windows = [[guide()], MetadataError('response_too_large')]
+        partial = load_metadata(client, time_s=NOW, guide_windows=DAY_SLOTS)
+        self.assertIs(partial.events.state, DataState.PARTIAL)
+        self.assertEqual(1, dict(partial.events.counts)['completed_windows'])
+
+    def test_bounded_event_index_is_never_presented_as_a_full_day(self):
+        client = FakeClient()
+        client.windows = [[guide(), guide(start=NOW + 60)], [], [], []]
+        with patch('channels_dvr.metadata_repository.DAY_EVENT_LIMIT', 1):
+            capped = load_metadata(client, time_s=NOW, guide_windows=DAY_SLOTS)
+        self.assertIs(capped.events.state, DataState.PARTIAL)
+        self.assertEqual(len(capped.events.items), 1)
+        self.assertIn('guide_day_limit', capped.events.warnings)
+
+    def test_daily_default_refresh_waits_for_idle_and_preserves_future_focus(self):
+        window = NS(_live_session=object(), view='Guide', _metadata_loader=NS(work_quiet=True),
+                    _route=NS(parent=None), _chrome=NS(guide_region='grid'),
+                    _owns_input=lambda: True, get_setting=lambda _: '',
+                    utc_now=Mock(return_value=NOW+DAY_SECONDS-1),
+                    guide=NS(current_product=NS(source=NS(fetched_at=NOW, horizon=(NOW, NOW+DAY_SECONDS))),
+                             selection=NS(anchor=NOW+DAY_SECONDS+1200)))
+        runtime=GuideRuntime(window)
+        runtime._prefer_day=True
+        runtime.request=Mock()
+        with patch.object(GuideRuntime, 'ready', new_callable=PropertyMock, return_value=True):
+            with patch('channels_dvr.guide_runtime.monotonic',return_value=100):
+                runtime.automatic_refresh()
+            runtime.request.assert_not_called()
+            window.utc_now.return_value += 1
+            with patch('channels_dvr.guide_runtime.monotonic',return_value=107):
+                runtime.note_input()
+                runtime.automatic_refresh()
+            runtime.request.assert_not_called()
+            with patch('channels_dvr.guide_runtime.monotonic',return_value=113):
+                runtime.automatic_refresh()
+            runtime.request.assert_called_once_with(NOW+DAY_SECONDS, focus=NOW+DAY_SECONDS+1200,
+                                                   background=True)
+            with patch('channels_dvr.guide_runtime.monotonic',return_value=119):
+                runtime.automatic_refresh()
+            self.assertEqual(runtime.request.call_count,1)
+
+    def test_warming_is_independent_of_the_due_refresh_setting(self):
+        window = NS(_live_session=object(), view='Guide', _metadata_loader=NS(work_quiet=True),
+                    _route=NS(parent=None), _chrome=NS(guide_region='grid'),
+                    _owns_input=lambda: True, get_setting=lambda _: '0',
+                    utc_now=lambda: NOW+60,
+                    guide=NS(current_product=NS(source=NS(fetched_at=NOW,
+                                                         horizon=(NOW,NOW+7200))),
+                             selection=NS(anchor=NOW+3600)))
+        runtime = GuideRuntime(window)
+        runtime._prefer_day = True
+        runtime.request = Mock()
+        with patch.object(GuideRuntime, 'ready', new_callable=PropertyMock, return_value=True):
+            with patch('channels_dvr.guide_runtime.monotonic',return_value=100):
+                runtime.note_input()
+                runtime.automatic_refresh()
+        runtime.request.assert_called_once_with(NOW,focus=NOW+3600,background=True)
+
+    def test_refresh_settings_are_bounded(self):
+        self.assertEqual([86400, 86400, 43200, 21600, 0, 86400],
+                         [refresh_interval(v) for v in ('','24','12','6','0','99999')])

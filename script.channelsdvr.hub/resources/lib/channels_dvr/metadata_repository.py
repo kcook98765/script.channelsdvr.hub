@@ -18,6 +18,7 @@ from .models import Channel, ChannelKey, Event, Job, Recording
 from .normalization import DataState
 from .newbuild_compatibility import parse_build
 from .artwork import ArtBuilder, ArtInventory
+from .guide_limits import DAY_SLOTS, DAY_EVENT_LIMIT, guide_batches, valid_slots
 
 T = TypeVar("T")
 _SUCCESS = (DataState.READY, DataState.EMPTY)
@@ -170,7 +171,8 @@ def collect_recordings(client: MetadataClient, *, page_size: int = 100,
 def _guide(client: MetadataClient, all_channels: MetadataBatch[Channel],
            visible: MetadataBatch[Channel], time_s: int,
             windows: int, art: ArtBuilder | None = None) -> MetadataBatch[Event]:
-    counts = dict(requested_windows=windows, completed_windows=0, rows=0,
+    starts, duration = guide_batches(time_s, windows)
+    counts = dict(requested_windows=len(starts), completed_windows=0, rows=0,
                   events=0, visible_filtered=0, duplicates=0, conflicts=0)
     warnings: list[str] = []
     if all_channels.state not in _SUCCESS:
@@ -181,9 +183,9 @@ def _guide(client: MetadataClient, all_channels: MetadataBatch[Channel],
     events: dict[tuple[ChannelKey, str, int], Event] = {}
     state = DataState.EMPTY
     partial = False
-    for i in range(windows):
+    for start in starts:
         try:
-            payload = client.guide_window(time_s + i * 1800, duration=1800)
+            payload = client.guide_window(start, duration=duration)
         except MetadataError as error:
             state, warning = _failure(error)
             _warnings(warnings, (warning,))
@@ -191,7 +193,7 @@ def _guide(client: MetadataClient, all_channels: MetadataBatch[Channel],
                 state = DataState.PARTIAL
             break
         page = dto.guide_window(payload, all_channels.items, client.namespace,
-                                time_s + i * 1800, duration=1800, require_station=True, art=art)
+                                start, duration=duration, require_station=True, art=art)
         _warnings(warnings, page.warnings)
         for key, value in page.counts:
             # Keep normalizer row observations, including station setup gaps;
@@ -210,6 +212,10 @@ def _guide(client: MetadataClient, all_channels: MetadataBatch[Channel],
                     _warnings(warnings, ("conflicting_event",))
                     partial = True
             else:
+                if windows == DAY_SLOTS and len(events) == DAY_EVENT_LIMIT:
+                    warnings.append("guide_day_limit")
+                    counts["events"] = len(events)
+                    return _batch(tuple(events.values()), DataState.PARTIAL, warnings, counts)
                 events[identity] = event
         if page.state not in _SUCCESS:
             # A schema/join failure terminates the sequence without retrying.
@@ -230,7 +236,7 @@ def load_metadata(client: MetadataClient, *, time_s: int, guide_windows: int = 1
     """
     _limits(page_size, max_pages)
     if (type(time_s) is not int or time_s < 0 or type(guide_windows) is not int
-            or not 1 <= guide_windows <= 4):
+            or not valid_slots(guide_windows)):
         raise MetadataError("invalid_argument")
     status = client.verify_status()  # MetadataError must propagate unchanged.
     if (not isinstance(status, dict) or status.get("identity_verified") is not True
@@ -265,7 +271,7 @@ _SAFE_WARNINGS = frozenset({
     _SCAN_WARNING, "metadata_unsupported", "metadata_malformed", "metadata_outage",
     "invalid_files_page", "files_total_changed", "files_no_progress",
     "files_early_empty", "files_page_limit", "guide_channels_unavailable",
-    "guide_no_visible_channels",
+    "guide_no_visible_channels", "guide_day_limit",
     "invalid_channels_shape", "missing_channel_name", "conflicting_channel",
     "invalid_channel", "invalid_guide_window", "invalid_guide_shape",
     "invalid_guide_row", "unknown_guide_channel", "guide_station_missing",

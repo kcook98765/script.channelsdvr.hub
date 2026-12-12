@@ -343,12 +343,13 @@ class NavigationTests(unittest.TestCase):
 
         return w, worker, prefs, config, publish
 
-    def test_configured_startup_choices_wait_for_admission_and_do_not_save(self):
+    def test_startup_shows_guide_shell_immediately_but_does_not_admit_data_early(self):
         for pref, destination in (('Dashboard', 'Dashboard'), ('Guide', 'Guide'), ('Recordings', 'Recordings'),
                                   ('DVR', 'DVR'), ('Search', 'Dashboard'), ('bad', 'Dashboard')):
             with self.subTest(pref=pref):
                 w, worker, _, _, publish = self.pending_hub_startup(pref)
-                self.assertEqual(w.view, 'Dashboard')
+                self.assertEqual(w.view, 'Guide' if pref == 'Guide' else 'Dashboard')
+                self.assertFalse(w._live_session.guide().can_browse)
                 worker.bind.assert_not_called()
                 publish()
                 w.process_pending()
@@ -567,7 +568,8 @@ class NavigationTests(unittest.TestCase):
         w.process_pending()
         self.assertEqual(w.view, 'Dashboard')
         worker.submit.assert_not_called()
-        w, _, _, _, publish = self.pending_hub_startup('Guide')
+        scope = BookmarkScope.from_config(DevelopmentConfig.from_address('192.0.2.10'))
+        w, _, _, _, publish = self.pending_hub_startup('Last', saved=HubBookmarks(scope, last_view='Guide'))
         publish()
         w._guide_runtime.poll.side_effect = lambda: (w.onClick(205), False)[1]
         w.process_pending()  # user route was posted while the accepted result was polled
@@ -578,19 +580,20 @@ class NavigationTests(unittest.TestCase):
         w, _, _, _, publish = self.pending_hub_startup('Guide')
         publish(failure=True)
         w.process_pending()
-        self.assertEqual(w.view, 'Dashboard')
-        self.assertEqual(w.controls[112].properties['setLabel'], (w.t('refresh_hint'),))
+        self.assertEqual(w.view, 'Guide')
+        self.assertFalse(w._live_session.guide().can_browse)
         w._live_session.begin(2, 3600, guide_windows=1)
         publish()
         w.process_pending()
-        self.assertEqual(w.view, 'Dashboard')  # a later successful refresh is not startup
+        self.assertEqual(w.view, 'Guide')
         w, worker, _, _, _ = self.pending_hub_startup('Guide', enabled=False)
         self.assertEqual(w.view, 'Dashboard')
         w._request_live.assert_not_called()
         worker.bind.assert_not_called()
 
     def test_accepted_dashboard_arrow_travel_cancels_delayed_redirect(self):
-        w, worker, _, _, publish = self.pending_hub_startup('Guide')
+        scope = BookmarkScope.from_config(DevelopmentConfig.from_address('192.0.2.10'))
+        w, worker, _, _, publish = self.pending_hub_startup('Last', saved=HubBookmarks(scope, last_view='Guide'))
         self.assertEqual((w.view, w.getFocusId()), ('Dashboard', 200))
         w.onAction(SimpleNamespace(getId=lambda: RIGHT))
         w.process_pending()
@@ -656,7 +659,7 @@ class NavigationTests(unittest.TestCase):
         self.assertIsNone(w._intended_anchor)
         self.assertEqual(loader.request.call_count, 2)
         self.assertIsNot(runtime._request, abandoned)
-        self.assertEqual(runtime._request[1:], (b, w.utc_now()))
+        self.assertEqual(runtime._request[1:], (b, w.utc_now(), w.utc_now(), False))
         loader.offer_retirement.return_value = object()
         self.assertTrue(runtime._change_mode())
         self.assertEqual(w.library.stamp, w.time_display.stamp)

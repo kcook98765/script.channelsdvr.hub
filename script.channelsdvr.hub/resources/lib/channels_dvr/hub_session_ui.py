@@ -10,7 +10,7 @@ from .hub_bookmarks import BookmarkScope, HubBookmarks, StartupAdmission, startu
 from .live_session import LiveDataSession
 from .normalization import DataState
 from .operation_storage import StorageError
-from .ui_routes import enter
+from .ui_routes import Route, enter
 
 _PRIMARY = ('Dashboard', 'Guide', 'Recordings', 'DVR')
 _DVR_TABS = ('scheduled', 'passes')
@@ -134,6 +134,15 @@ class HubSessionUI:
         self._unrestored: set[str] = set()
         self._touched: set[str] = set()
         self._touch_binding: tuple | None = None
+
+    def open_guide_shell(self) -> None:
+        # Choose the empty shell immediately, not the data. Guide readiness
+        # and programme actions still require a verified, indexed snapshot.
+        if (preference(self.w, 'hub_startup_view') == 'Guide'
+                and self.w.get_setting('development_metadata_enabled') is True
+                and self.w._saved_config() is not None):
+            self.w._route = Route('Guide')
+            self.w._chrome.reset_guide()
 
     def arm_startup(self, config) -> None:
         self._startup = config
