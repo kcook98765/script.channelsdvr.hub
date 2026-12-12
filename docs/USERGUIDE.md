@@ -294,6 +294,10 @@ DVR connection is configured. The Guide shows a loading state until data is
 verified, rather than opening Home and switching views afterward.
 
 Hub opens with a small two-hour window, then prepares up to 24 hours in the background.
+The Kodi library badge is blue for a confirmed movie or episode, yellow when
+Hub finds the series but cannot confirm the episode, and red when no match is
+found. A possible title match never opens or plays a library item by itself.
+
 Moving through that window does not ask the server for each new time slot.
 Right shifts the whole grid by 30 minutes when a selected programme continues
 past the visible edge. It keeps that programme selected until its end is visible.

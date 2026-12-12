@@ -339,7 +339,8 @@ def paint_match_badge(w, status):
     artwork = {
         'local_match_movie': 'library-match.png',
         'local_match_episode': 'library-match.png',
-        'local_match_show': 'library-match.png',
+        'local_match_show': 'library-possible.png',
+        'local_match_possible_show': 'library-possible.png',
         'local_match_none': 'library-miss.png',
     }.get(status)
     shown = bool(artwork and _set(w, LOCAL_MATCH, 'setImage', w._texture_file(artwork)))

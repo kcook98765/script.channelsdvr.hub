@@ -16,6 +16,8 @@ GUIDE_QUIET_SECONDS = 0.2
 _CACHE_SECONDS = 60
 _CACHE_SIZE = 64
 _MOVIE_CAP = 6
+_SEASON_CAP = 48
+_POSSIBLE_SHOW = 'local_match_possible_show'
 _YEAR_SUFFIX = re.compile(r' +\(([0-9]{4})\)$| +\[([0-9]{4})\]$')
 _SEPARATOR = re.compile(r' *[:–—] *| +- +')
 _TERM = re.compile(r'[^\W_]+(?: +[^\W_]+)*')
@@ -75,13 +77,18 @@ def rpc_result(rpc, method, params):
 
 def _library_rows(rpc, method, title, show_id=None, *, extra=(), cap=2,
                   field='title', operator='is'):
-    collection, id_field = _QUERY[method]
+    _QUERY[method]  # closed method registry
     if not title or ((method == EPISODES) != (type(show_id) is int and show_id > 0)):
         raise ValueError('invalid library lookup')
     params = {'properties': ['title', *extra], 'limits': {'start': 0, 'end': cap},
               'filter': {'field': field, 'operator': operator, 'value': title}}
     if method == EPISODES:
         params['tvshowid'] = show_id
+    return _checked_rows(rpc, method, params, cap, title if operator == 'is' and field == 'title' else None)
+
+
+def _checked_rows(rpc, method, params, cap, exact_title=None):
+    collection, id_field = _QUERY[method]
     result = rpc_result(rpc, method, params)
     if not isinstance(result, dict) or not isinstance(result.get('limits'), dict):
         raise ValueError('library response')
@@ -98,7 +105,7 @@ def _library_rows(rpc, method, title, show_id=None, *, extra=(), cap=2,
             raise ValueError('library row')
         if not _clean(row.get('title')):
             raise ValueError('missing library title')
-        if field == 'title' and operator == 'is' and _key(row['title']) != _key(title):
+        if exact_title is not None and _key(row['title']) != _key(exact_title):
             raise ValueError('inexact library search')
         if row[id_field] in seen:
             raise ValueError('repeated library row')
@@ -184,7 +191,55 @@ def movie_evidence(rpc, title, release_year, *, active=lambda: True, check_show=
     return MovieEvidence(tuple(matches.values()), bool(unresolved.difference(matches, conflicts)))
 
 
-def lookup(rpc, title, subtitle, active=lambda: True, *, release_year=None, facts_sink=None, verified_kind=None):
+def _title_shape(title):
+    value = _clean(title).casefold().translate({39: None, 8217: None})
+    return tuple(re.findall(r'[^\W_]+', value))
+
+
+def _show_variant(rpc, title, subtitle):
+    words = _title_shape(title)
+    hint = _title_shape(subtitle)
+    # Some guides prefix a host's name to the series and repeat the shorter
+    # series name in EpisodeTitle. Use it only as a corroborated title suffix.
+    if len(words) > len(hint) >= 2 and words[-len(hint):] == hint:
+        rows, total = _library_rows(rpc, SHOWS, subtitle)
+        if len(rows) == total == 1:
+            return True
+    presenter = re.fullmatch(r"[A-Za-z]+(?: [A-Za-z]+){1,3}['’]s (.+)", title, flags=re.I)
+    if presenter and len(_title_shape(presenter[1])) >= 2:
+        rows, total = _library_rows(rpc, SHOWS, presenter[1])
+        if len(rows) == total == 1:
+            return True
+    term = max(words, key=len, default='')
+    if len(term) < 4:
+        return False
+    rows, total = _library_rows(rpc, SHOWS, term, cap=6, operator='contains')
+    return total <= len(rows) and sum(_title_shape(row['title']) == words for row in rows) == 1
+
+
+def has_episode_numbers(season, episode):
+    return type(season) is int and 0 <= season <= 999 and type(episode) is int and 1 <= episode <= 9999
+
+
+def numbered_episode_rows(rpc, show_id, season, episode, subtitle):
+    """Kodi allows a bounded season read; validate the exact show and S/E locally."""
+    if not has_episode_numbers(season, episode) or type(show_id) is not int or show_id < 1:
+        return ()
+    params = {'tvshowid': show_id, 'season': season, 'limits': {'start': 0, 'end': _SEASON_CAP},
+              'properties': ['title', 'season', 'episode', 'tvshowid']}
+    rows, total = _checked_rows(rpc, EPISODES, params, _SEASON_CAP)
+    if total > len(rows):
+        return ()
+    matches = [r for r in rows if type(r.get('tvshowid')) is int and r['tvshowid'] == show_id
+               and type(r.get('season')) is int and r['season'] == season
+               and type(r.get('episode')) is int and r['episode'] == episode]
+    if len(matches) != 1 or (subtitle and _title_shape(subtitle) != _title_shape(matches[0]['title'])):
+        return ()
+    return tuple(matches)
+
+
+def lookup(rpc, title, subtitle, active=lambda: True, *, release_year=None, facts_sink=None,
+           verified_kind=None, season=None, episode=None):
     """Return only a closed status key; never pass library items to the UI/cache."""
     try:
         shows = _query(rpc, SHOWS, title) if active() else ()
@@ -192,8 +247,9 @@ def lookup(rpc, title, subtitle, active=lambda: True, *, release_year=None, fact
             return None
         if len(shows) > 1:
             return _AMBIGUOUS
-        if (verified_kind == 'episode' and not shows
-                or (verified_kind is None and not shows and subtitle and _key(subtitle) != _key(title))):
+        if verified_kind == 'episode' and not shows:
+            return _POSSIBLE_SHOW if _show_variant(rpc, title, subtitle) else _STATUS['none']
+        if verified_kind is None and not shows and subtitle and _key(subtitle) != _key(title):
             return _STATUS['none']
         if verified_kind == 'movie' and shows:
             return _AMBIGUOUS
@@ -204,7 +260,18 @@ def lookup(rpc, title, subtitle, active=lambda: True, *, release_year=None, fact
             return _UNAVAILABLE
         if movies.show_collision or len(movies.matches) + bool(shows) + movies.uncertain > 1:
             return _AMBIGUOUS
-        if shows and subtitle and _key(subtitle) != _key(title):
+        if shows and has_episode_numbers(season, episode) and verified_kind == 'episode':
+            title_hint = subtitle if _key(subtitle) != _key(title) else ''
+            try:
+                numbered = numbered_episode_rows(rpc, shows[0], season, episode, title_hint)
+            except (ValueError, RuntimeError, TypeError):
+                numbered = ()
+            if numbered and active():
+                if facts_sink is not None:
+                    facts_sink(kind='episode', dbid=numbered[0]['episodeid'], title=numbered[0]['title'],
+                               show_id=shows[0], show_title=title)
+                return _STATUS['episode']
+        elif shows and subtitle and _key(subtitle) != _key(title):
             if not active():
                 return None
             episodes = _query(rpc, EPISODES, subtitle, shows[0])
@@ -228,7 +295,8 @@ def lookup(rpc, title, subtitle, active=lambda: True, *, release_year=None, fact
 
 def _event_lookup_key(event):
     kind = {'series': 'episode', 'movie': 'movie'}.get(event.facts.kind)
-    return (_clean(event.title), _clean(event.episode_title), event.facts.release_year, kind)
+    return (_clean(event.title), _clean(event.episode_title), event.facts.release_year, kind,
+            event.facts.season, event.facts.episode)
 
 
 class IdleLibraryMatch:
@@ -259,7 +327,7 @@ class IdleLibraryMatch:
             return self._current is token and not self._closed
 
     def _run(self, token, key):
-        title, subtitle, year, kind = key
+        title, subtitle, year, kind, season, episode = key
         facts, copy_ids = [], []
         active = lambda: self._active(token)
 
@@ -276,7 +344,7 @@ class IdleLibraryMatch:
                 pass  # Optional metadata never blocks a valid match badge.
 
         status = lookup(self._rpc, title, subtitle, active=active, release_year=year,
-                        facts_sink=load_facts, verified_kind=kind)
+                        facts_sink=load_facts, verified_kind=kind, season=season, episode=episode)
         with self._lock:
             self._busy = False
             if not self._closed and self._current is token and status:

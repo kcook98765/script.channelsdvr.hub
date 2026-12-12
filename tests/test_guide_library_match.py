@@ -45,6 +45,43 @@ class Rpc:
 
 
 class LibraryLookupTests(unittest.TestCase):
+    def test_host_prefix_and_guide_subtitle_are_possible_series_only(self):
+        guide_title = "Steven Raichlen's Planet Barbecue"
+        for subtitle in ('Planet Barbecue', 'Obsessed with Brisket'):
+            rpc = Rpc({SHOWS: ['Planet Barbecue'], EPISODES: [subtitle]})
+            matches = []
+            self.assertEqual(lookup(rpc, guide_title, subtitle, verified_kind='episode',
+                                    facts_sink=lambda **row: matches.append(row)), 'local_match_possible_show')
+            self.assertEqual(matches, [])
+            self.assertTrue(all(req['method'] == SHOWS for req in rpc.calls))
+        self.assertEqual(lookup(Rpc({SHOWS: ['Planet Barbecue']*2}), guide_title,
+                                'Planet Barbecue', verified_kind='episode'), 'local_match_none')
+        self.assertEqual(lookup(Rpc({SHOWS: ['Holiday Special']}), guide_title,
+                                'Holiday Special', verified_kind='episode'), 'local_match_none')
+
+    def test_season_and_episode_are_exact_or_stay_series_only(self):
+        from channels_dvr.guide_library_actions import candidates
+        inner = Rpc({SHOWS:['Harbor']})
+        calls = []
+        def rpc(raw):
+            q=json.loads(raw)
+            if q['method'] != EPISODES:
+                return inner(raw)
+            calls.append(q['params'])
+            return json.dumps({'id':1,'result':{'limits':{'start':0,'end':1,'total':1},
+                                'episodes':[dict(episodeid=10,title='An Early Start',
+                                                 tvshowid=1,season=2,episode=7)]}})
+        self.assertEqual(lookup(rpc,'Harbor','An Early-Start',verified_kind='episode',season=2,episode=7),
+                         'local_match_episode')
+        self.assertEqual(lookup(rpc,'Harbor','Wrong Episode',verified_kind='episode',season=2,episode=7),
+                         'local_match_show')
+        self.assertEqual(lookup(rpc,'Harbor','',verified_kind='episode',season=2,episode=6),
+                         'local_match_show')
+        copies, _ = candidates(rpc, 'Harbor', '', verified_kind='episode', season=2, episode=7)
+        self.assertEqual([x.ident for x in copies], [10])
+        self.assertTrue(all(req['tvshowid']==1 and req['season']==2 and req['limits']['end']==48 for req in calls))
+        self.assertTrue(all('file' not in req['properties'] for req in calls))
+
     def test_single_movie_no_title_and_cross_type_collisions(self):
         self.assertEqual(lookup(Rpc({MOVIES: ['Harbor']}), 'Harbor', ''),
                          'local_match_movie')

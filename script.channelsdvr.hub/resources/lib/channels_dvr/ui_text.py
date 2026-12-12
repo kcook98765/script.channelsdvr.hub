@@ -101,6 +101,7 @@ _ROWS = (
     ('guide_local_library_help', 31142, 'After you pause on a listing, check the current Kodi video library for a title match. Does not contact Channels or open media.'),
     ('local_match_movie', 31143, 'Kodi library: movie title match'),
     ('local_match_show', 31144, 'Kodi library: show title match (episode not confirmed)'),
+    ('local_match_possible_show', 31382, 'Kodi library: possible series match'),
     ('local_match_episode', 31145, 'Kodi library: show and episode title match'),
     ('local_match_none', 31146, 'Kodi library: no title match'),
     ('local_match_ambiguous', 31147, 'Kodi library: multiple possible matches'),
