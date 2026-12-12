@@ -224,6 +224,11 @@ class ChannelsWindow(xbmcgui.WindowXML):
                     self._chrome.click(value, xbmcgui)
                 self._hub_session.note_input(previous)
                 self._guide_input.publish_grid()
+        # Kodi may return from show() before onInit is queued. A changed
+        # permission snapshot can already request a paint at that point, but
+        # neither Guide labels nor native controls exist until _initialize.
+        if not self.initialized:
+            return
         if not self._closed:
             self._guide_input.flush_grid()
             changed = self._guide_runtime.poll()

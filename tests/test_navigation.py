@@ -148,6 +148,19 @@ class NavigationTests(unittest.TestCase):
         self.addCleanup(w.shutdown)
         return w
 
+    def test_guide_shell_waits_to_paint_until_kodi_initializes_controls(self):
+        def before_native_init(window):
+            window._paint_pending = True
+            with patch.object(window, 'render') as render:
+                window.process_pending()
+                render.assert_not_called()
+            self.assertFalse(window.initialized)
+            self.assertTrue(window._paint_pending)
+        w = self.window('Guide', configure=before_native_init)
+        self.assertTrue(w.initialized)
+        self.assertEqual(w.view, 'Guide')
+        self.assertFalse(w._paint_pending)
+
     @staticmethod
     def forbidden(label):
         return Mock(side_effect=AssertionError('unexpected ' + label))
@@ -903,7 +916,7 @@ class NavigationTests(unittest.TestCase):
         self.assertTrue(set(NAV) <= w._chrome.presented.keys())
         self.assertTrue(all(w.controls[i].properties['setEnabled'] == (True,) for i in NAV))
         self.assertEqual([w.controls[i].properties['setLabel'][0] for i in NAV],
-                         ['Home', 'Guide', 'Library', 'DVR', 'Search', 'Settings'])
+                         ['Dashboard', 'Guide', 'Library', 'DVR', 'Search', 'Settings'])
         self.assertFalse(self.hits('cell'))
         self.click(201)
         self.assertEqual((w.getFocusId(), w.guide.bookmark()), (CONTENT, saved))
