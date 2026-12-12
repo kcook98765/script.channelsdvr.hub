@@ -81,6 +81,23 @@ timer or DVR call. The time range and match counts are estimates for the loaded
 listings. Missing IDs or tags, ambiguous channels and partial coverage limit
 what can be counted. Reopen the editor to see a new Guide snapshot.
 
+## Single-window advanced Pass workspace
+
+The **Try pass editor** Settings tile opens the advanced workspace. The left pane
+switches between **Recording rules** and **Recording options**. Select a field
+and comparison, enter its value, and apply the condition without leaving the
+window. The options pane uses native stepped sliders for start padding, end
+padding and the recording limit, and a native switch for re-recording. The
+right pane shows the DVR's read-only match results in a scrollable Kodi list.
+Edits that change the conditions clear the previous preview as stale.
+
+Advanced exact-title creation and editing use this same workspace. **Review
+save** is enabled only for the existing, qualified exact-title rule scope. The
+parent workflow still requires its existing permission, native review,
+default-No confirmation, and verified read-back. Additional comparisons and
+recording options remain draft-only; they do not expand the write contract.
+In Settings, Save is disabled for the entire draft.
+
 ## DVR match preview for arbitrary drafts
 
 With a simulated, connected DVR and all pass write permissions disabled, open

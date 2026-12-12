@@ -141,7 +141,7 @@ def _draft_airing(row):
     return start, start + duration if duration is not None else None, title, original_date, channels
 
 
-def draft_preview_text(payload, observed_at, strings, stamp):
+def _draft_preview_result(payload, observed_at, strings, stamp):
     """Display only DVR observations and qualify missing details and display caps."""
     from .ui_text import text
 
@@ -151,14 +151,16 @@ def draft_preview_text(payload, observed_at, strings, stamp):
     shown = airings[:_DRAFT_ROW_LIMIT]
     incomplete = len(shown) < len(airings)
     unavailable = text(strings, 'unavailable')
-    rows = []
+    rows, items = [], []
     for start, end, title, original_date, channels in shown:
         visible_channels = [display_text(ch, 256, strings) for ch in channels[:_DRAFT_CHANNEL_LIMIT]]
         incomplete |= end is None or not visible_channels or not all(visible_channels) or len(channels) > _DRAFT_CHANNEL_LIMIT
         dates = stamp(start) if end is None else f'{stamp(start)} – {stamp(end)}'
         station = ', '.join(ch or unavailable for ch in visible_channels)
-        rows.append(text(strings, 'pass_draft_preview_row', title=display_text(title, 160, strings) or unavailable,
+        title = display_text(title, 160, strings) or unavailable
+        rows.append(text(strings, 'pass_draft_preview_row', title=title,
                          dates=dates, channels=station or unavailable))
+        items.append((title, dates + '  ·  ' + (station or unavailable)))
         date = display_text(original_date, 64, strings)
         if date:
             rows.append(text(strings, 'pass_draft_preview_original', date=date))
@@ -169,7 +171,11 @@ def draft_preview_text(payload, observed_at, strings, stamp):
              text(strings, 'response_read', time=stamp(observed_at)), text(strings, 'pass_draft_preview_notice')]
     if incomplete:
         lines.append(text(strings, 'pass_draft_preview_incomplete'))
-    return '\n'.join((*lines, '', *rows)).rstrip()
+    return '\n'.join(lines), tuple(items), '\n'.join((*lines, '', *rows)).rstrip()
+
+
+def draft_preview_text(payload, observed_at, strings, stamp):
+    return _draft_preview_result(payload, observed_at, strings, stamp)[2]
 
 
 class DraftPreviewRun:
@@ -177,6 +183,7 @@ class DraftPreviewRun:
     def __init__(self, config, draft, strings, time_display):
         self.stop, self.done = Signal(), Signal()
         self.body = None
+        self.summary, self.items = '', ()
         self.failure = 'pass_draft_preview_error'
         display_strings = dict(strings)
 
@@ -191,7 +198,8 @@ class DraftPreviewRun:
                     return
                 payload = client.preview_draft(draft)
                 if not self.stop.is_set():
-                    self.body = draft_preview_text(payload, int(time.time()), display_strings, time_display.stamp)
+                    self.summary, self.items, self.body = _draft_preview_result(
+                        payload, int(time.time()), display_strings, time_display.stamp)
             except MetadataError as error:
                 if error.code == 'response_timeout':
                     self.failure = 'pass_draft_preview_timeout'

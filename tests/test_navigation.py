@@ -1,3 +1,4 @@
+from channels_dvr.pass_editor_ui import open_draft
 """Hub route/pointer regressions with inert controls, and pure bookmark policy tests."""
 from dataclasses import replace
 from functools import partial
@@ -3901,22 +3902,27 @@ class NavigationTests(unittest.TestCase):
         self.assertEqual(w._chrome.presented[308].command, 'dvr.new_pass')
         self.dialog.input.return_value = 'Fixture games'
 
-        def drive(window):
-            self.assertTrue(w._dispatcher.modal_active)
-            self.assertEqual(window.focus_id, 100)
-            window.onClick(100)  # One keyboard: the title also supplies the default pass name.
-            self.assertEqual(window.controls[205].properties['setText'], ('2 matches in the loaded listings',))
-            self.assertIn('［COLOR］Fixture TV', window.controls[211].properties['setLabel'][0])
-            self.assertEqual(window.focus_writes, [100])
-            window.move('up')
-            self.assertEqual(window.focus_id, 110)
-            window.onClick(110)
+        def drive(owner, gui, form):
+            from channels_dvr.pass_workspace_ui import PassWorkspace, SAVE
+            model = PassWorkspace(Mock(), owner, gui, None, lambda: True, form)
+            model.initialize()
+            self.assertIsNone(model.proposal())
+            model.value = 'Fixture games'
+            model.click(104)
+            self.assertEqual(model.proposal().effective_name, 'Fixture games')
+            model._change_draft(model.draft.options(PaddingStart=30))
+            self.assertIsNone(model.proposal())
+            model._change_draft(model.draft.options(PaddingStart=0))
+            model.click(SAVE)
+            self.assertTrue(model.finished)
+            return model.result
 
-        instances = self.pass_studio_fixture(drive)
-        with patch('channels_dvr.series_manager_worker.SeriesManagerWorker', return_value=worker):
+        self.pass_studio_fixture(lambda _: self.fail('Legacy form must not open for exact title'))
+        with patch('channels_dvr.pass_studio_ui.open_workspace', side_effect=drive) as open_workspace, \
+             patch('channels_dvr.series_manager_worker.SeriesManagerWorker', return_value=worker):
             w.onClick(308)
             w.process_pending()
-        self.assertEqual(len(instances), 1)
+        open_workspace.assert_called_once()
         worker.submit.assert_called_once_with('prepare_scoped', family='advanced', name='Fixture games',
                                              match='Fixture games', new_only=True, channel='', team_token=None)
         self.dialog.yesno.assert_not_called()
@@ -3972,37 +3978,46 @@ class NavigationTests(unittest.TestCase):
         self.assertEqual(worker.submit.call_args.args, ('abort',))
         self.assertEqual(self.dialog.yesno.call_args.kwargs['defaultbutton'], 10)
 
-    def test_settings_pass_trial_cancel_and_back_only_prompt_for_dirty_drafts(self):
+    def test_single_window_pass_trial_cancel_only_prompts_for_applied_changes(self):
+        from channels_dvr.pass_workspace_ui import CANCEL, SAVE, PassWorkspace
         w = self.w
-        w._series_manager = self.forbidden('trial must not touch Series worker')
-        self.enter('Settings')
-        self.dialog.input.return_value = 'Trial title'
+        window = Mock()
+        model = PassWorkspace(window, w, self.gui, None, lambda: True)
+        model.initialize()
+        model.click(CANCEL)
+        self.assertTrue(model.finished)
+        self.dialog.yesno.assert_not_called()
+
+        model = PassWorkspace(window, w, self.gui, None, lambda: True)
+        model.initialize()
+        model.value = 'Copper'
+        model.click(104)
+        self.assertEqual(model.draft.preview_conditions(), {'EQ': {}, 'IN': {'Title': 'Copper'}})
+        model.click(SAVE)  # Even a synthetic click cannot authorize a draft write.
+        self.assertFalse(model.finished)
         self.dialog.yesno.side_effect = [False, True]
-        dirty = [False, True]
-
-        def drive(window):
-            self.assertEqual(window.controls[110].properties['setVisible'], (False,))
-            if dirty.pop(0):
-                window.onClick(100)
-                window.onClick(110)  # Even synthetic Review clicks have no result in trial.
-                window.onAction(SimpleNamespace(getId=lambda: NAV_BACK))
-                self.assertFalse(window.finished)
-                self.assertEqual(window.getFocusId(), 100)
-                window.onClick(111)
-            else:
-                window.onAction(SimpleNamespace(getId=lambda: NAV_BACK))
-                self.dialog.yesno.assert_not_called()
-
-        windows = self.pass_studio_fixture(drive)
-        control = self.hits('row')[('pass.draft',)]
-        self.click(control)
-        self.click(control)
-        self.assertEqual(len(windows), 2)
-        self.assertTrue(all(window.finished and window.result is None for window in windows))
-        self.assertEqual(self.dialog.yesno.call_count, 2)
-        self.assertTrue(all(call.kwargs['defaultbutton'] == 10 for call in self.dialog.yesno.call_args_list))
+        model.click(CANCEL)
+        self.assertFalse(model.finished)
+        model.click(CANCEL)
+        self.assertTrue(model.finished)
+        self.assertTrue(all(c.kwargs['defaultbutton'] == 10 for c in self.dialog.yesno.call_args_list))
         w._addon.setSettingBool.assert_not_called()
         w._addon.setSettingString.assert_not_called()
+
+    def test_single_window_condition_edit_replaces_selected_and_clears_preview(self):
+        from channels_dvr.pass_workspace_ui import PassWorkspace
+        model = PassWorkspace(Mock(), self.w, self.gui, None, lambda: True)
+        model.initialize()
+        model.value = 'Copper'
+        model.click(104)
+        self.assertEqual(model.active_rule(), [('Title', 'IN', 'Copper')])
+        model.matches = (('Old preview', '101'),)
+        model.op, model.value = 'EQ', 'Copper Road'
+        model.click(104)
+        self.assertEqual(model.active_rule(), [('Title', 'EQ', 'Copper Road')])
+        self.assertEqual(model.matches, ())
+        model.click(105)
+        self.assertEqual(model.active_rule(), [])
 
     def draft_preview_settings(self):
         w = self.w
@@ -4040,7 +4055,7 @@ class NavigationTests(unittest.TestCase):
         transport_threads = []
         opener.on_open = lambda: transport_threads.append(get_ident())
         progress.create.side_effect = lambda *_: self.assertTrue(w._dispatcher.modal_active)
-        self.choose_draft_commands('pass_draft', 'pass_draft_advanced', 'pass_draft_condition', 'Title',
+        self.choose_draft_commands('pass_draft_advanced', 'pass_draft_condition', 'Title',
                                    'pass_rule_contains', 'pass_draft_condition', 'pass_draft_retention',
                                    'pass_draft_last', '5', 'pass_draft_review', 'pass_draft_preview',
                                    'pass_draft_review', 'close')
@@ -4058,7 +4073,7 @@ class NavigationTests(unittest.TestCase):
         self.dialog.input.side_effect = value
         self.dialog.textviewer.side_effect = viewer
         with patch('channels_dvr.pass_http.build_opener', return_value=opener):
-            self.click(304)  # Settings More, actual parent command and draft dialogs.
+            open_draft(w, self.gui)
         self.assertEqual([(req.method, req.full_url) for req, _ in opener.calls],
                          [('GET', 'http://192.0.2.50:8089/status'), ('POST', 'http://192.0.2.50:8089/dvr/rules/test')])
         self.assertEqual(json.loads(opener.calls[1][0].data), {'EQ': {}, 'IN': {'Title': 'Copper'}})
@@ -4085,12 +4100,12 @@ class NavigationTests(unittest.TestCase):
         w = self.w
         progress = self.draft_preview_settings()
         opener = FakeOpener(status_response('2026.12.10.1340'), FakeResponse(b'{"private":"error"}'))
-        self.choose_draft_commands('pass_draft', 'pass_draft_advanced', 'pass_draft_preview',
+        self.choose_draft_commands('pass_draft_advanced', 'pass_draft_preview',
                                    'pass_draft_channel', 'pass_draft_channel',
                                    'pass_draft_preview', 'pass_draft_review', 'close')
         self.dialog.input.return_value = '29.1'
         with patch('channels_dvr.pass_http.build_opener', return_value=opener):
-            self.click(304)
+            open_draft(w, self.gui)
         self.assertEqual(len(opener.calls), 2)
         self.assertEqual([c.args[1] for c in self.dialog.ok.call_args_list],
                          [w.t('pass_draft_preview_invalid'), w.t('pass_draft_preview_error')])
@@ -4106,10 +4121,10 @@ class NavigationTests(unittest.TestCase):
         opener = FakeOpener(status_response('2026.12.10.1340'), FakeResponse())
         progress.close.side_effect = lambda: setattr(w._addon.getSettingString, 'side_effect',
                                                      lambda _: '192.0.2.51')
-        self.choose_draft_commands('pass_draft', 'pass_draft_team', 'pass_draft_preview', 'pass_draft_preview', 'close')
+        self.choose_draft_commands('pass_draft_team', 'pass_draft_preview', 'pass_draft_preview', 'close')
         self.dialog.input.return_value = 'TEAM-fixture'
         with patch('channels_dvr.pass_http.build_opener', return_value=opener):
-            self.click(304)
+            open_draft(w, self.gui)
         self.assertEqual([req.selector for req, _ in opener.calls], ['/status', '/dvr/rules/test'])
         self.dialog.textviewer.assert_not_called()
         self.assertEqual([c.args[1] for c in self.dialog.ok.call_args_list], [w.t('pass_draft_preview_stale')] * 2)
@@ -4129,11 +4144,11 @@ class NavigationTests(unittest.TestCase):
         opener = FakeOpener(status_response('2026.12.10.1340'))
         opener.on_open = hold_status
         progress.iscanceled.side_effect = lambda: entered.is_set()
-        self.choose_draft_commands('pass_draft', 'pass_draft_series', 'pass_draft_preview', 'pass_draft_preview', 'close')
+        self.choose_draft_commands('pass_draft_series', 'pass_draft_preview', 'pass_draft_preview', 'close')
         self.dialog.input.return_value = 'SH-fixture'
         try:
             with patch('channels_dvr.pass_http.build_opener', return_value=opener):
-                self.click(304)
+                open_draft(w, self.gui)
             run = w._draft_preview_run
             self.assertTrue(run.stop.is_set())
             self.assertFalse(run.done.is_set())

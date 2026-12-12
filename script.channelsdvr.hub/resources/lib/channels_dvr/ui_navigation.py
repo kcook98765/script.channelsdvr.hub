@@ -50,7 +50,7 @@ MORE_COMMANDS = {
     'DVR': ('search.context', 'dvr.new_pass', *DVR_MORE),
     'Search': (),
     'Settings': ('sources.inspect', 'connection.storage', 'connection.health', 'connection.diagnostics',
-                 'pass.rules_draft', 'developer.menu'),
+                 'developer.menu'),
 }
 
 SELECTION_COMMANDS = frozenset(('selection.activate', 'selection.open', 'selection.info', 'window.actions',
@@ -368,8 +368,8 @@ def _execute_workflow(w, gui, selected, origin):
         from .pass_studio_ui import open_trial
         open_trial(w, gui)
     elif selected == 'pass.rules_draft':
-        from .pass_editor_ui import open_draft
-        open_draft(w, gui)
+        from .pass_studio_ui import open_trial
+        open_trial(w, gui)
     elif selected == 'connection.health':
         from .dvr_health import show
         show(w, gui)

@@ -1,4 +1,7 @@
 """Kodi-only form. Its sole output is a proposed draft, never a DVR action."""
+from time import monotonic
+
+import xbmc
 import xbmcgui
 
 from .pass_browser import display_text
@@ -223,6 +226,8 @@ class PassStudioDialog(xbmcgui.WindowXMLDialog):
 
 def open_editor(w, gui, form):
     w._dispatcher.assert_owner()
+    if form.family == 'advanced' and form.mode in ('create', 'edit'):
+        return open_workspace(w, gui, form)
     guide = LoadedGuide()
     if w._guide_runtime._mode is None and w._recording_ui._current_config() is not None:
         guide = w._live_session.pass_guide_snapshot(w.utc_now())
@@ -239,11 +244,56 @@ def open_editor(w, gui, form):
         dialog.close()
 
 
-def open_trial(w, gui):
+def open_workspace(w, gui, form=None):
+    from .pass_workspace_ui import CANCEL, PassWorkspace
+
     w._dispatcher.assert_owner()
+    if not w.initialized or w._closed:
+        return None
+    route, session = w._route, w._live_session
+    config = w._recording_ui._current_config()
+
+    def current():
+        return (not w._closed and w._route is route and w._live_session is session
+                and w._recording_ui._current_config() == config)
+
+    class DraftWindow(xbmcgui.WindowXMLDialog):
+        def onInit(self):
+            self.model.initialize()
+
+        def onClick(self, ident):
+            self.model.queue.append(ident)
+
+        def onAction(self, action):
+            if action.getId() in (xbmcgui.ACTION_PREVIOUS_MENU, xbmcgui.ACTION_NAV_BACK):
+                self.model.queue.append(CANCEL)
+
+    def present():
+        monitor = xbmc.Monitor()
+        window = DraftWindow('PassWorkspace.xml', w.path, 'Default', '1080i')
+        model = window.model = PassWorkspace(window, w, gui, config, current, form)
+        try:
+            deadline = monotonic() + 3
+            window.show()
+            while not model.finished and not w._closed and not monitor.abortRequested():
+                if model.initialized:
+                    model.tick()
+                elif monotonic() >= deadline:
+                    raise RuntimeError('pass workspace did not initialize')
+                monitor.waitForAbort(.06)
+            return model.result if current() and not monitor.abortRequested() else None
+        finally:
+            if model.run is not None:
+                model.run.stop.set()
+            window.close()
+
+    return modal_call(w, present)
+
+
+def open_trial(w, gui):
     if w._owns_input() and w.view == 'Settings':
         try:
-            open_editor(w, gui, PassForm('advanced', 'trial', new_only=False))
+            open_workspace(w, gui)
         except Exception:
             if w._owns_input() and w.view == 'Settings':
                 modal_call(w, gui.Dialog().ok, w.t('pass_studio_trial'), w.t('pass_studio_error'))

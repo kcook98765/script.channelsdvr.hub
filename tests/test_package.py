@@ -492,6 +492,9 @@ class PackageTests(unittest.TestCase):
                 for name in names:
                     if name.split(".")[0] in {"xbmc", "xbmcgui", "xbmcplugin", "xbmcaddon", "xbmcvfs"}:
                         with self.subTest(file=str(path.relative_to(ADDON)), line=node.lineno):
+                            if path == LIB / 'pass_studio_ui.py' and name == 'xbmc':
+                                self.assertIsInstance(node, ast.Import)
+                                continue
                             if path == LIB / "guide_origin_labels.py":
                                 self.assertIsInstance(node, ast.Import)
                                 self.assertEqual(name, "xbmcvfs")
@@ -561,7 +564,7 @@ class PackageTests(unittest.TestCase):
                 # Full-HD gallery captures are bounded separately; no broader asset exception.
                 screenshots = {ADDON / 'resources/screenshots' / (name + '.png')
                                for name in ('guide', 'dashboard', 'theme-preview', 'passes')}
-                limit = {ADDON / 'resources/language/resource.language.en_gb/strings.po': 76 * 1024,
+                limit = {ADDON / 'resources/language/resource.language.en_gb/strings.po': 78 * 1024,
                          LIB / 'kodi_ui.py': 49 * 1024}.get(file, 256 * 1024 if file in screenshots else 49152)
                 self.assertLess(file.stat().st_size, limit, str(file.relative_to(ADDON)))
 
