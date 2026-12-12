@@ -99,6 +99,9 @@ Changes require a separately enabled permission and confirmation.
 
 ## Configure your DVR
 
+**Settings** shows all Hub tools in one icon grid. Use the arrow keys to
+move between tiles and OK to open the highlighted tool.
+
 The DVR address starts blank. In Hub **Settings → Configure DVR address**, enter
 an authorized DVR's numeric IP address and select **Connect**. HTTP port 8089 is
 used when omitted. The backend version floor is `2026.08.07.0346`; future builds

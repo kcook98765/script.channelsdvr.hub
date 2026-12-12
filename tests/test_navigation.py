@@ -1722,6 +1722,31 @@ class NavigationTests(unittest.TestCase):
         self.action(NAV_BACK)
         self.assertEqual(w.view, 'Dashboard')
 
+    def test_settings_grid_shows_all_commands_and_moves_by_column_without_wrapping(self):
+        self.seed()
+        self.enter('Settings')
+        w = self.w
+        rows = w._rows()
+        self.assertEqual(len(rows), 13)
+        self.assertEqual(set(self.hits('row')), {(row.id,) for row in rows})
+        self.assertTrue(all(icon.properties['setVisible'] == (True,) for icon in w._settings_icons))
+        w.focus_id = CONTENT
+        self.action(LEFT)
+        self.assertEqual(w._selected_position(rows), 0)
+        self.action(RIGHT)
+        self.action(RIGHT)
+        self.action(RIGHT)
+        self.action(RIGHT)
+        self.assertEqual(w._selected_position(rows), 3)
+        self.action(DOWN)
+        self.assertEqual(w._selected_position(rows), 7)
+        self.action(UP)
+        self.assertEqual(w._selected_position(rows), 3)
+        self.action(UP)
+        self.assertEqual(w.getFocusId(), 205)
+        self.enter('Dashboard')
+        self.assertTrue(all(icon.properties['setVisible'] == (False,) for icon in w._settings_icons))
+
     def test_recordings_tree_and_search_return_to_exact_logical_parent(self):
         self.seed()
         self.enter('Recordings')

@@ -3,6 +3,7 @@ from collections.abc import Mapping
 from types import MappingProxyType
 
 from .dvr_ui import TABS as DVR_TABS
+from .settings_grid import COLUMNS as SETTINGS_COLUMNS
 from .guide_render import (GUIDE_ACTION_HEIGHT, GUIDE_ACTION_LEFT, GUIDE_ACTION_RIGHT, GUIDE_ACTION_TOP,
                            GUIDE_NAV_LEFT, GUIDE_NAV_STEP, GUIDE_NAV_TOP, GUIDE_NAV_WIDTH, RenderMemo)
 from .hub_theme import DEFAULT as DEFAULT_THEME
@@ -416,6 +417,8 @@ class WindowChrome:
         if self.w.view == 'Guide':
             guide = self.w.guide
             return bool(guide.channels) and guide.selection.channel == guide.channels[0].key
+        if self.w.view == 'Settings':
+            return self.w.positions.get('Settings', 0) < SETTINGS_COLUMNS
         return self.w._content_edge(UP)
 
     def action(self, activation, gui=None):
@@ -455,6 +458,8 @@ class WindowChrome:
             return True
         if action not in (LEFT, RIGHT, UP, DOWN):
             return False
+        if self.w.view == 'Settings' and focus == CONTENT and action in (LEFT, RIGHT):
+            return False  # The owner moves one tile within the same grid row.
         if focus not in self.presented:
             self._travel_focus(self.entry_target())
             return True

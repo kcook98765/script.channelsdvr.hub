@@ -53,7 +53,7 @@ from .ui_navigation import execute_command
 from .ui_routes import Route, SearchReturn, VIEW_KEYS, enter, launch_view, presentation_scope
 from .ui_hits import Hit
 from .ui_modal import ModalGui, dialog_for, modal_input
-from . import library_list_ui
+from . import library_list_ui, settings_grid
 from .ui_search import SearchUI
 from .ui_status import STATUS_KEYS
 from .artwork_ui import ArtworkUI, show_media_details
@@ -772,6 +772,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
                                   len(self.pool), self._visible_count)
 
     def _render(self) -> bool | None:
+        settings_grid.leave(self)
         if self.view != 'Recordings':
             library_list_ui.leave(self)
         if self.view == 'Guide':
@@ -815,7 +816,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
                 self._label(114, self.t('not_connected'))
                 self._label(113, self.t('connection_prompt'))
             self._label(115, '')
-            self._render_rows(self._rows())
+            settings_grid.render(self, xbmcgui)
             return
         if self.view == 'DVR':
             self._dvr.render(data)
@@ -969,7 +970,9 @@ class ChannelsWindow(xbmcgui.WindowXML):
         self._playback_ui.cancel()
         started = perf_counter()
         try:
-            if self.view in ('Settings', 'Search'):
+            if self.view == 'Settings':
+                return settings_grid.move(self, action_id, page)
+            if self.view == 'Search':
                 if action_id in (UP, DOWN):
                     rows = self._rows()
                     self._select_list(rows, self._selected_position(rows) + (PAGE_ROWS if page else 1) * (-1 if action_id == UP else 1))

@@ -102,6 +102,14 @@ class PackageTests(unittest.TestCase):
             with self.subTest(texture=texture):
                 self.assert_exact_file(f"resources/skins/Default/media/{texture}")
 
+    def test_settings_grid_glyphs_cover_exact_commands(self):
+        from channels_dvr.settings_grid import ICONS
+        from channels_dvr.ui_menu import SETTINGS
+        self.assertEqual(set(ICONS), {code for code, _ in SETTINGS})
+        self.assertEqual(len(set(ICONS.values())), len(SETTINGS))
+        for name in ICONS.values():
+            self.assert_exact_file(f'resources/skins/Default/media/settings-{name}.png')
+
     def test_themes_are_closed_exact_layout_variants(self):
         import runpy
         from channels_dvr.hub_theme import CLASSIC, DEFAULT, PURPLE, THEME_CHOICES, select_theme
