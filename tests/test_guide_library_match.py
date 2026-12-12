@@ -194,6 +194,30 @@ class IdleLookupTests(unittest.TestCase):
             self.jobs.pop()()
             self.assertEqual(self.ui.poll(event), expected)
 
+    def test_kind_is_in_all_focus_proofs_and_rejects_stale_movie_facts_for_tv(self):
+        from dataclasses import replace
+        from unittest.mock import patch
+        movie = replace(item('Harbor'), facts=AiringFacts(kind='movie'))
+        tv = replace(movie, facts=AiringFacts(kind='series'))
+        local = object()
+        with patch('channels_dvr.guide_local_facts.read_local_facts', return_value=local):
+            self.assertFalse(self.ui.poll(movie, quiet_elapsed=True))
+            self.jobs.pop()()
+        self.assertEqual(self.ui.poll(movie), 'local_match_movie')
+        self.assertIsNotNone(self.ui.copy_proof(movie))
+        self.assertIs(self.ui.facts_for(movie), local)
+        self.assertIsNone(self.ui.copy_proof(tv))
+        self.assertIsNone(self.ui.facts_for(tv))
+        self.assertFalse(self.ui.poll(tv, quiet_elapsed=True))
+        self.jobs.pop()()
+        self.assertEqual(self.ui.poll(tv), 'local_match_none')
+        series = replace(item('A Series'), facts=AiringFacts(kind='series'))
+        self.rpc.entries[SHOWS] = ['A Series']
+        self.assertFalse(self.ui.poll(series, quiet_elapsed=True))
+        self.jobs.pop()()
+        self.assertEqual(self.ui.poll(series), 'local_match_show')
+        self.assertIsNotNone(self.ui.series_proof(series))
+
     def test_focus_loss_cancels_worker_and_prevents_more_reads(self):
         event = item('Harbor')
         self.ui.poll(event)

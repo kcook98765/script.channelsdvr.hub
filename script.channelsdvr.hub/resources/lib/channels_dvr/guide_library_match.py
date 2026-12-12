@@ -226,6 +226,11 @@ def lookup(rpc, title, subtitle, active=lambda: True, *, release_year=None, fact
         return _UNAVAILABLE
 
 
+def _event_lookup_key(event):
+    kind = {'series': 'episode', 'movie': 'movie'}.get(event.facts.kind)
+    return (_clean(event.title), _clean(event.episode_title), event.facts.release_year, kind)
+
+
 class IdleLibraryMatch:
     """At most one read in flight, no queue and no Kodi window/GUI on the worker."""
 
@@ -296,8 +301,7 @@ class IdleLibraryMatch:
         if not title or self._closed or not callable(self._rpc):
             self.invalidate()
             return ''
-        kind = {'series': 'episode', 'movie': 'movie'}.get(event.facts.kind)
-        key = (title, _clean(event.episode_title), event.facts.release_year, kind)
+        key = _event_lookup_key(event)
         focus = (event.channel, event.id, event.start, key)
         now = self._clock()
         if focus != self._focus:
@@ -345,7 +349,7 @@ class IdleLibraryMatch:
         """Scalar evidence for a single fresh movie or episode on this airing."""
         if self._status not in (_STATUS['movie'], _STATUS['episode']) or self._clock() >= self._expires:
             return None
-        key = (_clean(event.title), _clean(event.episode_title), event.facts.release_year)
+        key = _event_lookup_key(event)
         if self._focus == (event.channel, event.id, event.start, key):
             return self._current, self._expires, self._status
         return None
@@ -355,7 +359,7 @@ class IdleLibraryMatch:
         """Evidence for an independently matched show, even without a local episode."""
         if self._status not in (_STATUS['show'], _STATUS['episode']) or self._clock() >= self._expires:
             return None
-        key = (_clean(event.title), _clean(event.episode_title), event.facts.release_year)
+        key = _event_lookup_key(event)
         if self._focus == (event.channel, event.id, event.start, key):
             return self._current, self._expires, self._status
         return None
@@ -364,7 +368,7 @@ class IdleLibraryMatch:
     def facts_for(self, event):
         if event is None or self._facts is None or self._clock() >= self._expires:
             return None
-        key = (_clean(event.title), _clean(event.episode_title), event.facts.release_year)
+        key = _event_lookup_key(event)
         if self._focus != (event.channel, event.id, event.start, key):
             return None
         return self._facts
