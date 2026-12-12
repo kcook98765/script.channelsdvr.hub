@@ -104,6 +104,19 @@ class PackageTests(unittest.TestCase):
             self.assert_exact_file('resources/skins/Default/media/' + node.get('fallback'))
         return expected
 
+    def test_poster_selection_outlines_all_four_edges_in_all_themes(self):
+        for path in (SKIN / "1080i").glob('ChannelsDvr*.xml'):
+            poster = ET.parse(path).find(".//control[@id='350']")
+            for state in ('itemlayout', 'focusedlayout'):
+                with self.subTest(theme=path.name, state=state):
+                    borders = [n for n in poster.find(state).findall('control')
+                               if n.findtext('visible') == 'String.IsEqual(ListItem.Property(HubSelected),1)']
+                    self.assertEqual({tuple(int(n.findtext(part)) for part in ('left', 'top', 'width', 'height'))
+                                      for n in borders}, {(0, 0, 282, 6), (0, 469, 282, 6),
+                                                           (0, 6, 6, 463), (276, 6, 6, 463)})
+                    self.assertEqual(len(borders), 4)
+                    self.assertTrue(all(n.findtext('texture').endswith('nav-active.png') for n in borders))
+
     def test_window_xml_path_and_texture_references_exist_with_exact_case(self):
         self.assert_exact_file("resources/skins/Default/1080i/ChannelsDvr.xml")
         root = ET.parse(SKIN / "1080i/ChannelsDvr.xml").getroot()
