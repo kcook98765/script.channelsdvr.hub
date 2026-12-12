@@ -9,12 +9,29 @@ Labels are coalesced per frame so clear/rebind produces only the final value.
 # Dedicated Guide rectangles in the Hub WindowXML's 1080i coordinates.
 # Shared by cell, hit and artwork presenters, never physical screen pixels.
 GRID_LEFT, GRID_WIDTH = 350, 1506
-ROW_TOP, ROW_PITCH = 153, 80
-AXIS_TOP, AXIS_INSET = 102, 10
-GUIDE_POSTER = (76, 728, 202, 303)
+ROW_TOP, ROW_PITCH = 89, 80
+AXIS_TOP, AXIS_INSET = 38, 10
+GUIDE_TAB_INSET = 64
+GUIDE_ROWS = 6
+GUIDE_PANEL_TOP = ROW_TOP + GUIDE_ROWS * ROW_PITCH + 8
+GUIDE_PANEL_BOTTOM = 1040
+GUIDE_POSTER = (76, GUIDE_PANEL_TOP + 20, 236, 354)
 GUIDE_NAV_LEFT, GUIDE_NAV_TOP, GUIDE_NAV_STEP, GUIDE_NAV_WIDTH = 392, 32, 180, 172
-GUIDE_ACTION_LEFT, GUIDE_ACTION_TOP, GUIDE_ACTION_RIGHT, GUIDE_ACTION_HEIGHT = 300, 978, 1856, 54
-GUIDE_BANNER_WIDTH, GUIDE_STATUS_WIDTH = 1792, 1256
+GUIDE_ACTION_LEFT, GUIDE_ACTION_TOP, GUIDE_ACTION_RIGHT, GUIDE_ACTION_HEIGHT = 76, 970, 1844, 58
+GUIDE_STATUS_WIDTH = 498
+
+
+def guide_inset(region):
+    return GUIDE_TAB_INSET if region == 'tabs' else 0
+
+
+def guide_panel_top(region):
+    return ROW_TOP + (GUIDE_ROWS - 1) * ROW_PITCH if region == 'pane' else GUIDE_PANEL_TOP + guide_inset(region)
+
+
+def guide_poster(region):
+    x, _, width, height = GUIDE_POSTER
+    return x, guide_panel_top(region) + 20, width, height
 
 
 class RenderMemo:

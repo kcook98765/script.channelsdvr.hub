@@ -227,6 +227,7 @@ class IdleLibraryMatch:
         self._closed = False
         self._cache = OrderedDict()
         self._status = ''
+        self._expires = 0.0
 
     @staticmethod
     def _background(job):
@@ -244,12 +245,15 @@ class IdleLibraryMatch:
             if not self._closed and self._current is token and status:
                 self._result = (token, key, status)
 
-    def invalidate(self):
+    def invalidate(self, *, forget=False):
+        if forget and self._focus is not None:
+            self._cache.pop(self._focus[-1], None)
         with self._lock:
             self._current = None
             self._result = None
         self._focus = None
         self._status = ''
+        self._expires = 0.0
 
     def close(self):
         self.invalidate()
@@ -273,15 +277,16 @@ class IdleLibraryMatch:
                 self._current = object()
         if now < self._ready_at:
             return ''
-        if self._status:
+        if self._status and now < self._expires:
             return self._status
+        self._status = ''
         with self._lock:
             result, self._result = self._result, None
             token = self._current
         if result and result[0] is token:
             _, saved_key, self._status = result
-            expires = now + (8 if self._status == _UNAVAILABLE else _CACHE_SECONDS)
-            self._cache[saved_key] = (expires, self._status)
+            self._expires = now + (8 if self._status == _UNAVAILABLE else _CACHE_SECONDS)
+            self._cache[saved_key] = (self._expires, self._status)
             self._cache.move_to_end(saved_key)
             while len(self._cache) > _CACHE_SIZE:
                 self._cache.popitem(last=False)
@@ -289,7 +294,7 @@ class IdleLibraryMatch:
         cached = self._cache.pop(key, None)
         if cached and now < cached[0]:
             self._cache[key] = cached
-            self._status = cached[1]
+            self._expires, self._status = cached
             return self._status
         with self._lock:
             if self._busy or self._result is not None:
@@ -301,4 +306,14 @@ class IdleLibraryMatch:
             with self._lock:
                 self._busy = False
             self._status = _UNAVAILABLE
+            self._expires = now + 8
         return self._status
+
+    def copy_proof(self, event):
+        """Scalar evidence for a single fresh movie or episode on this airing."""
+        if self._status not in (_STATUS['movie'], _STATUS['episode']) or self._clock() >= self._expires:
+            return None
+        key = (_clean(event.title), _clean(event.episode_title), event.facts.release_year)
+        if self._focus == (event.channel, event.id, event.start, key):
+            return self._current, self._expires, self._status
+        return None

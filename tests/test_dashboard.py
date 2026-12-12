@@ -479,6 +479,7 @@ class DashboardScheduleTests(DashboardFixture):
                 with patch.object(self.w, 'render'):
                     if return_via_nav:
                         self.w.focus = 201
+                        self.w._chrome.guide_region = 'tabs'  # The grid's first Back reveals tabs.
                         self.w._chrome.action(92)
                     else:
                         back(self.w)
@@ -1407,12 +1408,12 @@ class DashboardOwnerIntegrationTests(DashboardFixture):
                 w.process_pending()
             render.assert_not_called()
 
-    def test_whole_dashboard_clears_listing_banner_on_navigation_and_back(self):
+    def test_whole_dashboard_and_guide_omit_listing_banner_during_navigation(self):
         w = self.whole_window()
         for return_method in ('navigation', 'back', 'nav-back'):
             execute_command(w, None, 'view.guide')
             w.process_pending()
-            self.assertIn('Updated 37s ago', self.displayed()[114])
+            self.assertEqual(self.displayed()[114], w.t('live_outage'))
             self.assertNotIn(116, self.displayed())
             self.assertFalse(set(range(400, 406)) & self.displayed().keys())
             if return_method == 'navigation':
@@ -1420,7 +1421,8 @@ class DashboardOwnerIntegrationTests(DashboardFixture):
             elif return_method == 'back':
                 back(w)
             else:
-                w.focus = 201
+                w._chrome.action(92)
+                self.assertEqual((w.view, w.focus), ('Guide', 201))
                 w._chrome.action(92)
             w.process_pending()
             self.assertEqual(w.view, 'Dashboard')

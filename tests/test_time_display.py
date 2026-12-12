@@ -1,9 +1,11 @@
 """Presentation tests leave event epochs, timezone and profile state untouched."""
 from dataclasses import FrozenInstanceError
 from datetime import datetime, timezone
+from pathlib import Path
 from types import SimpleNamespace
 from unittest import TestCase, mock
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+import xml.etree.ElementTree as ET
 
 from channels_dvr.pass_browser import PreviewMatch, prepare_snapshot
 from channels_dvr.time_display import TimeDisplay
@@ -32,9 +34,23 @@ class TimeDisplayTests(TestCase):
         self.assertEqual(display('12h', 'always').stamp(epoch(hour=12), timezone.utc), '03.11.2024 12:25 PM +0000')
         self.assertEqual(display('24h').stamp(epoch(hour=19), timezone.utc), '03.11.2024 19:25')
 
+    def test_guide_axis_and_timestamps_respect_default_and_explicit_offset(self):
+        from channels_dvr.guide_screen import time_axis
+
+        settings = Path(__file__).resolve().parents[1] / 'script.channelsdvr.hub/resources/settings.xml'
+        self.assertEqual(ET.parse(settings).findtext(".//setting[@id='hub_time_offset']/default"), 'when-needed')
+        start = epoch(minute=0, second=0)
+        default = TimeDisplay.from_kodi(None)
+        always = display('24h', 'always')
+        self.assertEqual([caption for _, caption in time_axis(start, 3600, timezone.utc)], ['12:00', '12:30'])
+        self.assertEqual([caption for _, caption in time_axis(start, 3600, timezone.utc, time_display=always)],
+                         ['12:00 +0000', '12:30 +0000'])
+        self.assertTrue(default.stamp(start, timezone.utc).endswith('12:00'))
+        self.assertTrue(always.stamp(start, timezone.utc).endswith('12:00 +0000'))
+
     def test_bad_provider_vals_and_missing_sdk_are_safe(self):
-        self.assertEqual(display('bogus', 'bogus', '[COLOR red]%_H:%M%Q').clock(epoch(), timezone.utc), '12:25 +0000')
-        self.assertEqual(TimeDisplay.from_kodi(None).clock(epoch(), timezone.utc), '12:25 +0000')
+        self.assertEqual(display('bogus', 'bogus', '[COLOR red]%_H:%M%Q').clock(epoch(), timezone.utc), '12:25')
+        self.assertEqual(TimeDisplay.from_kodi(None).clock(epoch(), timezone.utc), '12:25')
         self.assertEqual(display().stamp(253402300799, timezone.utc), '31.12.9999 11:59 nachm.')
 
     def test_same_hour_dst_both_folds_keep_offsets_even_if_normally_hidden(self):

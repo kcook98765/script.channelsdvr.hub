@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.4 private design candidate for Kodi 21 Omega
+
+- Open Guide directly in the listings with a taller programme pane. Back reveals
+  the Hub tabs, and selecting Guide resumes the same channel, airing and scroll.
+- Expand the pane over the last grid row on OK or click. Use the full-width
+  action strip, including Kodi copy when a single local match has been verified.
+- Show numeric time zone offsets when local clock times repeat by default.
+
 ## 0.3.2 local alpha candidate for Kodi 21 Omega
 
 - Batch rapid Guide grid moves into one redraw per burst segment and discard stale directions. Back can interrupt a queued run.

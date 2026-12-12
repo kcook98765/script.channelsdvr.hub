@@ -90,12 +90,15 @@ return to Dashboard and stale statistics with automatic refresh disabled still w
 ## Browsing and playback
 
 - Press **OK** on a Guide programme or click its tile to focus **Details**
-  in the lower pane. Use **Left/Right** to move between buttons and **Up**,
-  **Down**, or **Back** to return to the same listing and timeline position.
+  and expand the lower pane. Use **Left/Right** to move between buttons and
+  **Up**, **Down**, or **Back** to collapse the pane and return to the same
+  listing. From the listings, **Back** reveals the Hub tabs. Select **Guide**
+  to resume the same listing or press **Back** again to leave.
   Press **Info** to open details directly. Open **Programme actions** from
   the pane or with the context key to **Watch**, **Schedule** when allowed,
   **Search programmes**, or jump to Now, Date/time, or a channel collection.
-- Open **Details** on a Guide programme. If the current Kodi video library
+- If local matching finds a single Kodi movie or episode, the expanded
+  pane offers **Kodi copy**. You can also open **Details**. If the current Kodi video library
   has a possible match, press **Right** to reach **Kodi library copies…**. Choose **View Kodi
   copy details** or **Play Kodi copy** (Kodi uses its normal player). A match
   is based on title, not edition; choose a specific result when several match.

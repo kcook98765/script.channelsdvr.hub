@@ -3020,7 +3020,7 @@ msgid "{group} · {source}"
 msgstr ""
 
 msgctxt "#31257"
-msgid "The saved Guide source is no longer in the DVR channel catalog. Showing All sources."
+msgid "Saved source missing. Showing all sources."
 msgstr ""
 
 msgctxt "#31258"
@@ -3040,9 +3040,29 @@ msgid "Ends {end}"
 msgstr ""
 
 msgctxt "#31262"
-msgid "OK: Focus Details  ·  Pane: Left/Right for actions, Up/Down/Back for listings  ·  Info: Details"
+msgid "Left/Right: Actions  ·  Back or Up/Down: Listings"
 msgstr ""
 
 msgctxt "#31263"
 msgid "Actions"
+msgstr ""
+
+msgctxt "#31264"
+msgid "OK: Programme actions  ·  Back: Hub tabs"
+msgstr ""
+
+msgctxt "#31265"
+msgid "OK on Guide: Listings  ·  Back: Leave Guide"
+msgstr ""
+
+msgctxt "#31266"
+msgid "Kodi copy"
+msgstr ""
+
+msgctxt "#31267"
+msgid "Showing saved listings"
+msgstr ""
+
+msgctxt "#31268"
+msgid "Context: Guide actions  ·  Back: Hub tabs"
 msgstr ""

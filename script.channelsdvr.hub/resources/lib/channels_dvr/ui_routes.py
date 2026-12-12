@@ -113,6 +113,9 @@ def enter(w, target, *, guide_return=None, dvr_return=None, search_return=None,
         if old.view == 'Dashboard' and route.view != 'Dashboard':
             w._dashboard_ui.suspend()
         w._route = route
+        chrome = w._chrome
+        if target == 'Guide' or old.view == 'Guide':
+            chrome.reset_guide(preferred if target == 'Guide' else None)
         route_fence(w)
         if from_context and target == 'DVR':
             w._dvr.resume_search_origin()

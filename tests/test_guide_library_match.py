@@ -82,6 +82,14 @@ class LibraryLookupTests(unittest.TestCase):
         self.assertEqual(lookup(lambda _: 'x'*32769, 'Title', ''), 'local_match_unavailable')
         self.assertEqual(lookup(lambda _: '[]', 'Title', ''), 'local_match_unavailable')
 
+    def test_direct_copy_rechecks_movie_show_collisions_without_changing_details_candidates(self):
+        from channels_dvr.guide_library_actions import candidates
+
+        rpc = Rpc({SHOWS: ['Harbor'], EPISODES: [{'title': 'Pilot', 'tvshowid': 1}], MOVIES: ['Harbor']})
+        self.assertEqual(candidates(rpc, 'Harbor', 'Pilot', verified_kind='episode')[0], ())
+        self.assertEqual(candidates(rpc, 'Harbor', 'Pilot', verified_kind='movie')[0], ())
+        self.assertEqual(len(candidates(rpc, 'Harbor', 'Pilot')[0]), 1)
+
     def test_movie_variants_share_the_same_evidence_in_guide_and_details(self):
         from channels_dvr.guide_library_actions import candidates
 

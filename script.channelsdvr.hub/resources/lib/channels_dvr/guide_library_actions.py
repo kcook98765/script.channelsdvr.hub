@@ -50,7 +50,7 @@ def _episode(row, show, show_id):
                        season=_number(row, 'season', 0, 9999), episode=_number(row, 'episode', 0, 9999))
 
 
-def candidates(rpc, title, subtitle, release_year=None):
+def candidates(rpc, title, subtitle, release_year=None, *, verified_kind=None):
     """All candidates require an explicit human choice to play."""
     title, subtitle = _clean(title), _clean(subtitle)
     if not title:
@@ -58,9 +58,15 @@ def candidates(rpc, title, subtitle, release_year=None):
     shows, total = _library_rows(rpc, SHOWS, title)
     if total > len(shows):
         return (), 'library_copy_too_many'
+    if (verified_kind == 'movie' and shows) or (verified_kind == 'episode' and total != 1):
+        return (), 'local_match_ambiguous'
     if shows:
         if not subtitle or _key(subtitle) == _key(title):
             return (), 'library_copy_show_only'
+        if verified_kind == 'episode':
+            movies = movie_evidence(rpc, title, release_year, check_show=False)
+            if movies.matches or movies.incomplete or movies.uncertain:
+                return (), 'local_match_ambiguous'
         copies = []
         for show in shows:
             rows, total = _library_rows(rpc, EPISODES, subtitle, show['tvshowid'],
@@ -126,11 +132,11 @@ class LibraryActions:
                 return None
             return result[0] if done.wait(self.wait) else None
 
-    def preview(self, w, event):
+    def preview(self, w, event, *, verified_kind=None):
         if not callable(self.rpc):
             return ()
         result = self._read(w, lambda rpc: candidates(
-            rpc, event.title, event.episode_title, event.facts.release_year))
+            rpc, event.title, event.episode_title, event.facts.release_year, verified_kind=verified_kind))
         return result[0] if result is not None else ()
 
     def show(self, w, gui, copies, current):

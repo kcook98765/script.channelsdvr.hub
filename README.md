@@ -105,21 +105,22 @@ Hub does not send Kodi viewing progress or watched changes back to Channels.
 
 ### Guide remote navigation
 
-**TV Listings** has a compact Hub tab bar and clock, a day and time axis,
-and a channel lineup with logos and numbers. Its lower pane keeps the
-selected programme's poster, episode, synopsis, airtime, channel and
-available ratings beside the Hub's Guide actions.
+**TV Listings** opens with a clock, day and time axis, and a channel lineup
+with logos and numbers. Its lower pane shows the selected programme's poster,
+episode, synopsis, airtime, channel and available ratings.
 
 Use Left/Right to browse programmes and Up/Down to change channel. Page
-Up/Down moves one screen of channels at the same time. Up from the first
-channel reaches the Hub tabs. Down from the last channel reaches the
-pane controls.
+Up/Down moves one screen of channels at a time. Press **Back** from the
+listings to reveal the Hub tabs with **Guide** focused. Select **Guide** to
+resume at the same listing and timeline position, or press **Back** again
+to return to the previous Hub screen.
 
 Press **OK** on a listing or click its tile to focus **Details** in the
-lower pane. The selected tile stays highlighted. Left/Right moves between
-pane buttons. **Up**, **Down**, or **Back** returns to the same listing and
-timeline position. Back from the grid returns to the previous Hub screen or
-Home.
+lower pane. The pane expands over the sixth grid row and shows its buttons
+beneath the poster. Left/Right moves between buttons. **Up**, **Down**,
+or **Back** collapses the pane and returns to the same listing and timeline
+position. With local library matching enabled, a verified single movie or
+episode can also show **Kodi copy** in the pane.
 
 Activate **Details** or press **Info** to open programme details. Open
 **Actions** for **Watch**, **Schedule** when allowed,

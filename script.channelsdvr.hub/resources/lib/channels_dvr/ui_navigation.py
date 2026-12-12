@@ -19,6 +19,7 @@ LABELS = MappingProxyType({
     **ui_search.LABELS,
     **ui_recordings.LABELS, 'guide.collection': 'collection',
     'guide.source': 'guide_source',
+    'guide.kodi_copy': 'guide_kodi_copy',
     'guide.manual_timer': 'manual_timer_draft',
     'guide.top_navigation': 'guide_top_navigation',
     'guide.channel_preferences': 'hub_channel_prefs',
@@ -47,7 +48,8 @@ MORE_COMMANDS = {
 
 SELECTION_COMMANDS = frozenset(('selection.activate', 'selection.open', 'selection.info', 'window.actions',
                                 'playback.play', 'playback.resume', 'recording.schedule', 'recording.status', 'programme.tools',
-                                'search.reveal', 'series.manager', 'dvr.manage', 'dvr.advanced', 'dvr.status'))
+                                'search.reveal', 'series.manager', 'dvr.manage', 'dvr.advanced', 'dvr.status',
+                                'guide.kodi_copy'))
 
 
 def more_entries(w):
@@ -132,6 +134,8 @@ def command_label(w, code):
         return 'dashboard_configure'
     if code == 'guide.top_navigation':
         return label if view == 'Guide' else None
+    if code == 'guide.kodi_copy':
+        return label if view == 'Guide' and w._guide_input.copy_proof() is not None else None
     if code.startswith('guide.'):
         if view != 'Guide' or w._development_blocked is not None or (w._live_session is None and not w.demo_allowed()):
             return None
@@ -207,6 +211,10 @@ def execute_command(w, gui, selected, *, origin=100, via_button=False):
         return False
     if selected in DESTINATIONS:
         destination = DESTINATIONS[selected]
+        if w.view == destination == 'Guide' and via_button:
+            from .ui_chrome import CONTENT
+            w._chrome.show_guide_region('grid', CONTENT)
+            return True
         # The active top tab does not leave a nested view. Re-entering it
         # can discard a contextual Search parent or a result's Back bookmark.
         if w.view != destination or w._route.parent is None:
@@ -219,13 +227,7 @@ def execute_command(w, gui, selected, *, origin=100, via_button=False):
         w._dvr.switch(selected, origin)
         return True
     if selected == 'window.back':
-        from .ui_chrome import ACTIONS, CONTENT
-        # The visible Back button leaves the route; the remote Back key first
-        # leaves the action pane without moving the programme selection.
-        if (not via_button and w.view == 'Guide' and origin in ACTIONS
-                and CONTENT in w._chrome.presented):
-            w._playback_ui.cancel()
-            w._chrome.initialize_focus(CONTENT)
+        if w.view == 'Guide' and w._chrome.guide_back():
             return True
         back(w)
         return True
@@ -249,7 +251,11 @@ def execute_command(w, gui, selected, *, origin=100, via_button=False):
         main_menu(w, gui, origin)
         return True
     if selected == 'guide.top_navigation':
-        w._chrome.focus_active_primary()
+        w._chrome.show_guide_region('tabs', 201)
+        return True
+    if selected == 'guide.kodi_copy':
+        if via_button:
+            w._guide_input.open_copy(gui)
         return True
     if selected in ('selection.page-up', 'selection.page-down'):
         w._navigate(3 if selected == 'selection.page-up' else 4, page=True)

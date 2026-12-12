@@ -54,7 +54,7 @@ def _ambiguous(value, wall, zone):
 @dataclass(frozen=True)
 class TimeDisplay:
     mode: str = 'regional'
-    offset: str = 'always'
+    offset: str = 'when-needed'
     local_date: str = _FALLBACK_DATE
     local_clock: str = _FALLBACK_TIME
     meridiem: tuple[str, str] | None = None
@@ -77,7 +77,7 @@ class TimeDisplay:
             0 < len(x) <= 12 and all(ord(c) >= 32 and c not in '[]%' for c in x) for x in tokens
         ) else None
         return cls(mode if mode in ('regional', '12h', '24h') else 'regional',
-                   offset if offset in ('always', 'when-needed') else 'always', date, clock, meridiem)
+                   offset if offset in ('always', 'when-needed') else 'when-needed', date, clock, meridiem)
 
     def date(self, value, zone=None):
         return _local(value, zone).strftime(self.local_date)

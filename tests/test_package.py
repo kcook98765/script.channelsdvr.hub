@@ -49,7 +49,7 @@ class PackageTests(unittest.TestCase):
         root = ET.parse(ADDON / "addon.xml").getroot()
         self.assertEqual(root.tag, "addon")
         self.assertEqual(root.get("id"), "script.channelsdvr.hub")
-        self.assertEqual(root.get("version"), "0.3.3")
+        self.assertEqual(root.get("version"), "0.3.4")
         self.assertEqual([(n.get("addon"), n.get("version")) for n in root.findall("requires/import")],
                          [("xbmc.python", "3.0.1")])
         entries = {n.get("point"): n for n in root.findall("extension")}
@@ -227,7 +227,8 @@ class PackageTests(unittest.TestCase):
         self.assertEqual(len(ids), len(set(ids)))
         self.assertEqual(set(ids), {100, 109, 110, 112, 113, 114, 115, 116, 117, *range(120, 132), *range(140, 144),
                                     *range(150, 165), *range(200, 212), *range(220, 225), 230, 231,
-                                    *range(300, 311), *range(320, 323), *range(400, 406), 420, 450})
+                                    *range(300, 312), *range(320, 323), *range(400, 406), 420,
+                                    *range(450, 456), *range(460, 472)})
         self.assertTrue(all(n.get('type') == 'button' for n in controls
                             if 200 <= int(n.get('id')) < 400 and not 206 <= int(n.get('id')) <= 211))
         self.assertTrue(all(n.get('type') == 'textbox' for n in controls
@@ -298,7 +299,8 @@ class PackageTests(unittest.TestCase):
             self.assertLess(x + w, rect(STATION)[0])
             self.assertLess(y + h, GUIDE_ACTION_TOP)
         self.assertEqual(rect(STATION)[0], rect(METADATA)[0])
-        self.assertGreater(GUIDE_ACTION_LEFT, poster_left + poster_width)
+        self.assertEqual(GUIDE_ACTION_LEFT, poster_left)
+        self.assertLessEqual(GUIDE_POSTER[1] + GUIDE_POSTER[3], GUIDE_ACTION_TOP)
         self.assertLessEqual(GUIDE_ACTION_RIGHT, left + width)
         self.assertLessEqual(GUIDE_ACTION_TOP + GUIDE_ACTION_HEIGHT, top + height)
 

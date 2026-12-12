@@ -8,13 +8,15 @@ from .guide_render import (GUIDE_ACTION_HEIGHT, GUIDE_ACTION_LEFT, GUIDE_ACTION_
 from .hub_theme import DEFAULT as DEFAULT_THEME
 from .ui_activation import ButtonActivation, ShortcutActivation
 from .ui_hits import ContentHits
-from .ui_navigation import DESTINATIONS, SELECTION_COMMANDS, command_label, execute_command
+from .ui_navigation import DESTINATIONS, LABELS, SELECTION_COMMANDS, command_label, execute_command
 from .ui_recordings import ACTION_SLOTS as RECORDINGS_ACTIONS, SOURCE, TABS as RECORDINGS_TABS, TOOLS
 from .ui_recordings import active_tab as recordings_active_tab
 from .ui_search import TABS as SEARCH_TABS
 
 CONTENT = 100
 DETAILS = 300
+GUIDE_COPY = 311
+GUIDE_ACTIONS = (306, 307, 308, 309, DETAILS, 304, GUIDE_COPY, 305)
 NAV = dict(zip(range(200, 206), DESTINATIONS))
 TABS = {**RECORDINGS_TABS, **{ident: code for ident, (code, _) in DVR_TABS.items()}}
 ACTIONS = {
@@ -23,6 +25,7 @@ ACTIONS = {
     304: ('window.actions',), 305: ('window.back',),
     306: ('search.query',), 307: ('search.clear',),
     308: ('connection.configure',), 309: ('connection.connect',), 310: ('dashboard.refresh',),
+    GUIDE_COPY: ('guide.kodi_copy',),
     **TOOLS,
 }
 VIEW_ACTIONS = {('Guide', 306): ('guide.collection',), ('Guide', 307): ('guide.time',),
@@ -46,6 +49,7 @@ class WindowChrome:
         self.hits = ContentHits(window)
         self.selection: ButtonActivation | None = None
         self.dashboard_rail_origin = None
+        self.reset_guide()
 
     def reset(self):
         self.memo.reset()
@@ -54,6 +58,29 @@ class WindowChrome:
         self.layout = object()
         self.hits.clear()
         self.dashboard_rail_origin = None
+        self.reset_guide()
+
+    def reset_guide(self, preferred=None):
+        self.guide_region = 'pane' if preferred in GUIDE_ACTIONS else 'grid'
+        self._guide_frame = object()
+
+    def show_guide_region(self, region, focus):
+        w = self.w
+        w._dispatcher.fence_input()
+        w._playback_ui.cancel()
+        self.guide_region = region
+        self._guide_frame = object()
+        w.render()
+        self._travel_focus(self.entry_target(focus))
+
+    def guide_back(self):
+        if self.guide_region == 'pane':
+            self.show_guide_region('grid', CONTENT)
+        elif self.guide_region == 'grid':
+            self.show_guide_region('tabs', 201)
+        else:
+            return False
+        return True
 
     def capture(self, ident):
         # Callbacks read already-published immutable values, never model/SDK state.
@@ -89,7 +116,9 @@ class WindowChrome:
         scope: tuple = (self.layout, w._route, w._development_config,
                 session.incarnation if session is not None else w._guide_runtime.incarnation,
                 w._development_blocked, w._guide_runtime._mode)
-        if w.view == 'Recordings':
+        if w.view == 'Guide':
+            scope += (self._guide_frame,)
+        elif w.view == 'Recordings':
             scope += (w.library.navigation_scope,)
         elif w.view == 'Search':
             scope += (w._search_ui.category, w.search_query, w._guide_runtime.revision,
@@ -121,6 +150,8 @@ class WindowChrome:
                 scope += (row.id if row else None,)
             elif w.view == 'Guide':
                 scope += (w.guide.selection, w.guide.group)
+                if code == 'guide.kodi_copy':
+                    scope += (w._guide_input.copy_proof(),)
             else:
                 scope += (w._dvr_selected,)
         product = getattr(w.guide, 'current_product', None) if w.view == 'Guide' else None
@@ -149,8 +180,6 @@ class WindowChrome:
 
     def guide_airing_visible(self, event):
         """Require the exact hit published for the current viewport and snapshot."""
-        if self.focus() != CONTENT:
-            return False
         target = ('cell', event.channel, event.id, event.start)
         return any(a.command == 'selection.hit' and a.target == target
                    and a.matches(self._activation(a.control_id, a.command, '', target))
@@ -195,6 +224,11 @@ class WindowChrome:
     def entry_target(self, preferred=None):
         if preferred in self.presented:
             return preferred
+        if self.w.view == 'Guide':
+            if self.guide_region == 'grid':
+                return CONTENT
+            if self.guide_region == 'pane':
+                return DETAILS if DETAILS in self.presented else 305
         if CONTENT in self.presented:
             return CONTENT
         if self.w.view == 'DVR' and (tab := self._active_tab()) in self.presented:
@@ -216,12 +250,6 @@ class WindowChrome:
         if target is not None:
             self._set_focus(target)
 
-    def focus_active_primary(self):
-        ident = next((i for i in NAV if i in self.presented
-                      and DESTINATIONS[NAV[i]] == self.w.view), None)
-        if ident is not None:
-            self._set_focus(ident)
-
     def restore(self, origin):
         if not self.w._closed and self.focus() is not None:
             self.initialize_focus(origin)
@@ -229,13 +257,14 @@ class WindowChrome:
     def available(self):
         w = self.w
         visible = {ident: (code, label) for ident, code in NAV.items()
-                   if (label := command_label(w, code)) is not None}
+                   if (w.view != 'Guide' or self.guide_region == 'tabs')
+                   and (label := command_label(w, code)) is not None}
         tabs = SEARCH_TABS if w.view == 'Search' else TABS
         visible.update({ident: (code, label) for ident, code in tabs.items()
                         if (label := command_label(w, code)) is not None})
         slots = {
             'Dashboard': (308, 309, 310, 304, 305),
-            'Guide': (306, 307, 308, 309, DETAILS, 304, 305),
+            'Guide': GUIDE_ACTIONS if self.guide_region == 'pane' else (),
             'Recordings': RECORDINGS_ACTIONS,
             'DVR': (300, 303, 306, 304, 305),
             'Search': (306, 307, 300, 302, 301, 304, 305),
@@ -252,11 +281,17 @@ class WindowChrome:
     def render(self, gui=None, plan=()):
         w = self.w
         guide = w.view == 'Guide'
+        pane = guide and self.guide_region == 'pane'
+        previous_focus = self.focus() if pane else None
         available = self.available()
         rail = RECORDINGS_ACTIONS if w.view == 'Recordings' else tuple(ident for ident in available if ident in ACTIONS)
         spacing, width = (290, 280) if len(rail) <= 6 else (252, 242)
-        if guide:
-            spacing = min(280, (GUIDE_ACTION_RIGHT - GUIDE_ACTION_LEFT + 8) // max(1, len(rail)))
+        disabled = {}
+        if pane:
+            rail = tuple(i for i in GUIDE_ACTIONS if i != GUIDE_COPY or i in available)
+            disabled = {i: LABELS[VIEW_ACTIONS.get(('Guide', i), ACTIONS[i])[0]]
+                        for i in rail if i not in available}
+            spacing = (GUIDE_ACTION_RIGHT - GUIDE_ACTION_LEFT + 8) // len(rail)
             width = spacing - 8
         active_tab = self._active_tab()
         for ident in (*NAV, *TABS, *ACTIONS):
@@ -265,8 +300,8 @@ class WindowChrome:
                 self._withdraw(ident)
                 available.pop(ident, None)
                 continue
-            shown = ident in available
-            required: list[tuple[str, tuple]] = [('setVisible', (shown,)), ('setEnabled', (shown,))]
+            shown = ident in available or ident in disabled
+            required: list[tuple[str, tuple]] = [('setVisible', (shown,)), ('setEnabled', (ident in available,))]
             if shown:
                 if ident in ACTIONS:
                     left, top, height = ((GUIDE_ACTION_LEFT, GUIDE_ACTION_TOP, GUIDE_ACTION_HEIGHT)
@@ -277,7 +312,7 @@ class WindowChrome:
                     left, top, step, nav_width = ((GUIDE_NAV_LEFT, GUIDE_NAV_TOP, GUIDE_NAV_STEP, GUIDE_NAV_WIDTH)
                                                    if guide else (80, 110, 296, 280))
                     required.extend((('setPosition', (left + (ident - 200)*step, top)), ('setWidth', (nav_width,))))
-                label = w.t(available[ident][1])
+                label = w.t(disabled[ident] if ident in disabled else available[ident][1])
                 if ident == active_tab:
                     label = w.t('recordings_active_tab', tab=label)  # Shared ASCII active-tab marker.
                 required.append(('setLabel', (label,)))
@@ -307,7 +342,7 @@ class WindowChrome:
             if control is not None:
                 self.memo.best_effort(control, 'setVisible', w.view == 'Dashboard' and ident in w._dashboard_ui.ready_cards)
         state = {ident: self._activation(ident, *entry) for ident, entry in available.items()}
-        if (label := command_label(w, 'selection.activate')) is not None:
+        if (not guide or self.guide_region == 'grid') and (label := command_label(w, 'selection.activate')) is not None:
             state[CONTENT] = self._activation(CONTENT, 'selection.activate', label)
         elif w.view == 'Search' and w._rows():
             # Stale rows remain focusable and pageable. This command is not
@@ -322,16 +357,15 @@ class WindowChrome:
                 state[ident] = ButtonActivation(ident, 'selection.hit', '', scope, anchor.snapshot, anchor.channels, hit.key)
         self.presented = MappingProxyType(state)
         self.selection = anchor
-        # Passive paint never sets focus (even if a control just disappeared).
+        # An expired copy or loading snapshot can withdraw a focused action.
+        # Only recover within the current pane, never across an owned modal.
+        if pane and previous_focus in ACTIONS and previous_focus not in state and w._owns_input():
+            self.initialize_focus()
 
     def _focus_guide_pane(self):
-        details = self.presented.get(DETAILS)
-        label = command_label(self.w, 'selection.open')
-        if (self.w.view != 'Guide' or label is None or details is None
-                or not details.matches(self._activation(DETAILS, 'selection.open', label))):
+        if self.w.view != 'Guide' or command_label(self.w, 'selection.open') is None:
             return False
-        self.w._playback_ui.cancel()
-        self._travel_focus(DETAILS)
+        self.show_guide_region('pane', DETAILS)
         return True
 
     def click(self, activation, gui):
@@ -348,7 +382,6 @@ class WindowChrome:
                     or not self.w._select_hit(activation.target)):
                 return False
             if self.w.view == 'Guide':
-                self.w.render()  # Publish the pane commands for the exact clicked airing.
                 return self._focus_guide_pane()
             self._set_focus(CONTENT)
             return execute_command(self.w, gui, 'selection.open')
@@ -370,11 +403,11 @@ class WindowChrome:
         focus = self.focus()
         if action in (BACK, NAV_BACK):
             return execute_command(self.w, gui, 'window.back', origin=focus)
-        if (action in (UP, DOWN) and self.w.view == 'Guide'
-                and focus in ACTIONS and CONTENT in self.presented):
-            self.w._playback_ui.cancel()
-            self._travel_focus(CONTENT)
-            return True
+        if self.w.view == 'Guide':
+            if ((self.guide_region == 'pane' and action in (UP, DOWN))
+                    or (self.guide_region == 'tabs' and action == DOWN)):
+                self.show_guide_region('grid', CONTENT)
+                return True
         if action in (WHEEL_UP, WHEEL_DOWN) and self.w.view in ('Guide', 'Recordings', 'Search'):
             # Scroll content, not the focus rail. Continued wheel travel can
             # outlive the hovered hit control when a viewport is repainted.
@@ -392,7 +425,8 @@ class WindowChrome:
                 anchor = activation.selection if type(activation) is ShortcutActivation else None
                 if not self.selection_current(anchor):
                     return True
-            if action not in (PAGE_UP, PAGE_DOWN) or focus == CONTENT:
+            if (action not in (PAGE_UP, PAGE_DOWN)
+                    or (focus == CONTENT and (self.w.view != 'Guide' or self.guide_region == 'grid'))):
                 execute_command(self.w, gui, SHORTCUTS[action], origin=focus)
             return True
         if action not in (LEFT, RIGHT, UP, DOWN):

@@ -22,7 +22,8 @@ from .guide_fixture_data import FixtureMode as FixtureMode
 from .guide_gap import show_station_gap
 from .guide_render import RenderMemo, draw
 from .guide_screen import (
-    hide_guide, paint_clock, paint_empty_guide, paint_guide, paint_source_notice, prepare_guide, station_rows,
+    hide_guide, paint_clock, paint_empty_guide, paint_guide, paint_guide_notice, paint_source_notice,
+    prepare_guide, station_rows,
 )
 from .guide_interaction import GuideInteraction
 from .guide_library_match import IdleLibraryMatch
@@ -211,8 +212,6 @@ class ChannelsWindow(xbmcgui.WindowXML):
             elif not self._owns_input():
                 continue
             else:
-                if self.view == 'Guide' and kind != 'guide_direction':
-                    self._guide_input.reset_match()  # Clear even when a modal opens and closes in this input.
                 previous = self._hub_session.input_state()
                 if kind == 'guide_direction':
                     self._guide_input.direction(value)
@@ -242,10 +241,11 @@ class ChannelsWindow(xbmcgui.WindowXML):
                     self._search_ui.page()
                     if search_publication is not self._search_ui.publication:
                         self.render()
+                elif self.view == 'Guide':
+                    paint_guide_notice(self, self._current_data())
+                    paint_clock(self)
                 else:
                     self._label(114, self._current_data().banner)
-                if self.view == 'Guide':
-                    paint_clock(self)
                 self._status_tick = now
         if not self._closed:
             self._recording_ui.poll()
@@ -787,8 +787,14 @@ class ChannelsWindow(xbmcgui.WindowXML):
             self._search_ui.render()
             return
         data = self._current_data()
-        self._label(114, data.banner)
-        self._label(115, self.t('demo_footer') if self.demo_allowed() else self.t('listings_footer'))
+        if self.view == 'Guide':
+            paint_guide_notice(self, data)
+            keys = {'grid': 'guide_grid_keys', 'pane': 'guide_pane_keys', 'tabs': 'guide_tabs_keys'}
+            region = self._chrome.guide_region
+            self._label(115, self.t(keys[region]))
+        else:
+            self._label(114, data.banner)
+            self._label(115, self.t('demo_footer') if self.demo_allowed() else self.t('listings_footer'))
         if self.view == 'Settings':
             self._label(112, self.t('connection'))
             session = self._live_session
@@ -814,6 +820,8 @@ class ChannelsWindow(xbmcgui.WindowXML):
         if not data.can_browse and not (self.view == 'Guide' and station_rows(self, data)) and not retained:
             if self.view == 'Guide':
                 paint_empty_guide(self)
+                if self._chrome.guide_region == 'grid':
+                    self._label(115, self.t('guide_empty_keys'))
             self._ensure_pool(0)
             if self._development_blocked is not None or (self._live_session is None and not self.demo_allowed()):
                 state = 'not_connected'
@@ -882,7 +890,8 @@ class ChannelsWindow(xbmcgui.WindowXML):
             if show_station_gap(self, channel, dialog_for(self, xbmcgui)):
                 return
         if not data.can_browse:
-            dialog_for(self, xbmcgui).ok(self.t('demo_status') if self.demo_allowed() else self.t('connection'), data.message)
+            message = self.t('guide_unavailable') if self.view == 'Guide' else data.message
+            dialog_for(self, xbmcgui).ok(self.t('demo_status') if self.demo_allowed() else self.t('connection'), message)
             return
         if self.view == "Guide":
             event = self.selected_indexed_event()

@@ -5,7 +5,8 @@ cannot reliably trigger candidate fallback or text reflow through this SDK API.
 """
 from .artwork import ArtKey, channel_key, event_key
 from .artwork_refs import first_reference
-from .guide_render import GRID_LEFT, GUIDE_POSTER, GUIDE_STATUS_WIDTH, ROW_PITCH, ROW_TOP, RenderMemo
+from .guide_render import (GRID_LEFT, GUIDE_ROWS, GUIDE_STATUS_WIDTH, ROW_PITCH, ROW_TOP, RenderMemo,
+                           guide_inset, guide_poster)
 from .ui_text import text
 
 
@@ -91,15 +92,16 @@ class ArtworkUI:
             return None
 
     def _station_geometry(self, index, fitted):
+        inset = guide_inset(self.window._chrome.guide_region) if self.window.view == 'Guide' else 0
         for first, offset in ((120, 9), (126, 43)):
             control = self._control(first + index)
             if control is not None:
                 x = _STATION_WITH_LOGO_X if fitted else _STATION_TEXT_X
-                self._try_apply(control, 'setPosition', x, ROW_TOP + index*ROW_PITCH + offset)
+                self._try_apply(control, 'setPosition', x, ROW_TOP + index*ROW_PITCH + offset + inset)
                 self._try_apply(control, 'setWidth', _STATION_RIGHT - x)
 
     def _restore_geometry(self):
-        for index in range(6):
+        for index in range(GUIDE_ROWS):
             self._station_geometry(index, False)
         width = GUIDE_STATUS_WIDTH if self.window.view == 'Guide' else 1760
         self._try_apply(self._control(113), 'setWidth', width)
@@ -130,7 +132,8 @@ class ArtworkUI:
         self._selected = self._selection(inventory)
         w = self.window
         if view == 'Guide' and w._guide_runtime.ready:
-            self._logos = tuple(channel_key(c.key) for c in w.guide.channels[w.guide.top:w.guide.top+6])
+            count = GUIDE_ROWS - (w._chrome.guide_region == 'pane')
+            self._logos = tuple(channel_key(c.key) for c in w.guide.channels[w.guide.top:w.guide.top + count])
         refs = {}
         # Coalesce repeated identities in one frame. Never fetch or inspect bytes.
         preview = (self._selected,) if guide_preview and self._selected is not None else ()
@@ -191,12 +194,14 @@ class ArtworkUI:
             self._hide()
             self._restore_geometry()
             return
-        for index in range(6):
+        guide = self.window.view == 'Guide'
+        region = self.window._chrome.guide_region if guide else 'grid'
+        for index in range(GUIDE_ROWS):
             key = self._logos[index] if index < len(self._logos) else None
             ref = self.ready(key) if key is not None else None
             if ref and not self._images:
                 try:
-                    for n in range(6):
+                    for n in range(GUIDE_ROWS):
                         y = ROW_TOP + n*ROW_PITCH + (ROW_PITCH - _LOGO_SIZE)//2
                         image = sdk.ControlImage(_LOGO_X, y, _LOGO_SIZE, _LOGO_SIZE, '', aspectRatio=2)
                         self.window.addControls([image])
@@ -205,12 +210,15 @@ class ArtworkUI:
                     self._disable()
                     return
             self._station_geometry(index, bool(ref))
-            if index < len(self._images) and not self._assign(self._images[index], key, ref):
-                self._disable()
-                return
+            if index < len(self._images):
+                image = self._images[index]
+                y = ROW_TOP + index * ROW_PITCH + (ROW_PITCH - _LOGO_SIZE) // 2 + guide_inset(region)
+                if ((ref and not self._try_apply(image, 'setPosition', _LOGO_X, y))
+                        or not self._assign(image, key, ref)):
+                    self._disable()
+                    return
         ref = self.ready()
-        guide = self.window.view == 'Guide'
-        rect = GUIDE_POSTER if guide else (1600, 870, 240, 80)
+        rect = guide_poster(region) if guide else (1600, 870, 240, 80)
         if ref and self._preview is None:
             try:
                 self._preview = sdk.ControlImage(*rect, '', aspectRatio=2)

@@ -116,7 +116,7 @@
         </setting>
         <setting id="hub_time_offset" type="string" label="31135" help="31139">
           <level>0</level>
-          <default>always</default>
+          <default>when-needed</default>
           <constraints>
             <options>
               <option label="31136">always</option>
