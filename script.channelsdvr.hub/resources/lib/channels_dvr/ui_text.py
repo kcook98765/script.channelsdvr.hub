@@ -337,6 +337,7 @@ _ROWS = (
     ('guide_origin_import', 31330, 'Import original source labels…'),
     ('guide_origin_labels', 31329, 'Original source labels'),
     ('guide_library_short', 31335, 'Library'),
+    ('guide_recording_options', 31336, 'Recording options'),
     ('guide_kodi_rating', 31328, 'Kodi: {rating}/10'),
     ('guide_record_series_pass', 31323, 'Series pass'),
     ('guide_record_this_episode', 31322, 'This episode'),

@@ -62,7 +62,7 @@ class GuideInteraction:
         if event is None:
             return None
         proof = self.match.copy_proof(event)
-        if type(proof) is not tuple or len(proof) != 3 or proof[2] not in ('local_match_movie', 'local_match_episode'):
+        if type(proof) is not tuple or len(proof) != 4 or type(proof[3]) is not int or proof[2] not in ('local_match_movie', 'local_match_episode'):
             return None
         if (event.facts.kind == 'series' and proof[2] != 'local_match_episode'
                 or event.facts.kind == 'movie' and proof[2] != 'local_match_movie'):

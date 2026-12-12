@@ -155,12 +155,18 @@ def command_label(w, code):
         event = w.selected_indexed_event()
         if code == 'guide.record':
             action = w._recording_ui.pane_action(event)
-            if not action.enabled or action.reason:
+            if not action.enabled:
+                return None
+            from .dvr_write_controls import RECORD_CANCEL, PASS_REMOVE
+            pass_review = (event is not None and event.facts.kind == 'series'
+                           and w.dvr_write_allowed(PASS_REMOVE))
+            if action.reason:
+                if action.reason == 'guide_record_scope_unverified' and pass_review:
+                    return 'guide_recording_options'
                 return None
             if action.job_id is not None:
-                from .dvr_write_controls import RECORD_CANCEL, PASS_REMOVE
-                if not any(w.dvr_write_allowed(k) for k in (RECORD_CANCEL, PASS_REMOVE)):
-                    return None
+                if not w.dvr_write_allowed(RECORD_CANCEL):
+                    return 'guide_recording_options' if pass_review else None
             return action.label
         if event is not None:
             return info_label(event) if code == 'guide.info' else label

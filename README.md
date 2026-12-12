@@ -1,6 +1,6 @@
 # Channels DVR Hub for Kodi
 
-**0.3.9 ALPHA · Kodi 21 Omega only · Unofficial Program add-on**
+**0.3.10 ALPHA · Kodi 21 Omega only · Unofficial Program add-on**
 
 Channels DVR Hub connects Kodi to your existing Channels DVR. It provides a
 Dashboard, a full-screen Guide, recording browsing, scheduling and pass
@@ -31,13 +31,13 @@ is available through the public catalog.
 
 [Repository installer and instructions](https://github.com/kcook98765/kcook-lab-repo)
 
-For the standalone 0.3.9 package, download the add-on ZIP from
+For the standalone 0.3.10 package, download the add-on ZIP from
 [GitHub Releases](https://github.com/kcook98765/script.channelsdvr.hub/releases)
 and use **Install from zip file**. Do not install GitHub’s automatic source archive.
 
-## What's new in 0.3.9 Alpha
+## What's new in 0.3.10 Alpha
 
-- The Guide shows a compact Kodi-library match badge next to the title. Choose **Library** to open Kodi Video Info for a verified local movie or episode. Unavailable buttons are hidden.
+- The Guide shows a compact Kodi-library match badge next to the title. Choose **Library** to open Kodi Video Info for a verified local movie or episode. Unavailable buttons are hidden. A changed Kodi library item is not opened under an earlier match, and eligible series-pass review remains available.
 - Custom lineups can optionally import a display-only mapping for original source labels. This changes labels, not the source filter, listings, or tuning. See the [user guide](docs/USERGUIDE.md).
 - This release does not change live tuning. Some custom channel numbers may show correct listings but still fail playback preflight.
 

@@ -30,6 +30,7 @@
 !/tests/test_guide_library_match.py
 !/tests/test_guide_other_times.py
 !/tests/test_guide_programme.py
+!/tests/test_guide_origin_labels.py
 !/tools/
 /tools/*
 !/tools/test_offline.py

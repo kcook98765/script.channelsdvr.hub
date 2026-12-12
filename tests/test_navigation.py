@@ -3375,6 +3375,7 @@ class NavigationTests(unittest.TestCase):
         w._addon.getSettingBool = lambda _: True
         self.dialog.yesno.side_effect = None
         self.dialog.yesno.return_value = True
+        w.render()  # Republish the rail after settings grant cancellation again.
         worker.poll.side_effect = [owned, None]
         self.click(GUIDE_RECORD)
         worker.submit.assert_called_with('cancel', token=21, confirmed=True, event=event, job_id=job.id)

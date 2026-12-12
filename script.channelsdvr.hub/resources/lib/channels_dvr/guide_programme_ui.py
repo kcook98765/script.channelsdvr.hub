@@ -100,7 +100,7 @@ def open_library(w, gui):
     copies = library.preview(w, event, verified_kind=kind)
     if not current():
         return
-    if len(copies) == 1:
+    if len(copies) == 1 and copies[0].ident == proof[3]:
         library.show_exact_info(w, gui, copies[0], current)
     else:
         dialog_for(w, gui).ok(w.t('guide_library_short'), w.t('library_copy_changed'))

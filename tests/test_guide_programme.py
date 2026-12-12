@@ -142,20 +142,48 @@ class GuideProgrammeTests(unittest.TestCase):
 class GuideLibraryJumpTests(unittest.TestCase):
     def test_exact_copy_only_and_stale_proof_is_refused(self):
         from types import SimpleNamespace
-        from unittest.mock import Mock
+        from unittest.mock import Mock, patch
         from channels_dvr.guide_programme_ui import open_library
         event=SimpleNamespace(facts=SimpleNamespace(kind='movie'))
-        native=object()
-        for drift in (False,True):
-            with self.subTest(drift=drift):
-                anchor, proof=object(),(object(), 60, 'local_match_movie')
+        for drift, ident in ((False, 10), (True, 10), (False, 20)):
+            with self.subTest(drift=drift, ident=ident):
+                native=SimpleNamespace(ident=ident)
+                anchor, proof=object(),(object(), 60, 'local_match_movie', 10)
                 match=Mock(side_effect=[proof,object() if drift else proof])
                 library=Mock()
                 library.preview.return_value=(native,)
                 w=SimpleNamespace(selected_indexed_event=lambda:event,_guide_input=SimpleNamespace(copy_proof=match),
                     _chrome=SimpleNamespace(selection=anchor,selection_current=lambda a:a is anchor, guide_region='pane'),
-                    _owns_playback_foreground=lambda:True,_library_actions=library)
-                open_library(w,object())
+                    _owns_playback_foreground=lambda:True,_library_actions=library,t=lambda key:key)
+                with patch('channels_dvr.guide_programme_ui.dialog_for') as dialog:
+                    open_library(w,Mock())
+                    self.assertEqual(not drift and ident != 10, dialog.return_value.ok.called)
                 library.preview.assert_called_once_with(w,event,verified_kind='movie')
-                self.assertEqual(not drift,library.show_exact_info.called)
+                self.assertEqual(not drift and ident == 10,library.show_exact_info.called)
                 library.show.assert_not_called()
+
+
+class GuideRecordingVisibilityTests(unittest.TestCase):
+    def test_cancel_requires_right_permission_or_explicit_pass_review(self):
+        from types import SimpleNamespace
+        from channels_dvr.dvr_write_controls import PASS_REMOVE, RECORD_CANCEL
+        from channels_dvr.guide_recording import RecordingAction
+        from channels_dvr.ui_navigation import command_label
+        exact = RecordingAction('guide_cancel_rec', True, 'job')
+        uncertain = RecordingAction(enabled=True, reason='guide_record_scope_unverified')
+        for kind, action, permissions, expected in (
+            ('movie', exact, {PASS_REMOVE}, None),
+            ('movie', exact, {RECORD_CANCEL}, 'guide_cancel_rec'),
+            ('series', exact, {PASS_REMOVE}, 'guide_recording_options'),
+            ('series', uncertain, {PASS_REMOVE}, 'guide_recording_options'),
+            ('series', uncertain, {RECORD_CANCEL}, None),
+            ('series', exact, set(), None),
+            ('series', RecordingAction(), {RECORD_CANCEL, PASS_REMOVE}, None),
+        ):
+            with self.subTest(kind=kind, action=action, permissions=permissions):
+                w = SimpleNamespace(_closed=False, view='Guide',
+                    _chrome=SimpleNamespace(guide_region='pane'),
+                    selected_indexed_event=lambda: SimpleNamespace(facts=SimpleNamespace(kind=kind)),
+                    _recording_ui=SimpleNamespace(pane_action=lambda _: action),
+                    dvr_write_allowed=lambda key: key in permissions)
+                self.assertEqual(command_label(w, 'guide.record'), expected)
