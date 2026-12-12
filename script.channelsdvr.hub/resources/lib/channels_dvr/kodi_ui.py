@@ -290,6 +290,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
         from .series_manager_ui import SeriesManagerUI
         from .series_manager_worker import SeriesManagerWorker
         from .pass_ui import _programme_scope
+        from .pass_studio_ui import open_editor
         self._dispatcher.assert_owner()
         if self._series_ui is None:
             self._series_ui = SeriesManagerUI(assert_owner=self._dispatcher.assert_owner,
@@ -302,6 +303,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
                 viewer=lambda heading, body: _programme_scope(self.path, heading, body, self.strings, modal_owner=self),
                 source_scope=lambda: self._recording_ui.preview._control_context()[0],
                 strings=self.strings, default_no=gui.DLG_YESNO_NO_BTN,
+                editor=lambda form: open_editor(self, gui, form),
                 presentation_scope=lambda: presentation_scope(self), status_finished=self._dvr.status_finished,
                 timestamp=lambda stamp: self.time_display.stamp(stamp, seconds=True))
         return self._series_ui

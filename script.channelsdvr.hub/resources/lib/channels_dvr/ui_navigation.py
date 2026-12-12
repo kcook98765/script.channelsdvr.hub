@@ -32,6 +32,7 @@ LABELS = MappingProxyType({
     'playback.play': 'play_short', 'recording.schedule': 'schedule', 'recording.status': 'recording_status',
     'programme.tools': 'programme_tools', 'series.manager': 'series_manager',
     'connection.menu': 'connection', 'addon.settings': 'connection_settings', **dict(SETTINGS),
+    'pass.rules_draft': 'pass_draft',
     'dashboard.refresh': 'dashboard_refresh', 'developer.menu': 'developer',
     'view.layout': 'list_layout_button',
     'window.actions': 'more', 'window.back': 'back', 'window.exit': 'exit',
@@ -48,7 +49,8 @@ MORE_COMMANDS = {
     'Recordings': ('playback.resume', 'search.context'),
     'DVR': ('search.context', 'dvr.new_pass', *DVR_MORE),
     'Search': (),
-    'Settings': ('sources.inspect', 'connection.storage', 'connection.health', 'connection.diagnostics', 'developer.menu'),
+    'Settings': ('sources.inspect', 'connection.storage', 'connection.health', 'connection.diagnostics',
+                 'pass.rules_draft', 'developer.menu'),
 }
 
 SELECTION_COMMANDS = frozenset(('selection.activate', 'selection.open', 'selection.info', 'window.actions',
@@ -358,6 +360,9 @@ def _execute_workflow(w, gui, selected, origin):
         from .manual_timer_ui import show
         show(w, gui)
     elif selected == 'pass.draft':
+        from .pass_studio_ui import open_trial
+        open_trial(w, gui)
+    elif selected == 'pass.rules_draft':
         from .pass_editor_ui import open_draft
         open_draft(w, gui)
     elif selected == 'connection.health':

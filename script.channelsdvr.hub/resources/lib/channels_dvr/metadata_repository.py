@@ -213,6 +213,8 @@ def _guide(client: MetadataClient, all_channels: MetadataBatch[Channel],
                     counts["conflicts"] += 1
                     _warnings(warnings, ("conflicting_event",))
                     partial = True
+                else:
+                    events[identity] = dto.agree_pass_facts(events[identity], event)
             else:
                 if windows == DAY_SLOTS and len(events) == DAY_EVENT_LIMIT:
                     warnings.append("guide_day_limit")

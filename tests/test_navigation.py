@@ -10,6 +10,7 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
+from xml.etree import ElementTree as ET
 
 from channels_dvr.artwork import ArtBuilder, channel_key, event_key
 from channels_dvr.artwork_ui import ArtworkUI
@@ -41,7 +42,7 @@ from channels_dvr.recording_worker import RecordingResult
 from channels_dvr.repository import MockRepository
 from channels_dvr.search import airing_key
 from channels_dvr.search_projection import PassId, ProgrammeId, RecordingId, ScheduledId, SearchCategory
-from channels_dvr.series_manager_models import GeneralSeriesPlan, ManagerView, rule_rows
+from channels_dvr.series_manager_models import GeneralSeriesPlan, ManagerView, ScopedCreatePlan, rule_rows
 from channels_dvr.session import OfflineDataSession
 from channels_dvr.ui_chrome import (ACTIONS, BACK, CONTENT, CONTEXT, DETAILS, DOWN, GUIDE_ACTIONS, GUIDE_LIBRARY, GUIDE_OTHER_TIMES,
                                    GUIDE_MORE, GUIDE_RECORD, GUIDE_WATCH, INFO, LEFT, NAV, NAV_BACK,
@@ -3799,6 +3800,174 @@ class NavigationTests(unittest.TestCase):
         worker.poll.return_value = ManagerView('browse', rows=rows, observed_at=self.w.utc_now(),
                                                browse_version=version)
         self.w.process_pending()
+
+    def pass_studio_fixture(self, drive):
+        from test_pass_studio import NOW, origin, snapshot
+        from channels_dvr.pass_studio import LoadedGuide
+
+        w = self.w
+        w.path = str(ADDON)
+        w._recording_ui._programme_profile = lambda: '/fake-pass-studio-profile'
+        channels, events = snapshot()
+        guide = LoadedGuide.capture(origin(channels.items, events.items), NOW + 1)
+        if w._live_session is not None:
+            w._live_session.pass_guide_snapshot = lambda now: guide
+        instances = []
+        failures = []
+        self.addCleanup(self.assertEqual, failures, [])
+
+        class StudioWindow(WindowXML):
+            def __init__(self, xml, path, skin, res):
+                super().__init__()
+                self.layout = ET.parse(Path(path) / 'resources' / 'skins' / skin / res / xml).getroot()
+                self.controls = {int(node.get('id')): Control() for node in self.layout.findall('./controls/control')
+                                 if node.get('id') is not None}
+                instances.append(self)
+
+            def move(self, direction):
+                def visible(test):
+                    ident = int(test.split('(')[1].rstrip(')'))
+                    state, = self.controls[ident].properties.get('setVisible', (True,))
+                    return not state if test.startswith('!') else state
+                button = self.layout.find(f"./controls/control[@id='{self.focus_id}']")
+                for link in button.findall('on' + direction):
+                    if not link.get('condition') or all(visible(test) for test in link.get('condition').split(' + ')):
+                        self.focus_id = int(link.text)
+                        break
+
+            def doModal(self):
+                self.onInit()
+                try:
+                    drive(self)
+                except AssertionError as error:
+                    failures.append(str(error))
+                    raise
+
+        with patch.object(self.gui, 'WindowXMLDialog', StudioWindow), patch.multiple(
+                self.gui, create=True, ACTION_PREVIOUS_MENU=BACK, ACTION_NAV_BACK=NAV_BACK):
+            spec = spec_from_file_location('channels_dvr.pass_studio_ui', ADAPTER.with_name('pass_studio_ui.py'))
+            module = module_from_spec(spec)
+            spec.loader.exec_module(module)
+        fakes = patch.dict(sys.modules, {'channels_dvr.pass_studio_ui': module})
+        fakes.start()
+        actions = patch.multiple(self.gui, create=True, ACTION_PREVIOUS_MENU=BACK, ACTION_NAV_BACK=NAV_BACK)
+        actions.start()
+        self.addCleanup(actions.stop)
+        self.addCleanup(fakes.stop)
+        return instances
+
+    def test_dvr_more_create_opens_studio_then_reviews_exact_worker_plan(self):
+        workers, rows = self.connected_pass_fixture()
+        w = self.w
+        self.pass_result(workers[0], rows)
+        worker = Mock()
+        worker.poll.return_value = None
+        w.dvr_write_allowed = lambda key: key == 'dvr_allow_pass_create'
+        self.dialog.select.side_effect = lambda heading, choices, **_: (
+            choices.index(w.t('series_new')) if w.t('series_new') in choices else 1)
+        self.dialog.input.return_value = 'Fixture games'
+
+        def drive(window):
+            self.assertTrue(w._dispatcher.modal_active)
+            self.assertEqual(window.focus_id, 100)
+            window.onClick(100)  # One keyboard: the title also supplies the default pass name.
+            self.assertEqual(window.controls[205].properties['setText'], ('2 matches in the loaded listings',))
+            self.assertIn('［COLOR］Fixture TV', window.controls[211].properties['setLabel'][0])
+            self.assertEqual(window.focus_writes, [100])
+            window.move('up')
+            self.assertEqual(window.focus_id, 110)
+            window.onClick(110)
+
+        instances = self.pass_studio_fixture(drive)
+        with patch('channels_dvr.series_manager_worker.SeriesManagerWorker', return_value=worker):
+            self.action(CONTEXT)
+        self.assertEqual(len(instances), 1)
+        worker.submit.assert_called_once_with('prepare_scoped', family='advanced', name='Fixture games',
+                                             match='Fixture games', new_only=True, channel='', team_token=None)
+        self.dialog.yesno.assert_not_called()
+        worker.poll.return_value = ManagerView('prepare_scoped', token='sealed-create', preview='2',
+                                              plan=ScopedCreatePlan('advanced', 'Fixture games', 'Fixture games', True))
+        self.dialog.yesno.return_value = True
+        w.process_pending()
+        self.dialog.yesno.assert_called_once()
+        self.assertEqual(self.dialog.yesno.call_args.kwargs['defaultbutton'], 10)
+        self.assertEqual(worker.submit.call_args.args, ('create',))
+        self.assertEqual(worker.submit.call_args.kwargs, dict(token='sealed-create', confirmed=True))
+
+    def test_dvr_manage_one_toggle_updates_preview_and_worker_owns_confirmation(self):
+        workers, rows = self.connected_pass_fixture()
+        self.w.dvr_write_allowed = lambda key: key == 'dvr_allow_pass_changes'
+        w = self.w
+        row = rule_rows([dict(rows[0].payload(), EQ={'SeriesID': 'SH-FIXTURE'})])[0]
+        self.pass_result(workers[0], (row,))
+        worker = Mock()
+        worker.poll.return_value = None
+        self.dialog.select.return_value = 0  # Edit pass is first for scope-capable rules.
+
+        def drive(window):
+            self.assertEqual(window.focus_id, 100)
+            self.assertEqual(window.controls[205].properties['setText'], ('3 matches in the loaded listings',))
+            window.onClick(100)
+            self.assertEqual(window.controls[205].properties['setText'], ('1 match in the loaded listings',))
+            window.onClick(100)
+            window.onClick(100)
+            self.assertEqual(window.focus_writes, [100])
+            window.move('right')
+            self.assertEqual(window.focus_id, 120)
+            window.move('left')
+            self.assertEqual(window.focus_id, 101)
+            window.move('down')
+            self.assertEqual(window.focus_id, 110)
+            window.onClick(110)
+
+        instances = self.pass_studio_fixture(drive)
+        with patch('channels_dvr.series_manager_worker.SeriesManagerWorker', return_value=worker):
+            self.click(303)
+        worker.submit.assert_called_once_with('details', key=row.key)
+        worker.poll.return_value = ManagerView('details', row=row, token='observed', actions=('scope',))
+        w.process_pending()
+        self.assertEqual(len(instances), 1)
+        self.dialog.select.assert_called_once()
+        self.dialog.input.assert_not_called()
+        self.assertEqual(worker.submit.call_args.args, ('scope_preview',))
+        self.assertEqual(worker.submit.call_args.kwargs, dict(token='observed', new_only=True, channel=''))
+        self.dialog.yesno.assert_not_called()
+        worker.poll.return_value = ManagerView('scope_preview', row=row, token='sealed-edit', scope=(True, '', 1))
+        w.process_pending()
+        self.assertEqual(worker.submit.call_args.args, ('abort',))
+        self.assertEqual(self.dialog.yesno.call_args.kwargs['defaultbutton'], 10)
+
+    def test_settings_pass_trial_cancel_and_back_only_prompt_for_dirty_drafts(self):
+        w = self.w
+        w._series_manager = self.forbidden('trial must not touch Series worker')
+        self.enter('Settings')
+        self.dialog.input.return_value = 'Trial title'
+        self.dialog.yesno.side_effect = [False, True]
+        dirty = [False, True]
+
+        def drive(window):
+            self.assertEqual(window.controls[110].properties['setVisible'], (False,))
+            if dirty.pop(0):
+                window.onClick(100)
+                window.onClick(110)  # Even synthetic Review clicks have no result in trial.
+                window.onAction(SimpleNamespace(getId=lambda: NAV_BACK))
+                self.assertFalse(window.finished)
+                self.assertEqual(window.getFocusId(), 100)
+                window.onClick(111)
+            else:
+                window.onAction(SimpleNamespace(getId=lambda: NAV_BACK))
+                self.dialog.yesno.assert_not_called()
+
+        windows = self.pass_studio_fixture(drive)
+        control = self.hits('row')[('pass.draft',)]
+        self.click(control)
+        self.click(control)
+        self.assertEqual(len(windows), 2)
+        self.assertTrue(all(window.finished and window.result is None for window in windows))
+        self.assertEqual(self.dialog.yesno.call_count, 2)
+        self.assertTrue(all(call.kwargs['defaultbutton'] == 10 for call in self.dialog.yesno.call_args_list))
+        w._addon.setSettingBool.assert_not_called()
+        w._addon.setSettingString.assert_not_called()
 
     def test_late_pass_reads_do_not_publish_or_replay_and_refresh_restores_exact_id(self):
         workers, rows = self.connected_pass_fixture()

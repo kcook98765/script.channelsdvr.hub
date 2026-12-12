@@ -17,7 +17,6 @@ TITLES = {
     'connection.diagnostics': 'settings_tile_diagnostics',
     'kodi.favourites': 'settings_tile_kodi',
     'connection.health': 'settings_tile_health',
-    'pass.draft': 'settings_tile_drafts',
 }
 
 

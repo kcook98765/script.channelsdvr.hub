@@ -31,6 +31,7 @@
 !/tests/test_guide_other_times.py
 !/tests/test_guide_programme.py
 !/tests/test_guide_origin_labels.py
+!/tests/test_pass_studio.py
 !/tools/
 /tools/*
 !/tools/test_offline.py
@@ -46,6 +47,7 @@
 !/docs/OPENCODE-DISTRIBUTION.md
 !/docs/NAVIGATION-MODERNIZATION.md
 !/docs/GUIDE-PHASE-4.md
+!/docs/PASS-EDITOR.md
 
 # Defense in depth, including anything accidentally created within the package.
 AGENTS.md

@@ -9,7 +9,7 @@ from dataclasses import dataclass, replace
 import math
 from typing import Generic, TypeVar, cast
 
-from .models import AiringFacts, Channel, ChannelKey, Event, Job, Recording, recording_duration
+from .models import AiringFacts, Channel, ChannelKey, Event, Job, PassAiringFacts, Recording, recording_duration
 from .normalization import DataState
 from .source_labels import clean_source_name
 from .guide_catalog_sources import infer, logo_hint
@@ -196,7 +196,7 @@ def _airing_kind(airing):
     return None
 
 
-def _airing_facts(airing, *, description=False):
+def _airing_facts(airing, *, description=False, pass_match=PassAiringFacts()):
     return AiringFacts(
         kind=_airing_kind(airing),
         release_year=_display_number(airing.get('ReleaseYear'), 1870, 2200),
@@ -206,7 +206,31 @@ def _airing_facts(airing, *, description=False):
         cast=_display_list(airing.get('Cast'), 6),
         directors=_display_list(airing.get('Directors'), 3),
         description=(_guide_display_text(airing.get('FullSummary'), 4096)
-                     or _guide_display_text(airing.get('Summary'), 4096)) if description else '')
+                     or _guide_display_text(airing.get('Summary'), 4096)) if description else '',
+        pass_match=pass_match)
+
+
+def _pass_token(value, limit):
+    # Pass comparisons are exact. Never trim, fold case or keep a partial list.
+    return (value if type(value) is str and 0 < len(value) <= limit
+            and value.isprintable() and value == value.strip() else None)
+
+
+def _pass_tokens(value):
+    if type(value) is list and len(value) <= 64 and all(_pass_token(item, 128) for item in value):
+        return tuple(sorted(set(value)))
+    return None
+
+
+def agree_pass_facts(first, duplicate):
+    """Keep only exact agreement on optional pass facts during Guide deduplication."""
+    left, right = first.facts.pass_match, duplicate.facts.pass_match
+    if left == right:
+        return first
+    agreed = PassAiringFacts(left.series_id if left.series_id == right.series_id else None,
+                             left.team_ids if left.team_ids == right.team_ids else None,
+                             left.tags if left.tags == right.tags else None)
+    return replace(first, facts=replace(first.facts, pass_match=agreed))
 
 
 def guide_window(payload: object, channels: tuple[Channel, ...], namespace: str,
@@ -304,12 +328,14 @@ def guide_window(payload: object, channels: tuple[Channel, ...], namespace: str,
                     _warn(warnings, "unknown_guide_duration")
                 summary = _text(airing.get("Summary", ""))
                 full_summary = _text(airing.get("FullSummary", ""))
+                pass_match = PassAiringFacts(_pass_token(airing.get('SeriesID'), 512),
+                                             _pass_tokens(airing.get('TeamIDs')), _pass_tokens(airing.get('Tags')))
                 event = Event(event_id, key, event_start, event_end, title,
                               full_summary or summary,
                               _guide_display_text(airing.get('EpisodeTitle'), 160),
                               _guide_display_text(airing.get('ContentRating'), 24),
                               _guide_quality(airing.get('QualityRating')),
-                              _airing_facts(airing))
+                              _airing_facts(airing, pass_match=pass_match))
             except ValueError:
                 counts["invalid_airings"] += 1
                 _warn(warnings, "invalid_guide_airing")
@@ -323,6 +349,8 @@ def guide_window(payload: object, channels: tuple[Channel, ...], namespace: str,
                     counts["conflicts"] += 1
                     _warn(warnings, "conflicting_event")
                     partial = True
+                else:
+                    events[identity] = agree_pass_facts(events[identity], event)
                 continue
             # Store even out-of-window identities so dedup remains first-wins.
             events[identity] = event

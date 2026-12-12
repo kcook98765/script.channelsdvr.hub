@@ -200,6 +200,19 @@ class LiveDataSession:
             return NO_FLAGS
         return origin.job_flags
 
+    def pass_guide_snapshot(self, now):
+        """A local, coherent observation for display only. Never renew listings."""
+        from .pass_studio import LoadedGuide
+
+        if self.loading:
+            return LoadedGuide('loading')
+        origin = self.guide_origin
+        if (origin is None or any(any(self.summary_health(resource)) for resource in ('events', 'channels'))):
+            return LoadedGuide()
+        window = self._windows[origin.horizon]
+        partial = any(code in window.warnings for code in ('guide_station_unqualified', 'guide_station_missing'))
+        return LoadedGuide.capture(origin, now, partial=partial)
+
     @property
     def repository(self) -> DevelopmentRepository:
         return self._repository

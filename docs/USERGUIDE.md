@@ -205,29 +205,26 @@ managed Series pass. Select Start or End, enter a whole number from −18000 to 
 and confirm the old and new value. This can change future recording times.
 Negative start values start later; negative end values stop earlier.
 
-On qualified Channels DVR builds, choose **Episodes and channel** in the same
-menu to select **New episodes only** or **All episodes** and **Any channel** or a
-single unambiguous channel number from the connected DVR. The review displays
-the old and proposed values and the current count of upcoming matches. **No**
-leaves the rule unchanged. Saving can add or remove future scheduled jobs;
-retention and existing recordings are not edited by this action.
-
-With **Keep all** already set, existing simple Team passes offer the same
-episode and channel choices without changing the team. An existing managed
-Advanced pass with an exact Title and optional Channel or New filter offers
-**Edit exact title condition**; other conditions remain unchanged. Both show
-the upcoming match count before asking for confirmation. Edits outside those forms are not offered.
+On the qualified Channels DVR build, choose **Edit pass** under **Series
+actions**. Managed Series and simple Team passes offer a one-press toggle
+between **New episodes only** and **All episodes**, plus a picker for **Any
+channel** or a single unambiguous channel number. For a managed Advanced pass
+with an exact title rule, the editable field is the title. Simple Team and
+Advanced edits require **Keep all**.
 
 To create a simple Team or exact-title Advanced pass on a qualified DVR, enable
 **Allow creating passes** and open **DVR → Passes → More → Create Team or
 Advanced Pass**. For Team, search by name and select a team from the DVR guide, or enter the
-Channels team ID manually. The selected team name is the suggested pass name.
-For Advanced, enter a name and exact title.
-Choose New/All and Any/One channel. Review the upcoming count, then confirm
-(default **No**). Creation starts with **Keep all**, zero padding, and no limit.
-A preview is only a current sample; future airings can still create jobs.
-Team lookup searches the connected guide, not every team worldwide. If a team
-is missing, try a shorter name or enter its known Channels ID.
+Channels team ID manually. The team selection supplies the suggested name.
+For Advanced, the exact title supplies the default pass name. Creation starts
+with **Keep all**, zero padding, and no limit.
+
+The right pane estimates upcoming matches in the loaded Guide. Press Right to
+reach it and Left to return to the rules. Press Up from the first rule to reach
+**Review save**. The DVR checks the exact proposal before the separate
+confirmation, which defaults to **No**. Saving can add or remove future
+scheduled jobs. Back or **Cancel** offers to discard only if the draft changed.
+**Settings → Try pass editor** is a local trial. [Pass editor fixture and coverage notes](PASS-EDITOR.md)
 
 Keep confirmations and ownership checks intact. If a write has an uncertain
 outcome, do not repeat it blindly or use a new profile to bypass the barrier.

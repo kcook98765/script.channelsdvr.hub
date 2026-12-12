@@ -3390,3 +3390,159 @@ msgstr ""
 msgctxt "#31382"
 msgid "Kodi library: possible series match"
 msgstr ""
+
+msgctxt "#31400"
+msgid "Create pass"
+msgstr ""
+
+msgctxt "#31401"
+msgid "Edit pass"
+msgstr ""
+
+msgctxt "#31402"
+msgid "Try pass editor"
+msgstr ""
+
+msgctxt "#31403"
+msgid "Recording rules"
+msgstr ""
+
+msgctxt "#31404"
+msgid "Matches in loaded guide"
+msgstr ""
+
+msgctxt "#31405"
+msgid "{family}  ·  {name}"
+msgstr ""
+
+msgctxt "#31406"
+msgid "{label}  ·  {value}"
+msgstr ""
+
+msgctxt "#31407"
+msgid "Exact title"
+msgstr ""
+
+msgctxt "#31408"
+msgid "Select to enter"
+msgstr ""
+
+msgctxt "#31409"
+msgid "Review save"
+msgstr ""
+
+msgctxt "#31410"
+msgid "Cancel"
+msgstr ""
+
+msgctxt "#31411"
+msgid "Discard this draft?"
+msgstr ""
+
+msgctxt "#31412"
+msgid "Your changes will be lost. Choose No to return to the editor."
+msgstr ""
+
+msgctxt "#31413"
+msgid "Padding, retention and other options are read-only here."
+msgstr ""
+
+msgctxt "#31414"
+msgid "Trial draft. Changes stay in this window."
+msgstr ""
+
+msgctxt "#31415"
+msgid "Change a rule to review it with the DVR."
+msgstr ""
+
+msgctxt "#31416"
+msgid "Enter the required rules to review them with the DVR."
+msgstr ""
+
+msgctxt "#31417"
+msgid "The DVR will check these rules before confirmation."
+msgstr ""
+
+msgctxt "#31418"
+msgid "The pass editor could not finish. Reopen it to try again."
+msgstr ""
+
+msgctxt "#31419"
+msgid "Enter a supported value and try again."
+msgstr ""
+
+msgctxt "#31420"
+msgid "Estimates from visible channels. The guide may have gaps."
+msgstr ""
+
+msgctxt "#31421"
+msgid "Loaded window · {range}"
+msgstr ""
+
+msgctxt "#31422"
+msgid "Guide was loading when opened. Reopen for fresh listings."
+msgstr ""
+
+msgctxt "#31423"
+msgid "No usable upcoming Guide listings for this scope."
+msgstr ""
+
+msgctxt "#31424"
+msgid "Set the exact match rule to see upcoming listings."
+msgstr ""
+
+msgctxt "#31425"
+msgid "Missing provider IDs or episode tags. Match count unavailable."
+msgstr ""
+
+msgctxt "#31426"
+msgid "Channel is missing or ambiguous in the loaded Guide."
+msgstr ""
+
+msgctxt "#31427"
+msgid "0 matches in the loaded listings"
+msgstr ""
+
+msgctxt "#31428"
+msgid "{count} matches in the loaded listings"
+msgstr ""
+
+msgctxt "#31429"
+msgid "Partial coverage · {count} known matches"
+msgstr ""
+
+msgctxt "#31430"
+msgid "Partial coverage · match count unavailable"
+msgstr ""
+
+msgctxt "#31431"
+msgid "About this preview"
+msgstr ""
+
+msgctxt "#31432"
+msgid "Next matches  ·  {page} / {pages}"
+msgstr ""
+
+msgctxt "#31433"
+msgid "Shows up to the first {limit} matching airings. Estimates use the Guide captured when this window opened and do not confirm DVR scheduling."
+msgstr ""
+
+msgctxt "#31434"
+msgid "Enter a channel number…"
+msgstr ""
+
+msgctxt "#31435"
+msgid "{number}  ·  {name}"
+msgstr ""
+
+msgctxt "#31436"
+msgid "{title}  ·  {episode}"
+msgstr ""
+
+msgctxt "#31437"
+msgid "1 match in the loaded listings"
+msgstr ""
+
+msgctxt "#31438"
+msgid "Partial coverage · 1 known match"
+msgstr ""
