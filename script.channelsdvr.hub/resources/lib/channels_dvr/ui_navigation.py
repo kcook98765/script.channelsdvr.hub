@@ -33,7 +33,7 @@ LABELS = MappingProxyType({
     'programme.tools': 'programme_tools', 'series.manager': 'series_manager',
     'connection.menu': 'connection', 'addon.settings': 'connection_settings', **dict(SETTINGS),
     'dashboard.refresh': 'dashboard_refresh', 'developer.menu': 'developer',
-    'view.layout': 'list_layout',
+    'view.layout': 'list_layout_button',
     'window.actions': 'more', 'window.back': 'back', 'window.exit': 'exit',
     **DVR_LABELS, 'dvr.new_pass': 'series_new',
 })

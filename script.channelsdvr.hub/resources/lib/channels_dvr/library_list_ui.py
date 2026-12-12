@@ -37,7 +37,7 @@ def _reset_rows(w, control):
 
 def item(gui, w, row, record, selected, art=None):
     label = (record.title.strip() or w.t('recordings_untitled')) if record else row.label
-    caption = w.t('lib_browse_recordings')
+    caption = kind = w.t('lib_browse_recordings')
     if record:
         kind = (w.t('lib_movie') if record.is_movie else w.t(
             'lib_episode', season=record.season if record.season is not None else '?',
@@ -47,6 +47,7 @@ def item(gui, w, row, record, selected, art=None):
     li.setProperty('IsPlayable', 'false')  # No path, player call or generic resolution.
     li.setProperty('HubSelected', '1' if selected else '0')
     li.setProperty('HubFolder', '1' if row.children else '0')
+    li.setProperty('HubPosterCaption', kind)
     if art:
         li.setArt({'thumb': art})
     if record:

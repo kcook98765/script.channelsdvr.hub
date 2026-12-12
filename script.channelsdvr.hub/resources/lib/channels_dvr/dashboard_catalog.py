@@ -18,6 +18,7 @@ ROWS = (
     ('settings_tile_kodi', 31367, 'Kodi shortcuts'),
     ('settings_tile_health', 31368, 'DVR health check'),
     ('settings_tile_drafts', 31369, 'Pass drafts'),
+    ('list_layout_button', 31379, 'Layout'),
     ('list_layout', 31370, 'View layout'),
     ('list_layout_keys', 31371, 'Move to preview · OK to save · Back to cancel'),
     ('list_layout_details', 31372, 'Details'),
