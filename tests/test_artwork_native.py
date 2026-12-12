@@ -297,9 +297,11 @@ class GuideArtworkOwnerTests(unittest.TestCase):
         art.draw(gui)
         self.assertEqual(station.values['setVisible'], (False,))
         self.assertEqual(station.values['setImage'], ('',))
-        folder = SimpleNamespace(id='leaf', children=(object(),))
-        self.assertEqual(art.recording_refs((*window._rows(), folder)),
-                         ('http://192.0.2.10:8089/recording-art', None))
+        season = SimpleNamespace(id='season', children=(SimpleNamespace(id='no-cover', children=()), *window._rows()))
+        folder = SimpleNamespace(id='folder', children=(season,))
+        unknown = SimpleNamespace(id='unknown', children=(SimpleNamespace(id='missing', children=()),))
+        self.assertEqual(art.recording_refs((*window._rows(), season, folder, unknown)),
+                         ('http://192.0.2.10:8089/recording-art',) * 3 + (None,))
         session.loading = True
         self.assertTrue(art.poll())
         self.assertEqual(art.recording_refs(window._rows()), (None,))

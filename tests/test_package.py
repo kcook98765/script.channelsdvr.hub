@@ -86,14 +86,19 @@ class PackageTests(unittest.TestCase):
             total += len(raw)
         self.assertLess(total, 768 * 1024)
 
-    def assert_library_poster_texture(self, root):
-        # The only dynamic theme texture is the native thumb of the poster
-        # container. Both layouts use the same packaged no-cover fallback.
-        poster = root.find(".//control[@id='350']")
+    def assert_library_row_texture(self, root):
+        # Dynamic textures are still confined to exact Details/Poster row
+        # controls and the same local no-cover fallback in both states.
         expected = {'$INFO[ListItem.Art(thumb)]'}
         nodes = [n for n in root.iter('texture') if n.text in expected]
-        self.assertEqual(len(nodes), 2)
-        self.assertEqual(nodes, [n for n in poster.iter('texture') if n.text in expected])
+        allowed = []
+        for ident in ('330', '350'):
+            container = root.find(f".//control[@id='{ident}']")
+            for state in ('itemlayout', 'focusedlayout'):
+                art = [n for n in container.find(state).iter('texture') if n.text in expected]
+                self.assertEqual(len(art), 1)
+                allowed.extend(art)
+        self.assertEqual(nodes, allowed)
         for node in nodes:
             self.assertEqual(node.get('fallback'), 'settings-dvr.png')
             self.assert_exact_file('resources/skins/Default/media/' + node.get('fallback'))
@@ -111,7 +116,7 @@ class PackageTests(unittest.TestCase):
                 if node.value.endswith(".png"):
                     textures.add(node.value)
         self.assertTrue(textures)
-        for texture in sorted(textures - self.assert_library_poster_texture(root)):
+        for texture in sorted(textures - self.assert_library_row_texture(root)):
             with self.subTest(texture=texture):
                 self.assert_exact_file(f"resources/skins/Default/media/{texture}")
 
@@ -152,7 +157,7 @@ class PackageTests(unittest.TestCase):
                 variant = ET.parse(alternate)
                 for tag in ('onleft', 'onright', 'onup', 'ondown', 'onclick', 'left', 'top', 'width', 'height'):
                     self.assertEqual([n.text for n in primary.iter(tag)], [n.text for n in variant.iter(tag)])
-                native_art = self.assert_library_poster_texture(variant.getroot())
+                native_art = self.assert_library_row_texture(variant.getroot())
                 for tag in ('texture', 'texturefocus', 'texturenofocus'):
                     for n in variant.iter(tag):
                         if n.text not in native_art:

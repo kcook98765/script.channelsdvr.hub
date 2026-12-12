@@ -767,11 +767,32 @@ class NativeLibraryPresentationTests(unittest.TestCase):
         episode = record()
         url = 'https://example.test/admitted.png'
         native = item(gui, w, recording_row(episode), episode, True, url)
+        native.setProperty.assert_any_call('HubPosterSeries', episode.show)
         native.setArt.assert_called_once_with({'thumb': url})
         native.setProperty.assert_any_call('IsPlayable', 'false')
         self.assertNotIn('path', gui.ListItem.call_args.kwargs)
         w.view = 'DVR'
         self.assertFalse(poster_layout(w))
+
+    def test_poster_series_caption_distinguishes_season_show_and_movie(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from channels_dvr.library_list_ui import item
+        from channels_dvr.ui_text import FALLBACK, text
+
+        w = SimpleNamespace(strings=FALLBACK, t=lambda key, **kw: text(FALLBACK, key, **kw))
+        episode = replace(record(), show='Copper Road')
+        leaf = recording_row(episode)
+        season = Row('season', 'Season 1', '', (leaf,))
+        show = Row('show', 'Copper Road', '', (season,))
+        movie = replace(episode, is_movie=True)
+        for row, rec, owner, label in ((leaf, episode, None, 'Copper Road'),
+                                       (season, None, episode, 'Copper Road'),
+                                       (show, None, None, ''),
+                                       (recording_row(movie), movie, None, '')):
+            with self.subTest(row=row.id):
+                native = item(Mock(), w, row, rec, True, series_owner=owner)
+                native.setProperty.assert_any_call('HubPosterSeries', label)
 
     def test_toggle_preserves_row_selection_and_removes_other_native_presentation(self):
         from types import SimpleNamespace
@@ -789,9 +810,12 @@ class NativeLibraryPresentationTests(unittest.TestCase):
                             t=lambda key, **kw: text(FALLBACK, key, **kw),
                             _artwork_ui=Mock(), _hit_plan=[], _ensure_pool=Mock(), _label=Mock(),
                             getControl=controls.__getitem__)
-        w._artwork_ui.recording_refs.return_value = (None,) * 3
+        url = 'https://example.test/library-thumb.png'
+        w._artwork_ui.recording_refs.return_value = (url, None, None)
         sdk = Mock()
         render(w, sdk, browser.rows())
+        w._artwork_ui.recording_refs.assert_called_once()
+        sdk.ListItem.return_value.setArt.assert_called_once_with({'thumb': url})
         before = browser.navigation_scope
         w._layout_choices = {'library': 'posters'}
         w._hit_plan = []

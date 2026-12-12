@@ -119,7 +119,7 @@ class ArtworkUI:
         return first_reference(config.origin, candidates)
 
     def recording_refs(self, rows):
-        """Admitted provider art for the visible non-folder Library slots only."""
+        """Admitted artwork for visible Library rows; folders may use a member cover."""
         source = self._source()
         self._strip_refs = False
         if source is None or source[-1] != 'Recordings':
@@ -127,8 +127,13 @@ class ArtworkUI:
         _, inventory, config, _ = source
         refs = []
         for row in rows:
-            key = None if row.children else inventory.rows.get(('Recordings', row.id))
-            refs.append(self._reference(inventory, config, key) if key is not None else None)
+            # Only use a member of the already scoped group, never a title
+            # match across providers. Bound work for large show folders.
+            leaves = (leaf for child in row.children for leaf in (child.children or (child,))) if row.children else (row,)
+            ref = next((resolved for _, leaf in zip(range(24), leaves)
+                        if (key := inventory.rows.get(('Recordings', leaf.id))) is not None
+                        and (resolved := self._reference(inventory, config, key)) is not None), None)
+            refs.append(ref)
         self._strip_refs = any(refs)
         return tuple(refs)
 

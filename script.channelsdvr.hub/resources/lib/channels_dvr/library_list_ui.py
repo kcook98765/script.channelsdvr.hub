@@ -35,7 +35,7 @@ def _reset_rows(w, control):
     native.reset()
 
 
-def item(gui, w, row, record, selected, art=None):
+def item(gui, w, row, record, selected, art=None, *, series_owner=None):
     label = (record.title.strip() or w.t('recordings_untitled')) if record else row.label
     caption = kind = w.t('lib_browse_recordings')
     if record:
@@ -48,6 +48,9 @@ def item(gui, w, row, record, selected, art=None):
     li.setProperty('HubSelected', '1' if selected else '0')
     li.setProperty('HubFolder', '1' if row.children else '0')
     li.setProperty('HubPosterCaption', kind)
+    owner = record or series_owner
+    series = (display_text(owner.show, 160, w.strings) if owner and not owner.is_movie else '')
+    li.setProperty('HubPosterSeries', series if series and series.casefold() != label.casefold() else '')
     if art:
         li.setArt({'thumb': art})
     if record:
@@ -109,7 +112,7 @@ def _list(w, gui, rows, selected):
     records = w.library.recordings_by_row
     index = selected - first
     control = POSTERS if poster_layout(w) else LIST
-    refs = w._artwork_ui.recording_refs(page) if control == POSTERS else ()
+    refs = w._artwork_ui.recording_refs(page)
     # Slots are bound to a single admitted frame, never to arbitrary URLs.
     key = (control, page, index, w.library.navigation_scope, refs,
            tuple(records[row.id].facts for row in page if row.id in records))
@@ -119,7 +122,8 @@ def _list(w, gui, rows, selected):
             _reset_rows(w, LIST if control == POSTERS else POSTERS)
         target = w.getControl(control)
         target.reset()
-        target.addItems([item(gui, w, row, records.get(row.id), i == index, refs[i] if refs else None)
+        target.addItems([item(gui, w, row, records.get(row.id), i == index, refs[i],
+                              series_owner=records.get(row.children[0].id) if row.children else None)
                          for i, row in enumerate(page)])
         target.setVisible(True)
         target.selectItem(index)
