@@ -14,28 +14,33 @@ qualification. Use a secondary DVR where practical and verify changes there.
 
 **Kodi Forum:** [Project discussion](https://forum.kodi.tv/showthread.php?tid=389839) for community questions and feedback.
 
-## Install or update from kcook-lab-repo
+## Install Channels DVR Hub
 
-When your Kodi version is listed in kcook-lab-repo, open **Settings → Add-ons → Install from repository →
-kcook-lab-repo → Program add-ons → Channels DVR Hub**. Choose **Install** for a
-new installation or check the add-on's **Update** menu for the catalog version. If Kodi still
-shows an earlier version, open the repository's information screen and choose **Check for
-updates**, then reopen the Hub entry.
+| Kodi version tested | In kcook-lab-repo | Manual ZIP |
+| --- | --- | --- |
+| 19.5 Matrix | Not listed yet | 0.3.18 Alpha |
+| 20.5 Nexus | Not listed yet | 0.3.18 Alpha |
+| 21.3 Omega | 0.3.14 Alpha | 0.3.18 Alpha |
+| 22.0 Piers RC2 | Not listed yet | 0.3.18 Alpha |
 
-If you need the repository installer, add
-`https://kcook98765.github.io/kcook-lab-repo/` in **Settings → File manager →
-Add source**. In **Settings → Add-ons → Install from zip file**, select the
-source and install the current `repository.ai.kodi` ZIP. Kodi may prompt you to
-review and enable **Unknown sources**. Launch Hub from **Add-ons → Program
-add-ons** after installation. The distribution repository lists
-which builds are available for each Kodi version. If 0.3.18 is not listed
-for yours yet, use the standalone ZIP below.
+### Recommended when available: install from kcook-lab-repo
 
-[Repository installer and instructions](https://github.com/kcook98765/kcook-lab-repo)
+If the repository is not already installed, follow the
+[kcook-lab-repo installer instructions](https://github.com/kcook98765/kcook-lab-repo).
+In Kodi, open **Settings → Add-ons → Install from repository → kcook-lab-repo →
+Program add-ons → Channels DVR Hub**. Install or update from that entry. If an
+expected update does not appear, choose **Check for updates** on the
+repository's information screen. The Kodi repository supplies future updates
+once your Kodi version is listed.
 
-For the standalone package, download the add-on ZIP from
-[GitHub Releases](https://github.com/kcook98765/script.channelsdvr.hub/releases)
-and use **Install from zip file**. Do not install GitHub’s automatic source archive.
+### Alternative: install the 0.3.18 Alpha ZIP from GitHub
+
+Download [script.channelsdvr.hub-0.3.18.zip](https://github.com/kcook98765/script.channelsdvr.hub/releases/download/v0.3.18-alpha/script.channelsdvr.hub-0.3.18.zip)
+from the release page and leave it zipped. Do not use GitHub's automatic
+**Source code** archive. In Kodi, choose **Settings → Add-ons → Install from
+zip file**, then select the downloaded ZIP. Kodi may ask you to enable
+**Unknown sources**. Open Channels DVR Hub from **Add-ons → Program add-ons**.
+For another manual update, repeat with the newer add-on ZIP.
 
 ## What's new in 0.3.18 Alpha
 
