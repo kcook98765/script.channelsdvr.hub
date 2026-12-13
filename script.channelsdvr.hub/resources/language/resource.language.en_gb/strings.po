@@ -2624,7 +2624,7 @@ msgid "Rose"
 msgstr ""
 
 msgctxt "#31165"
-msgid "Guide preview"
+msgid "Guide screenshot · sample listings"
 msgstr ""
 
 msgctxt "#31166"
@@ -2632,11 +2632,11 @@ msgid "Saved theme: {theme}"
 msgstr ""
 
 msgctxt "#31167"
-msgid "Up/Down: preview   •   OK: save for next time Hub opens   •   Back: cancel"
+msgid "Up/Down: preview  •  OK: save  •  Back: cancel. Reopen Hub to apply."
 msgstr ""
 
 msgctxt "#31168"
-msgid "Evening Movie"
+msgid "Close without changing the saved theme."
 msgstr ""
 
 msgctxt "#31169"

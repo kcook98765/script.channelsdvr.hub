@@ -266,7 +266,7 @@ a channel the DVR itself omits.
 ### Appearance
 
 Inside Hub, open **Settings → Appearance & Defaults → Hub theme**. Move **Up/Down** to see each
-theme in the Guide preview pane. Press **OK** to save the highlighted theme
+theme in a bundled Kodi screenshot with sample listings. Previewing does not load live TV data or change the saved theme. Press **OK** to save the highlighted theme
 for the next time Hub opens, or **Back** to keep the current choice.
 Kodi's add-on settings still offer a simple theme spinner under **Appearance**.
 **Purple** is the default for new profiles. **Classic Blue** keeps the original

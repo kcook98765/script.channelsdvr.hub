@@ -7,6 +7,7 @@ This tool never reads historical packages or downloads third-party assets.
 import argparse
 import re
 from pathlib import Path
+from math import hypot
 import struct
 import zlib
 
@@ -95,6 +96,56 @@ def guide_job_icons():
         yield 'resources/skins/Default/media/' + filename, png(44, 44, pixels, alpha=True)
 
 
+def gradient_background(base, accent):
+    # Keep the motif faint and at the edges. The centre remains the base colour.
+    width, height = 320, 180
+    pixels = bytearray()
+    for y in range(height):
+        for x in range(width):
+            light = (.095 * max(0, 1 - hypot(x / 183, y / 105)) ** 2
+                     + .075 * max(0, 1 - hypot((319 - x) / 190, (179 - y) / 125)) ** 2)
+            pixels.extend(round(dark + (bright - dark) * light)
+                          for dark, bright in zip(base, accent))
+    return png(width, height, pixels)
+
+
+def frame(interior, edge, *, thickness=2):
+    # This texture uses an 8 px nine-slice; curves stay within that border,
+    # so horizontal/vertical stretches do not grow the corner radius.
+    def inside(x, y, inset, radius):
+        if min(x, y) < inset or max(x, y) > 24 - inset:
+            return False
+        cx = min(max(x, inset + radius), 24 - inset - radius)
+        cy = min(max(y, inset + radius), 24 - inset - radius)
+        return (x - cx) ** 2 + (y - cy) ** 2 <= radius ** 2
+
+    pixels = bytearray()
+    for y in range(24):
+        for x in range(24):
+            coverage = inner = 0
+            for oy in (.25, .75):
+                for ox in (.25, .75):
+                    coverage += inside(x + ox, y + oy, 0, 7)
+                    inner += inside(x + ox, y + oy, thickness, 7 - thickness)
+            colour = tuple(round((a * inner + b * (coverage - inner)) / coverage)
+                           for a, b in zip(interior, edge)) if coverage else (0, 0, 0)
+            pixels.extend((*colour, round(coverage * 255 / 4)))
+    return png(24, 24, pixels, alpha=True)
+
+
+def theme_art(colours, focus_edge, *, patterned=True):
+    for name, colour in colours.items():
+        if name == 'background' and patterned:
+            yield name, gradient_background(colour, colours['nav-active'])
+        elif name == 'nav-focus':
+            yield name, frame(colour, focus_edge, thickness=4)
+        else:
+            yield name, png(8, 8, bytes(colour) * 64)
+    surface = colours['nav-surface']
+    edge = tuple(round(a * .68 + b * .32) for a, b in zip(surface, colours['nav-active']))
+    yield 'detail-panel', frame(surface, edge)
+
+
 def artwork():
     pixels = bytearray(bytes((15, 24, 36)) * 512 * 512)
 
@@ -111,24 +162,13 @@ def artwork():
             colour = (32, 151, 190) if (row, col) == (0, 0) else (20, 117, 171)
             rectangle(left, top, left + 96, top + 64, colour)
     output = {'resources/icon.png': png(512, 512, pixels)}
-    for name, colour in [('background', BACKGROUND), ('cell', CELL),
-                         ('gap', GAP), ('selected', SELECTED),
-                         ('nav-surface', NAV_SURFACE), ('nav-focus', NAV_FOCUS),
-                         ('nav-active', NAV_ACTIVE)]:
-        output[f'resources/skins/Default/media/{name}.png'] = png(
-            8, 8, bytes(colour) * 64)
-    for theme, (_, colours, focus_edge, _) in THEMES.items():
-        for name, colour in colours.items():
-            if name == 'nav-focus':
-                # Kodi nine-slice keeps the bright outline finite on widescreen.
-                edge = bytes(focus_edge)
-                interior = bytes(colour)
-                pixels = b''.join(edge if min(x,y,23-x,23-y) < 3 else interior
-                                  for y in range(24) for x in range(24))
-                blob = png(24, 24, pixels)
-            else:
-                blob = png(8, 8, bytes(colour) * 64)
-            output[f'resources/skins/Default/media/{theme}-{name}.png'] = blob
+    base = {'background': BACKGROUND, 'cell': CELL, 'gap': GAP, 'selected': SELECTED,
+            'nav-surface': NAV_SURFACE, 'nav-focus': NAV_FOCUS, 'nav-active': NAV_ACTIVE}
+    for theme, colours, edge in [('', base, NAV_ACTIVE), *(
+            (key, colours, edge) for key, (_, colours, edge, _) in THEMES.items())]:
+        prefix = theme + '-' if theme else ''
+        for name, blob in theme_art(colours, edge, patterned=theme != 'contrast'):
+            output[f'resources/skins/Default/media/{prefix}{name}.png'] = blob
     return output
 
 
@@ -137,16 +177,13 @@ def theme_layout(primary, theme):
     # Same geometry, actions, text labels and focus IDs as the primary XML.
     # Match only literal owned textures; do not change any arbitrary XML node.
     text = primary.decode('utf-8')
-    names = '|'.join(sorted(colours.keys() - {'now'}))
-    pattern = rf'<(texture|texturefocus|texturenofocus)>(?P<name>{names})\.png</\1>'
+    names = '|'.join(sorted((colours.keys() - {'now'}) | {'detail-panel'}))
+    pattern = rf'<(texture|texturefocus|texturenofocus)([^>]*)>(?P<name>{names})\.png</\1>'
     def transform(match):
-        tag, name = match.group(1, 'name')
-        if tag == 'texturefocus':
-            # The transparent synthetic focus target must remain unaltered
-            # except for its dark texture; only actual buttons gain an outline.
-            if name in ('nav-focus', 'selected'):
-                return f'<texturefocus border="8">{theme}-nav-focus.png</texturefocus>'
-        return f'<{tag}>{theme}-{name}.png</{tag}>'
+        tag, attrs, name = match.group(1, 2, 'name')
+        if tag == 'texturefocus' and name in ('nav-focus', 'selected'):
+            return f'<texturefocus border="8">{theme}-nav-focus.png</texturefocus>'
+        return f'<{tag}{attrs}>{theme}-{name}.png</{tag}>'
     text = re.sub(pattern, transform, text)
     for base, alternative in zip(('FFB6C8DB', 'FFD7E4F2', 'FFFFE5A3'), text_colours):
         text = text.replace(f'<textcolor>{base}</textcolor>', f'<textcolor>{alternative}</textcolor>')
@@ -154,9 +191,8 @@ def theme_layout(primary, theme):
 
 
 def preview_layout():
-    """Guide miniatures share the shipped textures and text palettes."""
-    from xml.sax.saxutils import escape
-    themes = ('purple', '', 'contrast', 'teal', 'amber', 'forest', 'rose')
+    """Fixed native Kodi screenshots from the same synthetic Guide scene."""
+    themes = ('purple', 'default', 'high-contrast', 'teal', 'amber', 'forest', 'rose')
 
     def geometry(left, top, width, height):
         return f'<left>{left}</left><top>{top}</top><width>{width}</width><height>{height}</height>'
@@ -164,23 +200,22 @@ def preview_layout():
     def label(content, x, y, w, h, *, ident=None, colour='FFFFFFFF', font='font13'):
         key = f' id="{ident}"' if ident is not None else ''
         return (f'<control type="label"{key}>' + geometry(x,y,w,h)
-                + f'<font>{font}</font><textcolor>{colour}</textcolor><label>{escape(content)}</label></control>')
+                + f'<font>{font}</font><textcolor>{colour}</textcolor><label>{content}</label></control>')
 
-    def art(texture, x,y,w,h):
-        return '<control type="image">' + geometry(x,y,w,h) + f'<texture>{texture}.png</texture></control>'
-
-    def setting_label(i):
-        return f'$ADDON[script.channelsdvr.hub {i}]'
+    def art(texture, x,y,w,h, *, border=''):
+        return '<control type="image">' + geometry(x,y,w,h) + f'<texture{border}>{texture}</texture></control>'
 
     rows = ['<?xml version="1.0" encoding="UTF-8"?>',
             '<window><defaultcontrol always="true">200</defaultcontrol><controls>',
-            art('background',0,0,1920,1080),
-            label('',80,55,1700,75,ident=100),
+            art('background.png',0,0,1920,1080),
+            label('',80,55,1700,75,ident=100,font='font30'),
             label('',80,130,1700,55,ident=101,colour='FFD7E4F2'),
-            label('',80,960,1760,55,ident=102,colour='FFD7E4F2')]
+            label('',80,960,1760,55,ident=102,colour='FFD7E4F2'),
+            art('detail-panel.png',646,192,1196,732,border=' border="8"'),
+            label('$ADDON[script.channelsdvr.hub 31165]',668,199,1138,45,colour='FFD7E4F2')]
     for i in range(8):
         ident = 200+i
-        y = 232+81*i if i < 7 else 835
+        y = 228+81*i if i < 7 else 835
         rows.append(f'<control type="button" id="{ident}">' + geometry(80,y,510,67)
                     + '<textoffsetx>22</textoffsetx><font>font13</font><textcolor>FFFFFFFF</textcolor>'
                     + '<focusedcolor>FFFFFFFF</focusedcolor><label></label>'
@@ -188,26 +223,12 @@ def preview_layout():
                     + f'<onup>{200+max(0,i-1)}</onup><ondown>{200+min(7,i+1)}</ondown>'
                     + f'<onleft>{ident}</onleft><onright>{ident}</onright></control>')
     for i, theme in enumerate(themes):
-        prefix = f'{theme}-' if theme else ''
-        muted, _, rating = THEMES[theme][3] if theme else ('FFB6C8DB', 'FFD7E4F2', 'FFFFE5A3')
         rows.extend([
             f'<control type="group"><visible>Control.HasFocus({200+i})</visible>',
-            art(prefix+'background',650,226,1190,680),
-            art(prefix+'nav-surface',666,244,1158,85),
-            label(setting_label(31165),696,254,860,60),
-            art(prefix+'nav-active',696,317,202,5),
-            art(prefix+'gap',666,355,246,220),
-            label('5.1',692,375,160,60,colour=muted),
-            label('6.1',692,485,160,60,colour=muted),
-            art(prefix+'selected',930,355,865,100),
-            label(setting_label(31168),960,370,810,75),
-            art(prefix+'cell',930,472,865,100),
-            label(setting_label(31169),960,487,810,75),
-            art(prefix+'cell',666,607,1158,270),
-            label(setting_label(31168),696,633,1098,85),
-            label(setting_label(31170),696,730,1098,67,colour=rating),
-            '</control>',
+            art(f'theme-preview-{theme}.jpg',660,246,1168,657), '</control>',
         ])
+    rows.extend(['<control type="group"><visible>Control.HasFocus(207)</visible>',
+                 label('$ADDON[script.channelsdvr.hub 31168]',690,506,1100,62), '</control>'])
     rows.append('</controls></window>')
     return ('\n'.join(rows)+'\n').encode('utf-8')
 

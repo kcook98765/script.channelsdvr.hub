@@ -38,6 +38,7 @@
 !/tools/test_kodi_navigation.py
 !/tools/package.py
 !/tools/generate_artwork.py
+!/tools/import_theme_captures.py
 !/docs/
 /docs/*
 !/docs/USERGUIDE.md
@@ -50,6 +51,7 @@
 !/docs/NAVIGATION-CLEANUP.md
 !/docs/GUIDE-PHASE-4.md
 !/docs/GUIDE-SCROLL-PERFORMANCE.md
+!/docs/THEME-POLISH.md
 !/docs/PASS-EDITOR.md
 
 # Defense in depth, including anything accidentally created within the package.

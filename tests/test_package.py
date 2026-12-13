@@ -9,6 +9,8 @@ import xml.etree.ElementTree as ET
 ADDON = Path(__file__).resolve().parents[1] / "script.channelsdvr.hub"
 LIB = ADDON / "resources/lib/channels_dvr"
 SKIN = ADDON / "resources/skins/Default"
+THEME_NAMES = ('purple', 'default', 'high-contrast', 'teal', 'amber', 'forest', 'rose')
+THEME_STILLS = {SKIN / 'media' / f'theme-preview-{name}.jpg' for name in THEME_NAMES}
 BOOKMARK_STORAGE = LIB / "bookmark_storage.py"
 BOOKMARK_WRITES = {
     "os.mkdir": "os.mkdir(self._directory, mode=448)",  # 0o700
@@ -79,7 +81,7 @@ class PackageTests(unittest.TestCase):
             raw = (ADDON / name).read_bytes()
             self.assertEqual(raw[:8], bytes.fromhex('89504e470d0a1a0a'))
             self.assertEqual(raw[12:16], b'IHDR')
-            expected_resolution = (1280, 720) if name.endswith('/guide.png') else (1920, 1080)
+            expected_resolution = (1280, 720) if name.endswith(('/guide.png', '/theme-preview.png')) else (1920, 1080)
             self.assertEqual((int.from_bytes(raw[16:20], 'big'), int.from_bytes(raw[20:24], 'big')),
                              expected_resolution)
             self.assertIn('script.channelsdvr.hub/' + name, intro)
@@ -222,11 +224,29 @@ class PackageTests(unittest.TestCase):
         root = ET.parse(xml)
         self.assertEqual(tuple(THEME_LABELS), tuple(THEME_CHOICES))
         self.assertEqual(tuple(THEME_CONTROL_IDS.values()), tuple(THEME_CHOICES))
-        for (ident, value), pane in zip(THEME_CONTROL_IDS.items(), root.findall(".//control[@type='group']"), strict=True):
+        panes = root.findall(".//control[@type='group']")
+        captures = set()
+        for (ident, value), pane in zip(THEME_CONTROL_IDS.items(), panes[:-1], strict=True):
             self.assertEqual(pane.findtext('visible'), f'Control.HasFocus({ident})')
-            self.assertIn(THEME_CHOICES[value].texture('selected.png'), [n.text for n in pane.iter('texture')])
-            for texture in pane.iter('texture'):
-                self.assert_exact_file(f'resources/skins/Default/media/{texture.text}')
+            image = pane.find("control[@type='image']")
+            name = f'theme-preview-{value}.jpg'
+            self.assertEqual(image.findtext('texture'), name)
+            self.assertEqual(int(image.findtext('width')) * 9, int(image.findtext('height')) * 16)
+            relative = f'resources/skins/Default/media/{name}'
+            self.assert_exact_file(relative)
+            data = (ADDON / relative).read_bytes()
+            self.assertTrue(data.startswith(b'\xff\xd8') and data.endswith(b'\xff\xd9'))
+            self.assertLess(len(data), 80 * 1024)
+            captures.add(data)
+        policy = runpy.run_path(str(ADDON.parent / 'tools/package.py'))
+        self.assertEqual(policy['THEME_STILLS'],
+                         {f'resources/skins/Default/media/theme-preview-{value}.jpg' for value in THEME_CHOICES})
+        for path in policy['THEME_STILLS']:
+            self.assertTrue(policy['allowed_runtime_type'](path, '.jpg'))
+        self.assertFalse(policy['allowed_runtime_type']('resources/secret.jpg', '.jpg'))
+        self.assertEqual(len(captures), len(THEME_CHOICES))
+        self.assertEqual(panes[-1].findtext('visible'), 'Control.HasFocus(207)')
+        self.assertIsNone(panes[-1].find("control[@type='image']"))
 
     def test_hub_owned_theme_text_contrast(self):
         import runpy
@@ -239,8 +259,8 @@ class PackageTests(unittest.TestCase):
             return (high + 0.05) / (low + 0.05)
         base_colours = ('FFB6C8DB', 'FFD7E4F2', 'FFFFE5A3')
         base_palette = {key.lower().replace('_', '-'): palettes[key]
-                        for key in ('BACKGROUND', 'CELL', 'GAP', 'SELECTED', 'NAV_SURFACE', 'NAV_FOCUS')}
-        themes = {'default': ('ChannelsDvr.xml', base_palette, None, base_colours),
+                        for key in ('BACKGROUND', 'CELL', 'GAP', 'SELECTED', 'NAV_SURFACE', 'NAV_FOCUS', 'NAV_ACTIVE')}
+        themes = {'default': ('ChannelsDvr.xml', base_palette, palettes['NAV_ACTIVE'], base_colours),
                   **palettes['THEMES']}
         for theme, (filename, backgrounds, outline, foregrounds) in themes.items():
             with self.subTest(theme=theme):
@@ -253,12 +273,18 @@ class PackageTests(unittest.TestCase):
                 for bg, colour in backgrounds.items():
                     if bg not in ('nav-active', 'now'):
                         self.assertGreaterEqual(ratio(white, colour), 4.5, bg)
+                light = 0 if theme == 'contrast' else .095
+                ceiling = tuple(round(a + (b - a) * light)
+                                for a, b in zip(backgrounds['background'], backgrounds['nav-active']))
+                for fg in (*foregrounds, 'FFFFFFFF'):
+                    self.assertGreaterEqual(ratio(bytes.fromhex(fg[2:]), ceiling), 4.5)
                 for fg in foregrounds:
                     for bg in ('background', 'cell', 'gap'):
                         self.assertGreaterEqual(ratio(bytes.fromhex(fg[2:]), backgrounds[bg]), 4.5,
                                                 (fg, bg))
                 if outline:
                     self.assertGreaterEqual(ratio(outline, backgrounds['nav-focus']), 3)
+                if theme != 'default':
                     self.assertGreaterEqual(ratio(backgrounds['selected'], backgrounds['cell']), 3)
 
     def test_xml_control_ids_unique_and_adapter_labels_exist(self):
@@ -564,8 +590,11 @@ class PackageTests(unittest.TestCase):
                 # Full-HD gallery captures are bounded separately; no broader asset exception.
                 screenshots = {ADDON / 'resources/screenshots' / (name + '.png')
                                for name in ('guide', 'dashboard', 'theme-preview', 'passes')}
-                limit = {ADDON / 'resources/language/resource.language.en_gb/strings.po': 78 * 1024,
-                         LIB / 'kodi_ui.py': 49 * 1024}.get(file, 256 * 1024 if file in screenshots else 49152)
+                special = {ADDON / 'resources/language/resource.language.en_gb/strings.po': 78 * 1024,
+                           LIB / 'kodi_ui.py': 49 * 1024,
+                           **dict.fromkeys(screenshots, 256 * 1024),
+                           **dict.fromkeys(THEME_STILLS, 80 * 1024)}
+                limit = special.get(file, 49152)
                 self.assertLess(file.stat().st_size, limit, str(file.relative_to(ADDON)))
 
     def test_ast_no_playback_resolver_external_execution_or_persistent_writes(self):

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The theme picker shows actual Kodi Guide screenshots with sample listings. Themes use clearer focus outlines, lightly rounded detail panels and subtle backdrops away from text.
 - Reduces pauses when Guide navigation moves the visible rows or time window, without changing the layout or controls.
 
 ## 0.3.12 ALPHA for Kodi 21 Omega

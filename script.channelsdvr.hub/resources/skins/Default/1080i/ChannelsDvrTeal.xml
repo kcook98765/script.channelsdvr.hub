@@ -41,7 +41,7 @@
       <control type="label" id="125"><left>88</left><top>498</top><width>250</width><height>34</height><font>font13</font><textcolor>FFFFFFFF</textcolor><align>left</align><aligny>center</aligny><label></label></control>
       <control type="label" id="131"><left>88</left><top>532</top><width>250</width><height>26</height><font>font10</font><textcolor>FFD7F1EC</textcolor><align>left</align><aligny>center</aligny><label></label></control>
       <control type="label" id="153"><left>390</left><top>12</top><width>1050</width><height>33</height><font>font13</font><textcolor>FFD7F1EC</textcolor><align>left</align><aligny>center</aligny><label></label></control>
-      <control type="image" id="155"><left>64</left><top>577</top><width>1792</width><height>463</height><texture>teal-nav-surface.png</texture></control>
+      <control type="image" id="155"><left>64</left><top>577</top><width>1792</width><height>463</height><texture border="8">teal-detail-panel.png</texture></control>
       <control type="image" id="454"><left>64</left><top>577</top><width>1792</width><height>2</height><texture>teal-cell.png</texture></control>
       <control type="image" id="156"><left>76</left><top>597</top><width>236</width><height>354</height><texture>teal-background.png</texture></control>
       <control type="label" id="150"><left>336</left><top>593</top><width>950</width><height>52</height><font>font30</font><textcolor>FFFFFFFF</textcolor><align>left</align><aligny>center</aligny><label></label></control>

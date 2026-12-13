@@ -78,8 +78,8 @@ Passes. No personal DVR or library data is shown.
 
 ![Channels DVR Hub Guide with programme details](script.channelsdvr.hub/resources/screenshots/guide.png)
 
-**Theme preview:** Move the highlight to preview a theme, then press OK to
-save or Back to keep the current theme.
+**Theme preview:** Move the highlight to see an actual Kodi Guide screenshot with
+sample listings. Press OK to save or Back to keep your current theme.
 
 ![Forest theme preview in Channels DVR Hub](script.channelsdvr.hub/resources/screenshots/theme-preview.png)
 
