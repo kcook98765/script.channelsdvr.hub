@@ -218,6 +218,16 @@ def guide_markers_due(w):
         or not w._live_session.guide_job_flags(w.guide.current_product)))
 
 
+def raise_selected_cell(painted):
+    for index, (cell, (x, y, width, height)) in enumerate(painted):
+        if cell.selected:
+            for _, (nx, ny, nw, nh) in painted[index + 1:]:
+                if x < nx + nw and nx < x + width and y < ny + nh and ny < y + height:
+                    painted.append(painted.pop(index))
+                    break
+            return
+
+
 def paint_guide(w, retained):
     guide = w.guide
     region = w._chrome.guide_region
@@ -277,8 +287,9 @@ def paint_guide(w, retained):
             name, source = _station(w, channel, original)
             w._label(120 + index, '› ' + name if index == cursor_row else name)
             w._label(126 + index, source)
-    # Keep the selected background on top of any overlapping cell backgrounds.
-    painted.sort(key=lambda entry: entry[0].selected)
+    # Keep ordinary cells in stable pool slots when only focus changes.
+    # Only raise the selected cell if a later rectangle actually covers it.
+    raise_selected_cell(painted)
     w._ensure_pool(len(painted))
     flags_for = getattr(w._live_session, 'guide_job_flags', None)
     flags = flags_for(guide.current_product) if hittable and flags_for is not None else {}

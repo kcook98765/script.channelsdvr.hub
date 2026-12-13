@@ -3789,6 +3789,60 @@ class NavigationTests(unittest.TestCase):
         hits.clear()
         self.assertNotIn(first.ident, native.controls)
 
+    def test_guide_batch_replaces_pointer_ids_and_leaves_unchanged_targets_alone(self):
+        from channels_dvr.ui_hits import ContentHits, Hit
+
+        native = WindowXML()
+        native.addControls = Mock(wraps=native.addControls)
+        native.removeControls = Mock(side_effect=lambda controls: [native.removeControl(c) for c in controls])
+        hits = ContentHits(native)
+        plan = tuple(Hit((0, i, 40, 1), ('cell', str(i))) for i in range(3))
+        first = hits.sync(self.gui, 'first', plan, batch=True)
+        self.assertEqual(len(first), 3)
+        self.assertEqual(first, hits.sync(self.gui, 'first', plan, batch=True))
+        self.assertEqual(native.addControls.call_count, 1)
+        native.removeControls.assert_not_called()
+
+        second = hits.sync(self.gui, 'second', plan, batch=True)
+        self.assertEqual([hit for _, hit in second], list(plan))
+        self.assertTrue(set(dict(first)).isdisjoint(dict(second)))
+        self.assertTrue(set(dict(first)).isdisjoint(native.controls))
+        self.assertEqual(native.addControls.call_count, 2)
+        native.removeControls.assert_called_once()
+
+    def test_failed_guide_batch_removal_retires_remaining_targets(self):
+        from channels_dvr.ui_hits import ContentHits, Hit
+
+        native = WindowXML()
+        static_controls = set(native.controls)
+        def fail_after_one(controls):
+            native.removeControl(controls[0])
+            raise RuntimeError('partially detached')
+        native.removeControls = fail_after_one
+        hits = ContentHits(native)
+        plan = tuple(Hit((0, i, 40, 1), ('cell', str(i))) for i in range(3))
+        first = hits.sync(self.gui, 'a', plan, batch=True)
+        self.assertEqual(len(first), 3)
+        self.assertEqual(hits.sync(self.gui, 'b', plan, batch=True), ())
+        self.assertTrue(hits.disabled)
+        self.assertEqual(set(native.controls), static_controls)
+
+    def test_failed_guide_batch_does_not_publish_partial_native_targets(self):
+        from channels_dvr.ui_hits import ContentHits, Hit
+
+        native = WindowXML()
+        static_controls = set(native.controls)
+        def fail_after_one(controls):
+            native.addControl(controls[0])
+            raise RuntimeError('partially attached')
+        native.addControls = fail_after_one
+        hits = ContentHits(native)
+        plan = tuple(Hit((0, i, 40, 1), ('cell', str(i))) for i in range(3))
+        self.assertEqual(hits.sync(self.gui, 'a', plan, batch=True), ())
+        self.assertEqual(hits.sync(self.gui, 'b', plan, batch=True), ())
+        self.assertTrue(hits.disabled)
+        self.assertEqual(set(native.controls), static_controls)
+
     def test_hit_setup_failure_retires_native_control(self):
         from channels_dvr.ui_hits import ContentHits, Hit
 

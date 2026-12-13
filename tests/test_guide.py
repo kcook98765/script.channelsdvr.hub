@@ -4,6 +4,7 @@ from dataclasses import replace
 from datetime import datetime, timezone
 from threading import Event as Signal, Thread
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
@@ -11,7 +12,7 @@ from channels_dvr.browser import library_rows, recording_row, scheduled_rows
 from channels_dvr.channel_preferences import GROUP_FAVOURITES, GROUP_HIDDEN
 from channels_dvr.guide import GuideController, Selection, time_label
 from channels_dvr.guide_render import GRID_LEFT, GRID_WIDTH, ROW_TOP
-from channels_dvr.guide_screen import _job_icon_texture, cell_rect, day_choices, guide_markers_due, now_position, time_axis, timeline_x
+from channels_dvr.guide_screen import _job_icon_texture, cell_rect, day_choices, guide_markers_due, now_position, raise_selected_cell, time_axis, timeline_x
 from channels_dvr.guide_source_filter import match_saved, updated
 from channels_dvr.live_loader import DevelopmentConfig
 from channels_dvr.models import Channel, ChannelKey, Event, Recording
@@ -30,6 +31,28 @@ def repository(count=10, events=(), now=3600):
     repo.horizon = (0, 86400 * 3)
     repo.groups = ("All", "Subset", "Empty")
     return repo
+
+
+class GuidePaintOrderTests(unittest.TestCase):
+    def test_regular_focus_and_separate_lanes_keep_existing_pool_slots(self):
+        for other in [(100, 0, 65, 73), (20, 39, 80, 33)]:
+            for index in (0, 1):
+                entries = [(SimpleNamespace(selected=position == index), rect)
+                           for position, rect in enumerate([(0, 0, 100, 33), other])]
+                original = entries.copy()
+                raise_selected_cell(entries)
+                self.assertEqual(entries, original)
+
+    def test_selected_cell_still_paints_above_a_later_intersecting_cell(self):
+        entries = [
+            (SimpleNamespace(selected=False), (0, 0, 50, 33)),
+            (SimpleNamespace(selected=True), (30, 0, 70, 33)),
+            (SimpleNamespace(selected=False), (40, 5, 70, 33)),
+            (SimpleNamespace(selected=False), (140, 0, 70, 33)),
+        ]
+        expected = [entries[index] for index in (0, 2, 3, 1)]
+        raise_selected_cell(entries)
+        self.assertEqual(entries, expected)
 
 
 class GuideTests(unittest.TestCase):
@@ -805,7 +828,6 @@ if __name__ == "__main__":
 
 class ChannelPreferenceTests(unittest.TestCase):
     def test_scoped_codec_and_independent_flags(self):
-        from types import SimpleNamespace
         from channels_dvr.models import Channel, ChannelKey
         from channels_dvr import channel_preferences as prefs
         endpoint = SimpleNamespace(origin='http://192.0.2.1:8089', namespace='fixture')

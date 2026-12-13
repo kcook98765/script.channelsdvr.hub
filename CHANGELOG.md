@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Reduces pauses when Guide navigation moves the visible rows or time window, without changing the layout or controls.
+
 ## 0.3.12 ALPHA for Kodi 21 Omega
 
 - The Guide opens at Now on the last played channel, or the first visible channel. Warmed listings and ahead-of-view loading reduce pauses when navigating right. The Guide advances at half-hour boundaries when you are following Now, without interrupting browsing ahead.

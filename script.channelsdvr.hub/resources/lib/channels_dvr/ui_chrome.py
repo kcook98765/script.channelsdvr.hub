@@ -393,7 +393,7 @@ class WindowChrome:
         self.presented = MappingProxyType(dict(state))
         if gui is not None:
             scope = self._hit_scope() if plan else self._scope()
-            for ident, hit in self.hits.sync(gui, (*scope, anchor.snapshot, anchor.channels), plan):
+            for ident, hit in self.hits.sync(gui, (*scope, anchor.snapshot, anchor.channels), plan, batch=guide):
                 state[ident] = ButtonActivation(ident, 'selection.hit', '', scope, anchor.snapshot, anchor.channels, hit.key)
         self.presented = MappingProxyType(state)
         self.selection = anchor
