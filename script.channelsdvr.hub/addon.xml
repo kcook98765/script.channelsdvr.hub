@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<addon id="script.channelsdvr.hub" name="Channels DVR Hub" version="0.3.19" provider-name="kcook98765">
+<addon id="script.channelsdvr.hub" name="Channels DVR Hub" version="0.3.20" provider-name="kcook98765">
   <requires>
     <import addon="xbmc.python" version="3.0.0"/>
   </requires>
@@ -18,6 +18,6 @@
       <screenshot>resources/screenshots/theme-preview.png</screenshot>
       <screenshot>resources/screenshots/passes.png</screenshot>
     </assets>
-    <news>0.3.18 Alpha rechecks the Guide airing and channel after recording confirmation and adds compatibility with Kodi 19.5, 20.5 and 22.0 RC2.</news>
+    <news>0.3.20 Alpha adds remote number channel search, taller Guide rows, improved title matching, and stored critic ratings for verified Kodi movie matches.</news>
   </extension>
 </addon>
