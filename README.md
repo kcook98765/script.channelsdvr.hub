@@ -1,13 +1,14 @@
 # Channels DVR Hub for Kodi
 
-**0.3.19 Alpha · Unofficial Kodi Program add-on**
+**0.3.20 Alpha · Unofficial Kodi Program add-on**
 
 Channels DVR Hub connects Kodi to your existing Channels DVR. It provides a
 Dashboard, a full-screen Guide, recording browsing, scheduling and pass
 management, Search, and Settings. The same ZIP was tested on Kodi 19.5 Matrix,
 20.5 Nexus, 21.3 Omega and 22.0 Piers RC2 in disposable Linux profiles with
-a disposable Channels DVR and generated test media. These checks do not
-qualify every DVR build, tuner, or Kodi platform. Use a secondary DVR where
+synthetic Guide data. Prior versions also used a disposable Channels DVR and
+generated test media. These checks do not qualify every DVR build, tuner, or
+Kodi platform. Use a secondary DVR where
 practical and verify changes there.
 
 [Changelog](CHANGELOG.md) · [Known limitations](docs/LIMITATIONS.md) ·
@@ -19,10 +20,10 @@ practical and verify changes there.
 
 | Kodi version tested | In kcook-lab-repo | Manual ZIP |
 | --- | --- | --- |
-| 19.5 Matrix | 0.3.19 Alpha | 0.3.19 Alpha |
-| 20.5 Nexus | 0.3.19 Alpha | 0.3.19 Alpha |
-| 21.3 Omega | 0.3.19 Alpha | 0.3.19 Alpha |
-| 22.0 Piers RC2 | 0.3.19 Alpha | 0.3.19 Alpha |
+| 19.5 Matrix | 0.3.19 Alpha | 0.3.20 Alpha |
+| 20.5 Nexus | 0.3.19 Alpha | 0.3.20 Alpha |
+| 21.3 Omega | 0.3.19 Alpha | 0.3.20 Alpha |
+| 22.0 Piers RC2 | 0.3.19 Alpha | 0.3.20 Alpha |
 
 ### Recommended: install from kcook-lab-repo
 
@@ -34,14 +35,21 @@ expected update does not appear, choose **Check for updates** on the
 repository's information screen. The Kodi repository supplies future updates
 once your Kodi version is listed.
 
-### Alternative: install the 0.3.19 Alpha ZIP from GitHub
+### Alternative: install the 0.3.20 Alpha ZIP from GitHub
 
-Download [script.channelsdvr.hub-0.3.19.zip](https://github.com/kcook98765/script.channelsdvr.hub/releases/download/v0.3.19-alpha/script.channelsdvr.hub-0.3.19.zip)
+Download [script.channelsdvr.hub-0.3.20.zip](https://github.com/kcook98765/script.channelsdvr.hub/releases/download/v0.3.20-alpha/script.channelsdvr.hub-0.3.20.zip)
 from the release page and leave it zipped. Do not use GitHub's automatic
 **Source code** archive. In Kodi, choose **Settings → Add-ons → Install from
 zip file**, then select the downloaded ZIP. Kodi may ask you to enable
 **Unknown sources**. Open Channels DVR Hub from **Add-ons → Program add-ons**.
 For another manual update, repeat with the newer add-on ZIP.
+
+## What's new in 0.3.20 Alpha
+
+- Type up to three digits while browsing the Guide to shortlist channels in the current lineup. Select a result to jump without tuning or changing the time window.
+- Six taller Guide rows leave less unused space in the info pane.
+- Kodi matching handles common title variations such as ampersands, Oxford commas, and typographic apostrophes without treating ambiguous movies as verified.
+- The Guide can show a stored Rotten Tomatoes critics percentage for a confirmed Kodi movie match. No external ratings lookup or TMDb Helper dependency was added.
 
 ## What's new in 0.3.19 Alpha
 
@@ -108,6 +116,8 @@ Captured in Kodi 21.3 Omega at 720p or 1080p using fictional channels, programme
 Passes. No personal DVR or library data is shown.
 
 **Guide:** High contrast theme with the info pane focused.
+
+While browsing TV Listings, type up to three remote digits to narrow the channel list. Use Up/Down and OK to jump within the current lineup without tuning; Back leaves the listing unchanged.
 
 ![Channels DVR Hub Guide with programme details](script.channelsdvr.hub/resources/screenshots/guide.png)
 
@@ -199,7 +209,7 @@ Hub does not send Kodi viewing progress or watched changes back to Channels.
 
 **TV Listings** opens with a clock, day and time axis, and a channel lineup
 with logos and numbers. Its lower pane shows the selected programme's poster,
-episode, synopsis, airtime, channel and available ratings.
+episode, synopsis, airtime, channel and available ratings. For a confirmed Kodi movie match, Hub can show the Rotten Tomatoes critics percentage if Kodi already stores it. Otherwise it keeps the usual Kodi or Guide rating. This does not require TMDb Helper or send lookups to a ratings service.
 
 Use Left/Right to browse programmes and Up/Down to change channel. Page
 Up/Down moves one screen of channels at a time. Press **Back** from the

@@ -3774,3 +3774,35 @@ msgstr ""
 msgctxt "#31519"
 msgid "To confirm, press Right, then press Select."
 msgstr ""
+
+msgctxt "#31520"
+msgid "Rotten Tomatoes: {rating}%"
+msgstr ""
+
+msgctxt "#31521"
+msgid "Jump to channel"
+msgstr ""
+
+msgctxt "#31522"
+msgid "Channel number: {digits}"
+msgstr ""
+
+msgctxt "#31523"
+msgid "Up/Down: Choose  ·  OK: Jump  ·  Left: Erase  ·  Back: Cancel"
+msgstr ""
+
+msgctxt "#31524"
+msgid "Showing {shown} of {count} matches. Enter more digits."
+msgstr ""
+
+msgctxt "#31525"
+msgid "Matching channels: {count}"
+msgstr ""
+
+msgctxt "#31526"
+msgid "No channels match that number."
+msgstr ""
+
+msgctxt "#31527"
+msgid "Enter up to three digits."
+msgstr ""

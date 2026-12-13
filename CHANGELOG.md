@@ -1,8 +1,15 @@
 # Changelog
 
-## 0.3.19 Alpha candidate (unpublished)
+## 0.3.20 Alpha
 
-- Candidate exact-build compatibility for manual timers and existing scoped pass operations on Channels DVR 2026.12.10.1340. The October build stays supported and unlisted builds remain blocked for these operations.
+- Add the numeric Guide channel shortlist and preserve the time window without tuning.
+- Make Guide rows taller without losing a visible row.
+- Match common title spelling and punctuation variants conservatively.
+- Show stored Rotten Tomatoes critics scores for confirmed Kodi movie matches.
+
+## 0.3.19 Alpha
+
+- Exact-build compatibility for manual timers and existing scoped pass operations on Channels DVR 2026.12.10.1340. The October build stays supported and unlisted builds remain blocked for these operations.
 
 ## 0.3.18 Alpha
 

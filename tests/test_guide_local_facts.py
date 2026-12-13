@@ -1,4 +1,5 @@
 import json
+from types import SimpleNamespace
 import unittest
 
 from channels_dvr.guide_local_facts import LocalFacts, read_local_facts
@@ -25,8 +26,58 @@ class GuideLocalFactsTest(unittest.TestCase):
         self.assertEqual(LocalFacts(('Drama', 'Comedy'), 8.6, 1042, 'PG'),
                          read_local_facts(rpc, kind='movie', dbid=7, title='Film'))
         self.assertEqual([{'jsonrpc': '2.0', 'id': 1, 'method': 'VideoLibrary.GetMovieDetails',
-                           'params': {'movieid': 7, 'properties': ['title', 'genre', 'rating', 'votes', 'mpaa']}}],
+                           'params': {'movieid': 7, 'properties': ['title', 'genre', 'rating', 'votes', 'mpaa', 'ratings']}}],
                          rpc.requests)
+
+    def test_stored_critic_percentage_is_not_default_average_or_audience_score(self):
+        row = dict(movieid=7, title='Film', rating=8.2, votes='200', mpaa='PG')
+        rpc = RPC(moviedetails=row)
+        query = dict(kind='movie', dbid=7, title='Film')
+        row['ratings'] = {
+            'tomatometerallcritics': {'rating': 9.1, 'votes': 47},
+            'tomatometeravgcritics': {'rating': 7.4, 'votes': 47},
+            'tomatometerallaudience': {'rating': 8.3, 'votes': 250},
+        }
+        self.assertEqual(read_local_facts(rpc, **query), LocalFacts((), 8.2, 200, 'PG', 91))
+        self.assertEqual(len(rpc.requests), 1)
+        del row['ratings']['tomatometerallcritics']
+        self.assertEqual(read_local_facts(rpc, **query).tomatometer, None)
+        for value in (None, '9.0', False, -1, 11, float('nan'), float('inf'), 10**1000):
+            row['ratings']['tomatometerallcritics'] = {'rating': value}
+            self.assertIsNone(read_local_facts(rpc, **query).tomatometer)
+        row['ratings']['tomatometerallcritics'] = {'rating': 0, 'votes': 0}
+        self.assertIsNone(read_local_facts(rpc, **query).tomatometer)
+        row['ratings']['tomatometerallcritics']['votes'] = 8
+        self.assertEqual(read_local_facts(rpc, **query).tomatometer, 0)
+
+    def test_legacy_kodi_retries_only_invalid_optional_property(self):
+        base = RPC(moviedetails=dict(movieid=7, title='Film', rating=8.2, votes='200'))
+        calls = []
+        def rpc(raw):
+            request = json.loads(raw)
+            calls.append(request)
+            if 'ratings' in request['params']['properties']:
+                return json.dumps({'id': 1, 'error': {'code': -32602}})
+            return base(raw)
+        self.assertEqual(read_local_facts(rpc, kind='movie', dbid=7, title='Film').rating, 8.2)
+        self.assertEqual(len(calls), 2)
+        calls.clear()
+        self.assertIsNone(read_local_facts(rpc, kind='movie', dbid=7, title='Film',
+                                            active=lambda: not calls))
+        self.assertEqual(len(calls), 1)
+
+    def test_preview_prefers_valid_critic_score_without_erasing_certification(self):
+        from channels_dvr.guide_screen import _preview_ratings
+        from channels_dvr.ui_text import FALLBACK
+
+        w = SimpleNamespace(strings=FALLBACK, t=lambda key, **kwargs: FALLBACK[key].format(**kwargs))
+        event = SimpleNamespace(content_rating='PG', quality_rating=None)
+        self.assertEqual(_preview_ratings(w, event, LocalFacts(rating=8.2, tomatometer=91)),
+                         'PG  ·  Rotten Tomatoes: 91%')
+        self.assertEqual(_preview_ratings(w, event, LocalFacts(rating=8.2)), 'PG  ·  Kodi: 8.2/10')
+        self.assertEqual(_preview_ratings(w, event, None), 'PG')
+        self.assertEqual(_preview_ratings(w, event, LocalFacts(tomatometer=0)),
+                         'PG  ·  Rotten Tomatoes: 0%')
 
     def test_show_facts(self):
         rpc = RPC(tvshowdetails={'tvshowid': 4, 'title': 'Show', 'rating': 8.1,

@@ -1,8 +1,4 @@
-"""Kodi-only WindowXML adapter. One owner for the Hub and full-screen Guide.
-
-Callbacks only enqueue plain commands; the script loop owns all GUI work.
-The pool grows to the high-water visible cell count, never the guide horizon.
-"""
+"""Kodi WindowXML adapter. Callbacks enqueue; the owner renders."""
 
 from __future__ import annotations
 
@@ -64,9 +60,6 @@ from .dashboard_ui import DashboardUI
 from .time_display import DEFAULT as DEFAULT_TIME, TimeDisplay
 from .hub_theme import DEFAULT as DEFAULT_THEME, select_theme
 from .ui_chrome import CONTENT, BACK, CONTEXT, DOWN, LEFT, NAV_BACK, RIGHT, UP, WindowChrome
-
-
-# Kodi 21.3 GetTopmostModalDialog returns WINDOW_INVALID when no modal is active.
 
 
 class SettingsProtocol(Protocol):
@@ -223,14 +216,14 @@ class ChannelsWindow(xbmcgui.WindowXML):
                     self._guide_input.direction(value)
                 elif kind == "action":
                     self._handle_action(value)
-                elif kind == 'chrome':
+                elif kind == 'chrome' and not self._guide_input.picker.pending:
                     cancel_large(self, 'click')
                     self._chrome.click(value, xbmcgui)
                 self._hub_session.note_input(previous)
                 self._guide_input.publish_grid()
-        # Kodi may return from show() before onInit is queued. A changed
-        # permission snapshot can already request a paint at that point, but
-        # neither Guide labels nor native controls exist until _initialize.
+        if not self._closed:
+            self._guide_input.picker.open_pending()
+        # Paint only after onInit has bound the native controls.
         if not self.initialized:
             return
         if not self._closed:
@@ -1034,6 +1027,8 @@ class ChannelsWindow(xbmcgui.WindowXML):
 
     def _handle_action(self, activation):
         action_id = activation if type(activation) is int else activation.action
+        if self._guide_input.picker.capture(action_id):
+            return
         if action_id in (BACK, NAV_BACK) and self._guide_runtime.cancel_fixture():
             self._dispatcher.fence_input()
         if self._large_exercise is not None:

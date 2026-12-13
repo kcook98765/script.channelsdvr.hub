@@ -51,7 +51,7 @@ class PackageTests(unittest.TestCase):
         root = ET.parse(ADDON / "addon.xml").getroot()
         self.assertEqual(root.tag, "addon")
         self.assertEqual(root.get("id"), "script.channelsdvr.hub")
-        self.assertEqual(root.get("version"), "0.3.19")
+        self.assertEqual(root.get("version"), "0.3.20")
         self.assertEqual([(n.get("addon"), n.get("version")) for n in root.findall("requires/import")],
                          [("xbmc.python", "3.0.0")])
         entries = {n.get("point"): n for n in root.findall("extension")}
@@ -349,7 +349,7 @@ class PackageTests(unittest.TestCase):
             previous_right = x + width
 
     def test_guide_skin_positions_share_the_presenter_coordinates(self):
-        from channels_dvr.guide_render import AXIS_INSET, AXIS_TOP, GRID_LEFT, GRID_WIDTH, ROW_PITCH, ROW_TOP
+        from channels_dvr.guide_render import AXIS_INSET, AXIS_TOP, GRID_LEFT, GRID_WIDTH, ROW_PITCH, ROW_STATION_NAME_Y, ROW_STATION_SOURCE_Y, ROW_TOP
         root = ET.parse(SKIN / '1080i/ChannelsDvr.xml').getroot()
         controls = {int(n.get('id')): n for n in root.findall('.//control[@id]')}
         self.assertEqual(controls[152].get('type'), 'textbox')
@@ -361,12 +361,13 @@ class PackageTests(unittest.TestCase):
             self.assertEqual(int(controls[140 + tick].findtext('left')), GRID_LEFT + tick * GRID_WIDTH // 4 + AXIS_INSET)
             self.assertEqual(int(controls[140 + tick].findtext('top')), AXIS_TOP)
         for row in range(6):
-            self.assertEqual(int(controls[120 + row].findtext('top')), ROW_TOP + row * ROW_PITCH + 9)
-            self.assertEqual(int(controls[126 + row].findtext('top')), ROW_TOP + row * ROW_PITCH + 43)
+            self.assertEqual(int(controls[120 + row].findtext('top')), ROW_TOP + row * ROW_PITCH + ROW_STATION_NAME_Y)
+            self.assertEqual(int(controls[126 + row].findtext('top')), ROW_TOP + row * ROW_PITCH + ROW_STATION_SOURCE_Y)
 
     def test_guide_group_contains_the_grid_chrome_and_persistent_info_pane(self):
         from channels_dvr.guide_render import (GRID_LEFT, GRID_WIDTH, GUIDE_ACTION_HEIGHT, GUIDE_ACTION_LEFT,
-                                               GUIDE_ACTION_RIGHT, GUIDE_ACTION_TOP, GUIDE_POSTER, ROW_PITCH, ROW_TOP)
+                                               GUIDE_ACTION_RIGHT, GUIDE_ACTION_TOP, GUIDE_PANEL_BOTTOM, GUIDE_POSTER,
+                                               ROW_PITCH, ROW_TOP, guide_poster)
         from channels_dvr.guide_screen import EPISODE, GUIDE_SURFACE, METADATA, STATION, TITLE
         root = ET.parse(SKIN / '1080i/ChannelsDvr.xml').getroot()
         group = root.find(f"./controls/control[@id='{GUIDE_SURFACE}']")
@@ -388,9 +389,31 @@ class PackageTests(unittest.TestCase):
             self.assertLess(y + h, GUIDE_ACTION_TOP)
         self.assertEqual(rect(STATION)[0], rect(METADATA)[0])
         self.assertEqual(GUIDE_ACTION_LEFT, poster_left)
-        self.assertLessEqual(GUIDE_POSTER[1] + GUIDE_POSTER[3], GUIDE_ACTION_TOP)
+        for region in ('grid', 'pane', 'tabs'):
+            _, poster_top, poster_w, poster_h = guide_poster(region)
+            self.assertEqual(poster_w * 3, poster_h * 2)
+            self.assertLessEqual(poster_top + poster_h, GUIDE_ACTION_TOP if region == 'pane'
+                                 else GUIDE_PANEL_BOTTOM - 20)
         self.assertLessEqual(GUIDE_ACTION_RIGHT, left + width)
         self.assertLessEqual(GUIDE_ACTION_TOP + GUIDE_ACTION_HEIGHT, top + height)
+
+    def test_every_theme_keeps_taller_station_rows_and_panel_aligned(self):
+        from channels_dvr.guide_render import (GUIDE_PANEL_BOTTOM, GUIDE_PANEL_TOP, GUIDE_ROWS,
+                                               ROW_PITCH, ROW_STATION_HEIGHT, ROW_TOP)
+        paths = sorted((SKIN / '1080i').glob('ChannelsDvr*.xml'))
+        self.assertEqual(len(paths), 7)
+        for path in paths:
+            with self.subTest(theme=path.name):
+                group = ET.parse(path).find("./controls/control[@id='450']")
+                def value(ident, tag):
+                    return int(group.find(f"./control[@id='{ident}']").findtext(tag))
+                for row in range(GUIDE_ROWS):
+                    y = ROW_TOP + row * ROW_PITCH
+                    self.assertEqual(value(460 + row * 2, 'top'), y)
+                    self.assertEqual(value(460 + row * 2, 'height'), ROW_STATION_HEIGHT)
+                    self.assertEqual(value(461 + row * 2, 'top'), y + ROW_STATION_HEIGHT)
+                self.assertEqual(value(155, 'top'), GUIDE_PANEL_TOP)
+                self.assertEqual(value(155, 'top') + value(155, 'height'), GUIDE_PANEL_BOTTOM)
 
     def test_server_setting_defaults_blank(self):
         root = ET.parse(ADDON / "resources/settings.xml").getroot()
@@ -611,7 +634,8 @@ class PackageTests(unittest.TestCase):
                 # Full-HD gallery captures are bounded separately; no broader asset exception.
                 screenshots = {ADDON / 'resources/screenshots' / (name + '.png')
                                for name in ('guide', 'dashboard', 'theme-preview', 'passes')}
-                special = {ADDON / 'resources/language/resource.language.en_gb/strings.po': 78 * 1024,
+                # A 1 KiB localization allowance covers the numeric Guide picker only.
+                special = {ADDON / 'resources/language/resource.language.en_gb/strings.po': 79 * 1024,
                            LIB / 'kodi_ui.py': 49 * 1024,
                            **dict.fromkeys(screenshots, 256 * 1024),
                            **dict.fromkeys(THEME_STILLS, 80 * 1024)}

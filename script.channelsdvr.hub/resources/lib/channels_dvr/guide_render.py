@@ -9,7 +9,12 @@ Labels are coalesced per frame so clear/rebind produces only the final value.
 # Dedicated Guide rectangles in the Hub WindowXML's 1080i coordinates.
 # Shared by cell, hit and artwork presenters, never physical screen pixels.
 GRID_LEFT, GRID_WIDTH = 350, 1506
-ROW_TOP, ROW_PITCH = 89, 80
+ROW_TOP, ROW_PITCH = 89, 88
+ROW_STATION_HEIGHT = ROW_PITCH - 2
+ROW_STATION_NAME_Y = (ROW_PITCH - 62) // 2
+ROW_STATION_SOURCE_Y = ROW_STATION_NAME_Y + 34
+ROW_LANE_PITCH = ROW_PITCH // 2 - 1
+ROW_CAPTION_TOP = (ROW_PITCH - 36) // 2
 AXIS_TOP, AXIS_INSET = 38, 10
 GUIDE_TAB_INSET = 64
 GUIDE_ROWS = 6
@@ -37,7 +42,14 @@ def guide_station_logo(region):
 
 def guide_poster(region):
     x, _, width, height = GUIDE_POSTER
-    return x, guide_panel_top(region) + 20, width, height
+    y = guide_panel_top(region) + 20
+    # The tabs retain all six rows and the footer. Reduce only that
+    # region's poster if needed instead of cropping or stretching it.
+    available = GUIDE_PANEL_BOTTOM - y - 20
+    if available < height:
+        units = available // 3
+        width, height = 2 * units, 3 * units
+    return x, y, width, height
 
 
 class RenderMemo:

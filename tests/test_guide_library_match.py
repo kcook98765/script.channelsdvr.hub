@@ -29,14 +29,17 @@ class Rpc:
         if method == self.bad:
             return json.dumps({'id': req['id'], 'error': {'message': 'private'}})
         search = params['filter']
-        field_name, value = search['field'], search['value'].casefold()
-        if field_name == 'originaltitle' and not self.aliases:
+        clauses = search.get('and', [search])
+        if any(c['field'] == 'originaltitle' for c in clauses) and not self.aliases:
             return json.dumps({'id': req['id'], 'error': {'code': -32602}})
         rows = []
         for n, source in enumerate(self.entries.get(method, ()), 1):
             row = dict(source) if isinstance(source, dict) else {'title': source}
-            text = row.get(field_name, '').casefold()
-            if self.unfiltered or (value in text if search['operator'] == 'contains' else value == text):
+            def matches(clause):
+                text = row.get(clause['field'], '').casefold()
+                value = clause['value'].casefold()
+                return value in text if clause['operator'] == 'contains' else value == text
+            if self.unfiltered or all(matches(c) for c in clauses):
                 rows.append({field: n, **{k: v for k, v in row.items() if k in params['properties']}})
         cap = params['limits']['end']
         return json.dumps({'jsonrpc': '2.0', 'id': req['id'], 'result': {
@@ -155,6 +158,78 @@ class LibraryLookupTests(unittest.TestCase):
                         params = request['params']
                         self.assertEqual(params['limits'], {'start': 0, 'end': 6})
                         self.assertNotIn('file', params['properties'])
+
+    def test_typographic_variants_match_in_guide_and_explicit_movie_info(self):
+        from channels_dvr.guide_library_actions import candidates
+
+        cases = (
+            ('Planes, Trains and Automobiles (1987)', 'Planes, Trains & Automobiles'),
+            ('Planes, Trains & Automobiles', 'Planes, Trains, and Automobiles'),
+            ('Planes, Trains, & Automobiles', 'Planes, Trains and Automobiles'),
+            ('Rock and Roll', 'Rock ＆ Roll'),
+            ("Ocean's Eleven", 'Ocean’s Eleven'),
+            ('“A Quiet Place”', '"A Quiet Place"'),
+            ('Spider‑Man', 'Spider-Man'),
+            ('Harbor Frost', 'Harbor\u00a0  Frost'),
+        )
+        for guide, library in cases:
+            with self.subTest(guide=guide, library=library):
+                movie = {'title': library, 'year': 1987}
+                for a, b in ((guide, movie), (library, {'title': guide, 'year': 1987})):
+                    rpc = Rpc({MOVIES: [b]})
+                    self.assertEqual(lookup(rpc, a, '', release_year=1987, verified_kind='movie'),
+                                     'local_match_movie')
+                    self.assertEqual([c.title for c in candidates(
+                        rpc, a, '', 1987, verified_kind='movie')[0]], [b['title']])
+                    self.assertLessEqual(len(rpc.calls), 8)
+                    for request in rpc.calls:
+                        q = request['params']['filter']
+                        if 'and' in q:
+                            self.assertLessEqual(len(q['and']), 3)
+                            self.assertTrue(all(x['value'].isalnum() for x in q['and']))
+
+    def test_normalization_does_not_guess_when_identity_is_unclear(self):
+        for guide, library in (
+            ('Research & Development', 'Research and Development II'),
+            ('Research & Development', 'Development and Research'),
+            ('Best vs. Worst', 'Best and Worst'),
+            ('Love + Mercy', 'Love and Mercy'),
+            ('R&D Workshop', 'R and D Workshop'),
+            ('Harbor and Frost', 'Harbor Frost'),
+            ('Harbor: Frost', 'Harbor Frost'),
+            ('The Harbor', 'Harbor'),
+            ('Creme Brulee', 'Crème Brûlée'),
+            ('Rock and Roll', 'Rock & Roll: Live'),
+        ):
+            with self.subTest(guide=guide, library=library):
+                rpc = Rpc({MOVIES: [{'title': library, 'year': 2025}]})
+                self.assertEqual(lookup(rpc, guide, '', release_year=2025, verified_kind='movie'),
+                                 'local_match_none')
+        guide = 'Rock and Roll'
+        variant = {'title': 'Rock & Roll', 'year': 1990}
+        direct = {'title': guide, 'year': 1990}
+        self.assertEqual(lookup(Rpc({MOVIES: [variant, direct]}), guide, '', release_year=1990,
+                                verified_kind='movie'), 'local_match_ambiguous')
+        self.assertEqual(lookup(Rpc({MOVIES: [variant]}), guide, '', release_year=1970,
+                                verified_kind='movie'), 'local_match_none')
+        self.assertEqual(lookup(Rpc({MOVIES: [variant, {'title': guide}]}), guide, '',
+                                release_year=1990, verified_kind='movie'), 'local_match_ambiguous')
+        self.assertEqual(lookup(Rpc({MOVIES: [variant], SHOWS: [guide]}), guide, '',
+                                release_year=1990, verified_kind='movie'), 'local_match_ambiguous')
+        self.assertEqual(lookup(Rpc({MOVIES: [variant], SHOWS: ['Rock & Roll']}), guide, '',
+                                release_year=1990, verified_kind='movie'), 'local_match_ambiguous')
+        self.assertEqual(lookup(Rpc({MOVIES: [variant]*7}), guide, '', release_year=1990,
+                                verified_kind='movie'), 'local_match_unavailable')
+
+    def test_tv_variant_suggests_series_without_claiming_an_episode(self):
+        titles = {SHOWS: ['Living & Learning']}
+        evidence = []
+        self.assertEqual(lookup(Rpc(titles), 'Living and Learning', 'Sunday', verified_kind='episode',
+                                season=2, episode=7, facts_sink=lambda **x: evidence.append(x)),
+                         'local_match_possible_show')
+        self.assertEqual(evidence, [])
+        self.assertEqual(lookup(Rpc({SHOWS: titles[SHOWS]*2}), 'Living and Learning', 'Sunday',
+                                verified_kind='episode'), 'local_match_none')
 
     def test_missing_and_conflicting_year_evidence_stays_unverified(self):
         self.assertEqual(lookup(Rpc({MOVIES: ['Harbor']}), 'Harbor', '', release_year=2025),
