@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.19 Alpha candidate (unpublished)
+
+- Candidate exact-build compatibility for manual timers and existing scoped pass operations on Channels DVR 2026.12.10.1340. The October build stays supported and unlisted builds remain blocked for these operations.
+
 ## 0.3.18 Alpha
 
 - Run one package on Kodi 19.5 Matrix, 20.5 Nexus, 21.3 Omega and 22.0 Piers RC2, preserving modern Kodi metadata support and using the compatible setter on Matrix.
