@@ -20,10 +20,10 @@ practical and verify changes there.
 
 | Kodi version tested | In kcook-lab-repo | Manual ZIP |
 | --- | --- | --- |
-| 19.5 Matrix | 0.3.19 Alpha | 0.3.20 Alpha |
-| 20.5 Nexus | 0.3.19 Alpha | 0.3.20 Alpha |
-| 21.3 Omega | 0.3.19 Alpha | 0.3.20 Alpha |
-| 22.0 Piers RC2 | 0.3.19 Alpha | 0.3.20 Alpha |
+| 19.5 Matrix | 0.3.20 Alpha | 0.3.20 Alpha |
+| 20.5 Nexus | 0.3.20 Alpha | 0.3.20 Alpha |
+| 21.3 Omega | 0.3.20 Alpha | 0.3.20 Alpha |
+| 22.0 Piers RC2 | 0.3.20 Alpha | 0.3.20 Alpha |
 
 ### Recommended: install from kcook-lab-repo
 
