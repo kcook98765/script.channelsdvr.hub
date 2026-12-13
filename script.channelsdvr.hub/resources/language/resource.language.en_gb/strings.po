@@ -3774,3 +3774,7 @@ msgstr ""
 msgctxt "#31519"
 msgid "To confirm, press Right, then press Select."
 msgstr ""
+
+msgctxt "#31520"
+msgid "Rotten Tomatoes: {rating}%"
+msgstr ""

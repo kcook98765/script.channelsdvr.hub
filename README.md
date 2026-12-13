@@ -199,7 +199,7 @@ Hub does not send Kodi viewing progress or watched changes back to Channels.
 
 **TV Listings** opens with a clock, day and time axis, and a channel lineup
 with logos and numbers. Its lower pane shows the selected programme's poster,
-episode, synopsis, airtime, channel and available ratings.
+episode, synopsis, airtime, channel and available ratings. For a confirmed Kodi movie match, Hub can show the Rotten Tomatoes critics percentage if Kodi already stores it. Otherwise it keeps the usual Kodi or Guide rating. This does not require TMDb Helper or send lookups to a ratings service.
 
 Use Left/Right to browse programmes and Up/Down to change channel. Page
 Up/Down moves one screen of channels at a time. Press **Back** from the

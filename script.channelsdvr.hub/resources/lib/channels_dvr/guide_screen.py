@@ -400,6 +400,21 @@ def clear_preview(w):
     w._label(RATINGS, '')
 
 
+def _preview_ratings(w, event, facts):
+    certification = display_text(getattr(facts, 'mpaa', None) or event.content_rating, 24, w.strings)
+    tomatometer = getattr(facts, 'tomatometer', None)
+    value = getattr(facts, 'rating', None)
+    quality = event.quality_rating
+    if type(tomatometer) is int and 0 <= tomatometer <= 100:
+        score = w.t('guide_tomatometer', rating=tomatometer)
+    elif type(value) in (int, float) and 0 <= value <= 10:
+        score = w.t('guide_kodi_rating', rating=f'{value:.1f}')
+    else:
+        score = (w.t('guide_quality_rating', rating=f'{quality:g}')
+                 if type(quality) in (int, float) and 0 < quality <= 100 else '')
+    return '  ·  '.join(filter(None, (certification, score)))
+
+
 def paint_preview(w, retained=False):
     guide = w.guide
     body = ratings = ''
@@ -411,15 +426,7 @@ def paint_preview(w, retained=False):
             body = w.t('guide_station_detail' if gap else 'temporal_gap')
         else:
             facts = _local_facts(w, event)
-            rating = display_text(getattr(facts, 'mpaa', None) or event.content_rating, 24, w.strings)
-            value = getattr(facts, 'rating', None)
-            quality = event.quality_rating
-            if type(value) in (int, float) and 0 <= value <= 10:
-                score = w.t('guide_kodi_rating', rating=f'{value:.1f}')
-            else:
-                score = (w.t('guide_quality_rating', rating=f'{quality:g}')
-                         if type(quality) in (int, float) and 0 < quality <= 100 else '')
-            ratings = '  ·  '.join(filter(None, (rating, score)))
+            ratings = _preview_ratings(w, event, facts)
             body = display_text(event.description, 820, w.strings) or w.t('no_description')
     _set(w, DESCRIPTION, 'setVisible', _set(w, DESCRIPTION, 'setText', body))
     w._label(RATINGS, ratings)

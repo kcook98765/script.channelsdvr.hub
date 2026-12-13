@@ -6,7 +6,7 @@ from dataclasses import dataclass
 import math
 from unicodedata import category
 
-from .guide_library_match import _key, rpc_result
+from .guide_library_match import _InvalidParams, _key, rpc_result
 
 
 @dataclass(frozen=True)
@@ -15,6 +15,7 @@ class LocalFacts:
     rating: float | None = None
     votes: int | None = None
     mpaa: str | None = None
+    tomatometer: int | None = None
 
 
 _FIELDS = ('title', 'genre', 'rating', 'votes', 'mpaa')
@@ -45,7 +46,22 @@ def _votes(value):
     return value if _id(value) else None
 
 
-def _details(rpc, kind, dbid, title, *, genre_only=False):
+def _tomatometer(ratings):
+    # Kodi normalizes NFO ratings to 0–10. This specific key denotes the
+    # critics' percentage, unlike avgcritics or the audience score.
+    if type(ratings) is not dict:
+        return None
+    entry = ratings.get('tomatometerallcritics')
+    if type(entry) is not dict:
+        return None
+    score = entry.get('rating')
+    if (type(score) not in (int, float) or not 0 <= score <= 10
+            or not math.isfinite(score) or (score == 0 and _votes(entry.get('votes')) is None)):
+        return None
+    return round(score * 10)
+
+
+def _details(rpc, kind, dbid, title, *, genre_only=False, named=True):
     method, key, field = {
         'movie': ('GetMovieDetails', 'moviedetails', 'movieid'),
         'show': ('GetTVShowDetails', 'tvshowdetails', 'tvshowid'),
@@ -56,6 +72,8 @@ def _details(rpc, kind, dbid, title, *, genre_only=False):
         properties = ('title', 'showtitle', 'tvshowid', 'rating', 'votes')
     else:
         properties = ('title', 'genre') if genre_only else _FIELDS
+        if kind == 'movie' and named:
+            properties += ('ratings',)
     result = rpc_result(rpc, 'VideoLibrary.' + method, {field: dbid, 'properties': list(properties)})
     row = result.get(key) if type(result) is dict else None
     if (type(row) is not dict or not _id(row.get(field)) or row[field] != dbid
@@ -79,7 +97,12 @@ def read_local_facts(rpc, *, kind, dbid, title, show_id=None, show_title=None,
     try:
         if not active():
             return None
-        row = _details(rpc, kind, dbid, title)
+        try:
+            row = _details(rpc, kind, dbid, title)
+        except _InvalidParams:
+            if kind != 'movie' or not active():
+                return None
+            row = _details(rpc, kind, dbid, title, named=False)
         if not active():
             return None
         if kind == 'episode' and (
@@ -95,7 +118,8 @@ def read_local_facts(rpc, *, kind, dbid, title, show_id=None, show_title=None,
                 or not math.isfinite(rating) or (rating == 0 and votes is None)):
             rating, votes = None, None
         if kind != 'episode':
-            return LocalFacts(_genres(row.get('genre')), rating, votes, _display(row.get('mpaa')))
+            return LocalFacts(_genres(row.get('genre')), rating, votes, _display(row.get('mpaa')),
+                              _tomatometer(row.get('ratings')) if kind == 'movie' else None)
         try:
             show = _details(rpc, 'show', show_id, show_title, genre_only=True)
         except Exception:

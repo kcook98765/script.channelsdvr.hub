@@ -442,6 +442,7 @@ _ROWS = (
     ('guide_pass_check', 31337, 'Check series pass'),
     ('guide_pass_not_verified', 31338, 'No series pass could be verified for this airing. Nothing changed.'),
     ('guide_kodi_rating', 31328, 'Kodi: {rating}/10'),
+    ('guide_tomatometer', 31520, 'Rotten Tomatoes: {rating}%'),
     ('guide_record_series_pass', 31323, 'Series pass'),
     ('guide_record_this_episode', 31322, 'This episode'),
     ('guide_episodes_unavailable', 31321, 'Could not recheck a single Kodi series for this listing.'),
