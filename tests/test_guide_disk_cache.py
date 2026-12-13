@@ -1,0 +1,109 @@
+import tempfile
+import unittest
+from pathlib import Path
+from threading import Event as Signal
+
+from channels_dvr.guide_cache_refresh import IdleGuideCache, refresh_one
+from channels_dvr.guide_disk_cache import BLOCK,HORIZON,GuideDiskCache,cache_scope
+from channels_dvr.live_loader import DevelopmentConfig
+from channels_dvr.metadata_http import MetadataError
+from channels_dvr.models import ChannelKey, Event
+from test_metadata_repository import FakeClient, guide
+
+NOW=1_800_000_000
+START=NOW-NOW%BLOCK
+LANE=ChannelKey('synthetic','source-a','001')
+CFG=DevelopmentConfig('http://192.0.2.1:8089',namespace='synthetic')
+
+
+class RollingCacheTests(unittest.TestCase):
+    def setUp(self):
+        tmp=tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.store=GuideDiskCache(tmp.name)
+        self.scope=cache_scope(CFG,FakeClient().status,[LANE])
+
+    def test_small_first_and_coverage_distinguishes_missing(self):
+        client=FakeClient()
+        client.windows=[[guide(start=START,title='First block')]]
+        self.assertEqual(refresh_one(self.store,CFG,client,START),(self.scope,START))
+        channels=[('source-a','001')]
+        self.assertEqual(self.store.window(self.scope,START,START+1800,channels)[0][5],'First block')
+        self.assertIsNone(self.store.window(self.scope,START+BLOCK-1800,START+BLOCK+1800,channels))
+        client.windows=[[]]
+        self.assertEqual(refresh_one(self.store,CFG,client,START),(self.scope,START+BLOCK))
+        self.assertEqual(self.store.window(self.scope,START+BLOCK,START+BLOCK+1800,channels),())
+        self.assertIsNone(self.store.window('f'*64,START,START+1800,channels))
+
+    def test_two_weeks_roll_and_refresh_changed_schedule(self):
+        for dt in range(0,HORIZON,BLOCK):
+            item=Event('p',LANE,START+dt,START+dt+1800,'Fixture day ten' if dt==10*86400 else 'Regular')
+            self.store.publish_block(self.scope,START+dt,[item],START)
+        self.assertEqual(len(self.store.coverage(self.scope,START)),56)
+        self.assertIsNone(self.store.next_block(self.scope,START))
+        self.assertEqual(self.store.search(self.scope,'day ten',START)[0][0][3],START+10*86400)
+        tomorrow=START+86400
+        for dt in range(0,86400,BLOCK):
+            b=START+HORIZON+dt
+            self.assertEqual(self.store.next_block(self.scope,tomorrow),b)
+            self.store.publish_block(self.scope,b,[],tomorrow)
+        self.assertEqual(self.store.coverage(self.scope,tomorrow)[0],tomorrow)
+        self.assertEqual(self.store.next_block(self.scope,tomorrow),tomorrow)
+        self.store.publish_block(self.scope,tomorrow,[Event('new',LANE,tomorrow,tomorrow+1800,'Revised')],tomorrow)
+        self.assertEqual(self.store.search(self.scope,'Revised',tomorrow)[0][0][-1],'Revised')
+        self.assertEqual(self.store.next_block(self.scope,tomorrow),tomorrow+BLOCK)
+
+    def test_rollback_on_final_cancellation_and_old_writer(self):
+        old=Event('p',LANE,START,START+1800,'Last good')
+        self.store.publish_block(self.scope,START,[old],START+1)
+        calls=[]
+        def check():
+            calls.append(True)
+            if len(calls)==3:
+                raise RuntimeError('cancelled')
+        with self.assertRaises(RuntimeError):
+            self.store.publish_block(self.scope,START,[Event('new',LANE,START,START+1800,'Rollback')],START+2,check)
+        with self.assertRaises(ValueError):
+            self.store.publish_block(self.scope,START,[],START)
+        self.assertTrue(self.store.search(self.scope,'Last good',START)[0])
+        self.assertFalse(self.store.search(self.scope,'Rollback',START)[0])
+
+    def test_block_split_and_exact_search_overlap(self):
+        client=FakeClient()
+        e=guide(start=START+1800,title='Contains % percent')
+        client.windows=[MetadataError('response_too_large')]+[
+            [e] if 1<=i<5 else [] for i in range(12)]
+        self.assertEqual(refresh_one(self.store,CFG,client,START)[1],START)
+        self.assertEqual(len(client.calls),16)
+        self.assertEqual(len(self.store.search(self.scope,'%',START)[0]),1)
+        self.assertFalse(self.store.search(self.scope,"x' OR 1=1 --",START)[0])
+
+    def test_bookend_change_leaves_existing_file(self):
+        self.store.publish_block(self.scope,START,[],START)
+        previous=self.store.path.read_bytes()
+        class Changed(FakeClient):
+            def verify_status(self):
+                status=super().verify_status()
+                return status if len(self.calls)==1 else dict(status,version='other')
+        with self.assertRaisesRegex(ValueError,'identity changed'):
+            refresh_one(self.store,CFG,Changed(),START)
+        self.assertEqual(previous,self.store.path.read_bytes())
+
+    def test_off_means_no_worker_and_input_cancels_block(self):
+        entered,release=Signal(),Signal()
+        class Slow(FakeClient):
+            def guide_window(self,*args,**kwargs):
+                entered.set()
+                release.wait(5)
+                return []
+        warmer=IdleGuideCache(lambda cfg: Slow())
+        warmer.tick(10,None,None,START,86400)
+        self.assertIsNone(warmer._thread)
+        warmer.tick(11,CFG,str(self.store.path.parent),START,86400)
+        try:
+            self.assertTrue(entered.wait(5))
+            warmer.cancel()
+        finally:
+            release.set()
+            warmer._thread.join(5)
+        self.assertFalse(self.store.path.exists())

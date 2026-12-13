@@ -3806,3 +3806,11 @@ msgstr ""
 msgctxt "#31527"
 msgid "Enter up to three digits."
 msgstr ""
+
+msgctxt "#31528"
+msgid "Experimental two-week Guide cache"
+msgstr ""
+
+msgctxt "#31529"
+msgid "Build a private preview of up to 14 days while Hub is open and idle. The Guide does not read it yet. Off by default."
+msgstr ""

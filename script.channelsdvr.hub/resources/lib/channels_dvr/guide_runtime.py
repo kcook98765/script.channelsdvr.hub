@@ -17,6 +17,7 @@ from . import guide_source_filter
 from .guide import GuideController, Selection
 from .guide_limits import COMPACT_SLOTS, DAY_BATCH, DAY_SLOTS, DAY_SECONDS, SLOT, refresh_interval
 from .guide_fixture_data import FixtureMode
+from .guide_cache_refresh import IdleGuideCache
 from .guide_index import IndexInput, IndexProduct, matches_input
 from .library import LibraryBrowser
 from .live_loader import (DevelopmentConfig, FixtureSubmission, IndexedLoadResult,
@@ -92,6 +93,9 @@ class GuideRuntime:
         self._mode: tuple[str, DevelopmentConfig | None] | None = None
         self._attempted: tuple[int, int, int, int | None, tuple[int, int]] | None = None
         self.latest_status: tuple[StatusObservation, TicketContext] | None = None
+        self._disk_cache = IdleGuideCache()
+        self._disk_profile = None
+        self._next_disk_check = 0.0
 
     def _session(self) -> LiveDataSession | OfflineDataSession:
         return self.window._live_session or self.window.data_session
@@ -324,9 +328,11 @@ class GuideRuntime:
 
     def note_input(self) -> None:
         self._last_input = monotonic()
+        self._disk_cache.cancel()
 
     def automatic_refresh(self) -> None:
         """Refresh once due while Hub is open; no timer or background service."""
+        self.warm_disk_cache()
         tick = monotonic()
         if tick < self._next_auto_check:
             return
@@ -353,6 +359,36 @@ class GuideRuntime:
         # Day rollover opens at Now unless there's a newer visible selection.
         focus = selection if now <= selection < now + DAY_SECONDS else now
         self.request(start if warming else now, focus=focus, background=True)
+
+    def warm_disk_cache(self) -> None:
+        """Opt-in preview only; never changes the currently displayed Guide."""
+        w = self.window
+        tick = monotonic()
+        if tick < self._next_disk_check:
+            return
+        self._next_disk_check = tick+1
+        if (getattr(w, '_closed', False) or w._live_session is None
+                or w.get_setting('experimental_guide_disk_cache') is not True):
+            self._disk_cache.tick(tick, None, None, 0, 0)
+            return
+        config = w._recording_ui._current_config()
+        if config is None:
+            self._disk_cache.tick(tick, None, None, 0, 0)
+            return
+        if (not self.ready or self.context is not None or not w._metadata_loader.work_quiet
+                or w.view not in ('Guide', 'Dashboard') or not w._owns_input()
+                or w._route.parent is not None or tick-self._last_input < 3
+                or (w.view == 'Guide' and w._chrome.guide_region != 'grid')):
+            self._disk_cache.cancel()
+            return
+        if self._disk_profile is None:
+            try:
+                self._disk_profile = w._recording_ui._programme_profile()
+            except (RuntimeError, ValueError):
+                self._next_disk_check = tick+300
+                return
+        self._disk_cache.tick(tick, config, self._disk_profile, w.utc_now(),
+                              refresh_interval(w.get_setting('guide_refresh_hours')))
 
     def fixture(self, mode: FixtureMode) -> None:
         self.latest_status = None
@@ -810,6 +846,7 @@ class GuideRuntime:
         return True
 
     def close(self) -> None:
+        self._disk_cache.cancel()
         self.latest_status = None
         w = self.window
         # Final attachment works even while an ordinary retirement is draining.

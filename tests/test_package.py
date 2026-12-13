@@ -698,6 +698,14 @@ class PackageTests(unittest.TestCase):
                             self.assertIn(ast.unparse(node.args[0]), {"os.path.join(self._profile, DB_NAME)", "uri"})
                             self.assertEqual(next(ast.literal_eval(k.value) for k in node.keywords
                                                   if k.arg == 'isolation_level'), None)
+                    elif path == LIB / 'guide_disk_cache.py' and qualified in {
+                        'p.parent.mkdir', 'operation_storage.sqlite3.connect', 'db.executescript'
+                    }:
+                        self.assertEqual(ast.unparse(node), {
+                            'p.parent.mkdir': 'p.parent.mkdir(parents=True, exist_ok=True)',
+                            'operation_storage.sqlite3.connect': 'sqlite3.connect(uri, uri=True, timeout=0.1)',
+                            'db.executescript': 'db.executescript(SCHEMA)',
+                        }[qualified])
                     elif path == BOOKMARK_STORAGE and qualified in BOOKMARK_WRITES:
                         self.assertEqual(ast.unparse(node), BOOKMARK_WRITES[qualified])
                     elif path == LIB / 'recording_thumbnail.py' and qualified in {

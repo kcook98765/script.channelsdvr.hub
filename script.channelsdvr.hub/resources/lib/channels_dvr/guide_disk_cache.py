@@ -1,0 +1,181 @@
+"""Incremental 14-day preview storage. Never grants DVR action authority."""
+from contextlib import closing, contextmanager
+from hashlib import sha256
+from pathlib import Path
+import json
+from unicodedata import normalize
+
+from .guide_limits import DAY_BATCH as BLOCK, DAY_SECONDS, SLOT
+from .operation_storage import normalize_profile, sqlite3
+
+HORIZON = 14 * DAY_SECONDS
+MAX_ROWS = 8_000
+MAX_BYTES = 128 * 1024 * 1024
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS blocks(
+ start INTEGER PRIMARY KEY, observed INTEGER NOT NULL, scope TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS airings(
+ block INTEGER NOT NULL REFERENCES blocks(start) ON DELETE CASCADE,
+ source TEXT NOT NULL, channel TEXT NOT NULL, program TEXT NOT NULL,
+ start INTEGER NOT NULL, stop INTEGER NOT NULL,
+ title TEXT NOT NULL, synopsis TEXT NOT NULL, search_key TEXT NOT NULL,
+ PRIMARY KEY(block,source,channel,program,start)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS guide_airings_window
+ ON airings(source,channel,start,stop,block);
+"""
+
+
+def _fold(value):
+    return normalize('NFC', ' '.join(value.split()).casefold())
+
+
+def cache_scope(config, status, channel_keys):
+    build = status.get('version')
+    if status.get('identity_verified') is not True or not isinstance(build, str) or not build:
+        raise ValueError('unverified guide identity')
+    identities = sorted({(x.source_id, x.channel_id) for x in channel_keys})
+    parts = (config.origin, config.namespace, build, identities)
+    return sha256(json.dumps(parts, separators=(',', ':')).encode()).hexdigest()
+
+
+def cache_window(now):
+    if type(now) is not int or now < 0:
+        raise ValueError('invalid guide clock')
+    start = now - now % BLOCK
+    return start, start + HORIZON
+
+
+def _scope(scope):
+    if type(scope) is not str or len(scope) != 64 or any(x not in '0123456789abcdef' for x in scope):
+        raise ValueError('invalid cache scope')
+
+
+class GuideDiskCache:
+    """Worker-only. One short transaction per complete, verified block."""
+    def __init__(self, profile):
+        self.path = Path(normalize_profile(profile)) / 'guide-preview-v1.sqlite3'
+
+    @contextmanager
+    def _open(self, write=False):
+        p = self.path
+        if (sqlite3 is None or p.is_symlink() or p.parent.is_symlink()
+                or any(p.with_name(p.name + s).is_symlink() for s in ('-journal','-wal','-shm'))
+                or (p.exists() and (not p.is_file() or p.stat().st_size > MAX_BYTES))):
+            raise ValueError('guide cache unavailable')
+        if write:
+            p.parent.mkdir(parents=True, exist_ok=True)
+        elif not p.is_file():
+            yield None
+            return
+        uri = p.as_uri()+('?mode=rwc' if write else '?mode=ro')
+        with closing(sqlite3.connect(uri, uri=True, timeout=.1)) as db:
+            db.execute('PRAGMA trusted_schema=OFF')
+            db.execute('PRAGMA foreign_keys=ON')
+            if write:
+                size = db.execute('PRAGMA page_size').fetchone()[0]
+                db.execute('PRAGMA max_page_count=%d' % (MAX_BYTES // size))
+                db.executescript(SCHEMA)
+            else:
+                db.execute('PRAGMA query_only=ON')
+                db.execute('BEGIN')
+            yield db
+
+    def next_block(self, scope, now, interval=DAY_SECONDS):
+        """Near-term holes first; then the oldest observation due for refresh."""
+        _scope(scope)
+        first, last = cache_window(now)
+        with self._open() as db:
+            have = {} if db is None else dict(db.execute(
+                'SELECT start,observed FROM blocks WHERE scope=? AND start>=? AND start<?',
+                (scope, first, last)))
+        for b in range(first, last, BLOCK):
+            if b not in have:
+                return b
+        stale = [i for i, when in have.items() if interval and when + interval <= now]
+        return min(stale, key=lambda i:(have[i],i)) if stale else None
+
+    def publish_block(self, scope, block, events, now, check=lambda: None):
+        """Incomplete input, cancellation and a stale writer leave old data intact."""
+        _scope(scope)
+        first, last = cache_window(now)
+        if type(block) is not int or block % BLOCK or not first <= block < last:
+            raise ValueError('out-of-window guide block')
+        rows = {}
+        for i,e in enumerate(events):
+            if i >= MAX_ROWS:
+                raise ValueError('guide block exceeded row budget')
+            if i % 128 == 0:
+                check()
+            end = e.end if e.end is not None else e.start + SLOT
+            if e.start >= block+BLOCK or end <= block:
+                raise ValueError('guide row outside block')
+            key = (e.channel.source_id, e.channel.channel_id, e.id, e.start)
+            description = e.description[:3000]
+            data = (block,*key,end,e.title,description,_fold(e.title+' '+description))
+            if key in rows and rows[key] != data:
+                raise ValueError('conflicting guide row')
+            rows[key] = data
+        check()
+        with self._open(write=True) as db, db:
+            db.execute('BEGIN IMMEDIATE')
+            latest = db.execute('SELECT max(observed) FROM blocks').fetchone()[0]
+            if latest is not None and latest > now:
+                raise ValueError('older guide producer')
+            db.execute('DELETE FROM blocks WHERE scope<>? OR start<? OR start>=?', (scope, first, last))
+            db.execute('DELETE FROM blocks WHERE start=?', (block,))
+            db.execute('INSERT INTO blocks VALUES (?,?,?)', (block, now, scope))
+            db.executemany('INSERT INTO airings VALUES (?,?,?,?,?,?,?,?,?)', rows.values())
+            check()
+
+    def coverage(self, scope, now):
+        _scope(scope)
+        first,last=cache_window(now)
+        with self._open() as db:
+            return () if db is None else tuple(row[0] for row in db.execute(
+                'SELECT start FROM blocks WHERE scope=? AND start>=? AND start<? ORDER BY start',
+                (scope,first,last)))
+
+    def window(self, scope, start, end, channel_keys):
+        """Only covered intervals; None is a cache miss and not an empty Guide."""
+        _scope(scope)
+        if (type(start) is not int or type(end) is not int or start < 0 or not 0 < end-start <= BLOCK
+                or not 1 <= len(channel_keys) <= 24):
+            raise ValueError('invalid cache viewport')
+        out = {}
+        with self._open() as db:
+            if db is None:
+                return None
+            for b in range(start-start%BLOCK,end,BLOCK):
+                if not db.execute('SELECT 1 FROM blocks WHERE start=? AND scope=?',(b,scope)).fetchone():
+                    return None
+                for source,channel in channel_keys:
+                    for row in db.execute(
+                        'SELECT source,channel,program,start,stop,title,synopsis FROM airings '
+                        'WHERE source=? AND channel=? AND block=? AND start<? AND stop>? '
+                        'ORDER BY start,program LIMIT 3001',(source,channel,b,end,start)):
+                        out[row[:4]]=row
+                        if len(out)>3000:
+                            raise ValueError('guide viewport exceeded row budget')
+        return tuple(sorted(out.values(), key=lambda row:(row[:2],row[3],row[2])))
+
+    def search(self, scope, text, now, limit=200):
+        _scope(scope)
+        first,last=cache_window(now)
+        if type(text) is not str or not 1 <= len(text) <= 128 or type(limit) is not int or not 1 <= limit <= 200:
+            raise ValueError('invalid guide cache search')
+        term=_fold(text)
+        if not term:
+            return (), False
+        with self._open() as db:
+            if db is None:
+                return (), False
+            rows=db.execute(
+                'SELECT a.source,a.channel,a.program,a.start,max(a.stop),a.title FROM airings a '
+                'JOIN blocks b ON a.block=b.start WHERE b.scope=? AND b.start>=? AND b.start<? '
+                'AND a.stop>? AND a.start<? AND instr(a.search_key,?)>0 '
+                'GROUP BY a.source,a.channel,a.program,a.start '
+                'ORDER BY a.start,a.source,a.channel,a.program LIMIT ?',
+                (scope,first,last,now,now+HORIZON,term,limit+1)).fetchall()
+        return tuple(rows[:limit]), len(rows)>limit

@@ -22,6 +22,11 @@
           <default>false</default>
           <control type="toggle"/>
         </setting>
+        <setting id="experimental_guide_disk_cache" type="boolean" label="31528" help="31529">
+          <level>2</level>
+          <default>false</default>
+          <control type="toggle"/>
+        </setting>
         <setting id="ShowDeveloperTools" type="boolean" label="30101" help="30102">
           <level>0</level>
           <default>false</default>
