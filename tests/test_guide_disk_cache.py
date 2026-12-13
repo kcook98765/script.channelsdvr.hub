@@ -145,3 +145,26 @@ class RollingCacheTests(unittest.TestCase):
         self.assertIsNone(self.store.page(self.scope,START+1800,START+BLOCK+1800,START))
         self.assertIsNone(self.store.page('f'*64,START,START+BLOCK,START))
         self.assertEqual(self.store.page(self.scope,START,START+BLOCK,START),())
+
+    def test_incomplete_cache_uses_normal_live_loader(self):
+        from unittest.mock import patch
+        from channels_dvr.guide_archive_page import ArchiveSource
+        from channels_dvr.live_loader import MetadataLoader, MetadataSubmission, _Intent
+        from channels_dvr.models import Channel
+        client=FakeClient()
+        client.windows=[[guide(start=START,title='Fresh listing')]]
+        config=CFG
+        scope=ArchiveSource(str(self.store.path.parent),client.status['version'],
+                            (Channel(LANE,'101','Synthetic'),),START)
+        token=MetadataSubmission(1,1,object(),object(),1)
+        intent=_Intent(1,config,START,1,token,archive=scope)
+        loader=MetadataLoader(lambda _:client)
+        try:
+            with patch.object(loader,'_check_prepare'), patch.object(loader,'_check'):
+                result=loader._load(intent)
+            self.assertIsNone(result.archive)
+            self.assertIsNotNone(result.snapshot)
+            self.assertEqual(result.index_product.events[0].title,'Fresh listing')
+            self.assertIn(('guide',START,1800),client.calls)
+        finally:
+            loader.close()
