@@ -85,7 +85,7 @@ switches between **Recording rules** and **Recording options**. Select a field
 and comparison, enter its value, and apply the condition without leaving the
 window. The options pane uses native stepped sliders for start padding, end
 padding and the recording limit, and a native switch for re-recording. The
-right pane shows the DVR's read-only match results in a scrollable Kodi list.
+right pane shows estimates from the loaded Guide in a scrollable Kodi list.
 Edits that change the conditions clear the previous preview as stale.
 
 Advanced exact-title creation and editing use this same workspace. **Review
@@ -97,51 +97,20 @@ In Settings, Save is disabled for the entire draft.
 
 ## Release preview scope
 
-The Advanced workspace in the 0.3.14 release candidate only estimates matches
+The Advanced workspace in 0.3.14 only estimates matches
 from already-loaded Guide data. One exact or literal-contains title, optional
 channel and New-only condition are supported. Other rules are not evaluated;
 use the Channels web editor to preview them. A stale connection drops local
 results. The workspace makes no DVR match request and does not claim parity.
 
-## DVR match preview for arbitrary drafts (development research only)
+## On-server matching research (not used by this release)
 
-With a simulated, connected DVR and all pass write permissions disabled, open
-**Settings → Maintenance → Try pass editor**. Choose **Advanced
-pass**, add one or more filters under **Edit condition**, then choose **Preview
-matches on DVR**. The draft is bound to the connection active when it opens.
-After a connection change, reopen the draft to preview against the new DVR.
-Back dismisses the loading dialog or the results and returns to the draft.
-
-The fake backend should observe `GET /status` followed by one `POST
-/dvr/rules/test` for a valid explicit preview. The POST carries every condition
-from `EQ`, `NE`, `GT`, `LT`, `IN`, and `NI` with its original value shape. The
-test rejects unsupported fields, operator combinations, and values before
-sending a request. Name, recording options, and pass identity stay local.
-Return `[]` for zero matches or an array of simulated airings with `Title`,
-`Time`, `Duration`, `Channels` and/or `Channel`, and `OriginalDate` where
-available. Airtimes use the Hub's time format. Channel identifiers and
-original air dates come from the DVR reply.
-
-The result shows the earliest 24 returned airings and up to 16 channel
-identifiers per airing. The view flags these display caps and missing end
-times or channel details. The response limits are 4 MiB and 1,000 airings.
-Malformed replies and failed reads produce an error without a match count.
-The loading dialog is cancellable and stops waiting after 12 seconds. A request
-already dispatched can finish on its worker, and Hub discards the late result.
-Counts describe only the DVR's reply for those conditions. Options such as
-recording limits and retention are outside the match test.
-
-The offline suite exercises the Settings route through simulated Kodi controls
-and HTTP responses. It checks exact mixed comparisons, scalar and list shapes,
-unchanged drafts, timeout and size bounds, malformed results, cancellation during
-status, and stale results after a connection change. It also exercises the
-existing live-scope code with simulated backends.
-
-A disposable Kodi 21.3 check also entered the Settings draft, applied
-**Title Contains Copper**, and showed the fixture's matches in Kodi's native
-viewer. Back returned to the intact draft. The isolated backend accepted exactly
-one matcher POST and no pass writes. This verifies the native interaction,
-not the matcher on a production DVR.
+A prior experimental build tested a read-only Channels matcher with explicit
+user action. It checked the full validated condition map without saving a pass.
+That flow is not available from the released workspace. It remains a
+development reference while connection lifetime and provider compatibility
+are reviewed. The 0.3.14 native fixture confirmed loaded results with no
+matcher POST and no pass writes.
 
 ## Native web editor parity
 
@@ -159,8 +128,8 @@ a separate Kodi regex matcher or invent a new endpoint.
 | --- | --- |
 | Series, Team, exact Advanced creation and supported scope edits | Pass Studio consolidates the reviewed Team/Advanced create and managed scope flows. Guide-based Series creation still uses its verified existing path. |
 | Name, padding, episode mode, channel, retention, limit, re-record | Preserve existing qualified writes. The advanced draft can stage native options. Keep transitions can move recordings to Trash and need their own explicitly authorized and verified write behavior. |
-| All native condition fields and combined conditions | The advanced draft uses native comparison labels and previews the entire validated condition set together. Smart Rule shorthand and persistence remain pending. |
-| Upcoming matches | Common rules use the bounded local Guide preview. The Settings draft calls the DVR's non-mutating matcher on request. |
+| All native condition fields and combined conditions | The advanced draft uses native comparison labels. Complex conditions go to the Channels web editor for preview; Kodi does not silently drop them. |
+| Upcoming matches | Common rules and the Settings draft use the bounded local Guide preview; complex conditions are not evaluated by Kodi. |
 | Pause, resume, priority and Delete | Keep the existing separate actions and confirmations. Priority and deletion are not editable side effects of saving a rule. |
 
 ## Next parity checks before opening any new write scope

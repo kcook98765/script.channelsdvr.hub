@@ -41,6 +41,8 @@ and use **Install from zip file**. Do not install GitHub’s automatic source ar
 
 ## What's new in 0.3.13 Alpha
 
+0.3.13 was a GitHub-only prerelease. Its experimental direct DVR draft preview was superseded by 0.3.14.
+
 - Simpler Dashboard and grouped Settings, one shared Search that starts in the appropriate category, and Back that restores the previous airing, row or tile.
 - Fewer pauses when Guide scrolling crosses the visible rows or time window. Compact airtimes, a larger station logo, and matched Kodi info opens in front of the Guide.
 - All seven themes show bundled Kodi Guide screenshots with sample listings. Stronger focus outlines, subtle backdrops and lightly rounded detail panels improve readability.
