@@ -13,7 +13,7 @@ from channels_dvr.models import ChannelKey, Recording
 from channels_dvr.library import LibraryBrowser
 from channels_dvr.playback_descriptors import (PlaybackError, PlaybackSelection,
     PlaybackDescriptor, LibraryRecording, component, media_url, recording_url, live_url,
-    m3u, admit_activity)
+    m3u)
 from channels_dvr.playback_http import PlaybackMetadataClient
 from channels_dvr.playback_worker import PlaybackWorker
 
@@ -27,7 +27,6 @@ MEDIA = ORIGIN + '/devices/ANY/channels/28.1/stream.mpg?codec=copy&format=ts'
 PLAYLIST = ('#EXTM3U\n#EXTINF:-1 channel-id="28.1" tvg-chno="28.1" tvg-id="external-guide-id",PBS\n' + MEDIA + '\n').encode()
 FILE = dict(ID='file-A', Completed=True, Processed=True, Duration=148.271466, Airing=dict(ProgramID='p'))
 EPISODES = [dict(id='file-A', program_id='p')]
-ACTIVITY = dict(streams=[], recordings=[], workers=[], other=[], queues={'processor': 0})
 
 
 def record(**changes):
@@ -160,15 +159,6 @@ class Descriptors(unittest.TestCase):
             with self.subTest(length=len(wire)), self.assertRaises(PlaybackError):
                 m3u(wire)
 
-    def test_busy_activity_never_infers_capacity_from_tunercount(self):
-        admit_activity(ACTIVITY)
-        for key in ('streams', 'recordings', 'workers', 'other', 'queues'):
-            bad = dict(ACTIVITY, **{key: {'processor': 1} if key == 'queues' else [{}]})
-            with self.assertRaises(PlaybackError):
-                admit_activity(bad)
-        with self.assertRaises(PlaybackError):
-            admit_activity(dict(ACTIVITY, queues={'processor': False}))
-
     def test_library_typed_leaf_lookup_never_parses_row_id(self):
         item = record()
         browser = LibraryBrowser((item, record(id='other', provenance='import', created=99)))
@@ -254,12 +244,12 @@ class MetadataTransport(unittest.TestCase):
                 PlaybackMetadataClient(CONFIG, opener=opener).prepare(replace(selection(), resume=True), 'attempt')
             self.assertEqual(caught.exception.code, 'resume_unavailable')
 
-    def test_live_prepare_six_metadata_gets_native_url_unopened(self):
+    def test_live_prepare_does_not_check_global_activity_or_open_stream(self):
         for source in ('ANY', KEY.source_id):
             with self.subTest(source=source):
                 playlist = PLAYLIST.replace(b'/devices/ANY/', f'/devices/{source}/'.encode())
                 opener = Opener([status(), Response(PUBLIC), Response(DEVICES),
-                    Response(playlist, 'audio/x-mpegurl'), Response(ACTIVITY), status()])
+                    Response(playlist, 'audio/x-mpegurl'), status()])
                 descriptor = PlaybackMetadataClient(CONFIG, opener=opener).prepare(selection('live'), 'live-attempt')
                 self.assertEqual(descriptor.url, MEDIA.replace('/devices/ANY/', f'/devices/{source}/'))
                 self.assertIs(descriptor.source_pinned, source != 'ANY')
@@ -267,8 +257,10 @@ class MetadataTransport(unittest.TestCase):
                 self.assertEqual(descriptor.live_scope.build, '2026.10.24.0621')
                 self.assertTrue(descriptor.live_scope.matches(KEY, descriptor.source_pinned))
                 self.assertEqual(descriptor.availability, 'UNKNOWN')
-                self.assertEqual(len(opener.requests), 6)
-                self.assertFalse(any('/stream.mpg' in r[0] for r in opener.requests))
+                self.assertEqual([r[0][len(ORIGIN):] for r in opener.requests],[
+                    '/status','/api/v1/channels','/devices',
+                    '/devices/ANY/channels.m3u?format=ts&codec=copy','/status'])
+                self.assertTrue(all(r[1]=='GET' for r in opener.requests))
 
     def test_named_404_missing_no_public_or_media_follow(self):
         opener = Opener([status(), HTTPError(ORIGIN, 404, 'secret', Message(), io.BytesIO())])

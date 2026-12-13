@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.23 Alpha (private candidate)
+
+- Remove the DVR-wide busy veto from Watch. Channels DVR decides whether to start the requested live stream, after explicit confirmation and channel revalidation. Hub does not evict other activity or automatically retry.
+
 ## 0.3.22 Alpha (private candidate)
 
 - Use the persistent cache for normal Guide browsing. Days ahead defaults to 3 and can be set from 2 through 14.

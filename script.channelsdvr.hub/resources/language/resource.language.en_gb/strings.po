@@ -1908,7 +1908,7 @@ msgid "The DVR chooses the source (ANY); the selected guide source is not pinned
 msgstr ""
 
 msgctxt "#30707"
-msgid "Shared tuner availability is UNKNOWN. Empty DVR activity does not prove a free shared tuner. Confirm only if you know capacity is free. Never stop or evict other use.\n\n{source}\n\nWatch this channel LIVE NOW? This does not play the selected past/future programme from its beginning."
+msgid "Channels DVR decides whether this channel can start. Hub does not stop other streams or recordings, and it will not retry automatically.\n\n{source}\n\nWatch this channel LIVE NOW? This does not play the selected past/future programme from its beginning."
 msgstr ""
 
 msgctxt "#30708"
@@ -1924,7 +1924,7 @@ msgid "Live confirmation expired. Choose Watch selected channel LIVE NOW again t
 msgstr ""
 
 msgctxt "#30712"
-msgid "Channel: {channel}\nYes checks this same channel again before tuning. No does not tune. Confirmation is one use and lasts up to five minutes. Shared tuner availability remains UNKNOWN."
+msgid "Channel: {channel}\nYes checks this same channel again before tuning. No does not tune. Confirmation is one use and lasts up to five minutes. Channels DVR decides stream availability."
 msgstr ""
 
 msgctxt "#30713"

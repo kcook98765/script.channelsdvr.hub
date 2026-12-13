@@ -20,7 +20,7 @@ from .pass_browser import display_text
 class PlaybackError(Exception):
     """Closed diagnostic code only; never propagate URLs/response/exception text."""
     def __init__(self, code='metadata_rejected'):
-        self.code = code if code in {'metadata_rejected', 'file_missing', 'busy',
+        self.code = code if code in {'metadata_rejected', 'file_missing',
             'cancelled', 'timeout', 'network_error', 'unsupported_build', 'resume_unavailable'} else 'metadata_rejected'
         super().__init__(self.code)
 
@@ -294,15 +294,3 @@ def live_label(key, channels):
     require(number is not None)
     name = label(matches[0].get('name'))
     return display_text(number + (' ' + name if name and name != number else ''), 512)
-
-
-def admit_activity(activity):
-    """Conservative DVR-only BUSY gate. Empty is NOT shared hardware availability."""
-    require(type(activity) is dict)
-    for name in ('streams', 'recordings', 'workers', 'other'):
-        if rows(activity.get(name), 4096):
-            raise PlaybackError('busy')
-    queues = activity.get('queues')
-    require(type(queues) is dict and len(queues) <= 256)
-    if any(type(v) is not int or v != 0 for v in queues.values()):
-        raise PlaybackError('busy')

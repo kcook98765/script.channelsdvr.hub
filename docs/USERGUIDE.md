@@ -111,7 +111,7 @@ return to Dashboard and stale statistics with automatic refresh disabled still w
   hand an eligible completed DVR recording or advertised live channel to Kodi's
   native player after fresh checks. Imported or unknown-provenance entries are
   not automatically eligible for DVR playback.
-- Live tuning requires separate consent when shared tuner availability is unknown.
+- Watch asks for confirmation and rechecks the selected channel. Channels DVR decides whether the channel can start; unrelated DVR activity does not block the attempt in Hub. Hub does not stop another stream or recording, and does not retry automatically.
   Channels DVR may use another available source; a guide selection does not prove
   a particular tuner is free or will be used.
 - In Kodi's add-on settings under **Playback**, **Start video in background**
