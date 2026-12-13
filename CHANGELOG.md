@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.3.26 Alpha (private candidate)
+## 0.3.26 Alpha
 
 - Keep recording and Scheduled artwork with their own accepted DVR listings, so a failed unrelated feed no longer strips their artwork.
 - Show available unsigned poster references for the focused saved Guide listing. Older cached listings keep working and gain references as they refresh. No bulk image downloads.

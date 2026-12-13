@@ -1,15 +1,15 @@
 # Channels DVR Hub for Kodi
 
-**0.3.20 Alpha · Unofficial Kodi Program add-on**
+**0.3.26 Alpha · Unofficial Kodi Program add-on**
 
 Channels DVR Hub connects Kodi to your existing Channels DVR. It provides a
 Dashboard, a full-screen Guide, recording browsing, scheduling and pass
 management, Search, and Settings. The same ZIP was tested on Kodi 19.5 Matrix,
 20.5 Nexus, 21.3 Omega and 22.0 Piers RC2 in disposable Linux profiles with
 synthetic Guide data. Prior versions also used a disposable Channels DVR and
-generated test media. These checks do not qualify every DVR build, tuner, or
-Kodi platform. Use a secondary DVR where
-practical and verify changes there.
+generated test media. In 0.3.26, the changed live Watch flow was tested with
+generated media in an isolated fixture, not on a production DVR or Shield.
+Use a secondary DVR where practical.
 
 [Changelog](CHANGELOG.md) · [Known limitations](docs/LIMITATIONS.md) ·
 [User guide](docs/USERGUIDE.md) · [Report a reproducible issue](https://github.com/kcook98765/script.channelsdvr.hub/issues)
@@ -20,10 +20,10 @@ practical and verify changes there.
 
 | Kodi version tested | In kcook-lab-repo | Manual ZIP |
 | --- | --- | --- |
-| 19.5 Matrix | 0.3.20 Alpha | 0.3.20 Alpha |
-| 20.5 Nexus | 0.3.20 Alpha | 0.3.20 Alpha |
-| 21.3 Omega | 0.3.20 Alpha | 0.3.20 Alpha |
-| 22.0 Piers RC2 | 0.3.20 Alpha | 0.3.20 Alpha |
+| 19.5 Matrix | 0.3.26 Alpha | 0.3.26 Alpha |
+| 20.5 Nexus | 0.3.26 Alpha | 0.3.26 Alpha |
+| 21.3 Omega | 0.3.26 Alpha | 0.3.26 Alpha |
+| 22.0 Piers RC2 | 0.3.26 Alpha | 0.3.26 Alpha |
 
 ### Recommended: install from kcook-lab-repo
 
@@ -35,14 +35,21 @@ expected update does not appear, choose **Check for updates** on the
 repository's information screen. The Kodi repository supplies future updates
 once your Kodi version is listed.
 
-### Alternative: install the 0.3.20 Alpha ZIP from GitHub
+### Alternative: install the 0.3.26 Alpha ZIP from GitHub
 
-Download [script.channelsdvr.hub-0.3.20.zip](https://github.com/kcook98765/script.channelsdvr.hub/releases/download/v0.3.20-alpha/script.channelsdvr.hub-0.3.20.zip)
+Download [script.channelsdvr.hub-0.3.26.zip](https://github.com/kcook98765/script.channelsdvr.hub/releases/download/v0.3.26-alpha/script.channelsdvr.hub-0.3.26.zip)
 from the release page and leave it zipped. Do not use GitHub's automatic
 **Source code** archive. In Kodi, choose **Settings → Add-ons → Install from
 zip file**, then select the downloaded ZIP. Kodi may ask you to enable
 **Unknown sources**. Open Channels DVR Hub from **Add-ons → Program add-ons**.
 For another manual update, repeat with the newer add-on ZIP.
+
+## What's new in 0.3.26 Alpha
+
+- The Guide keeps a rolling local cache with **Days ahead** settable from 2 to 14 (default 3). Near-term listings open first; future listings fill in the background.
+- Watch still confirms the selected channel, but Channels DVR now decides whether it can start the stream.
+- **Add-on preferences** is on the main Settings grid. Recordings has a taller details pane and no connection banner.
+- Recording and Scheduled artwork no longer depends on the other feed succeeding; eligible saved Guide artwork loads for the focused programme only.
 
 ## What's new in 0.3.20 Alpha
 
