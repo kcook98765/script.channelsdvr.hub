@@ -5,6 +5,8 @@ from pathlib import Path
 import json
 from unicodedata import normalize
 
+from .artwork import event_key
+from .artwork_refs import cache_poster_reference
 from .guide_limits import DAY_BATCH as BLOCK, DAY_SECONDS, SLOT
 from .operation_storage import normalize_profile, sqlite3
 
@@ -33,6 +35,14 @@ CREATE TABLE IF NOT EXISTS airings(
  start INTEGER NOT NULL, stop INTEGER NOT NULL,
  title TEXT NOT NULL, synopsis TEXT NOT NULL, search_key TEXT NOT NULL,
  PRIMARY KEY(block,source,channel,program,start)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS airing_art(
+ block INTEGER NOT NULL,
+ source TEXT NOT NULL, channel TEXT NOT NULL, program TEXT NOT NULL,
+ start INTEGER NOT NULL, poster TEXT NOT NULL,
+ PRIMARY KEY(block,source,channel,program,start),
+ FOREIGN KEY(block,source,channel,program,start)
+   REFERENCES airings(block,source,channel,program,start) ON DELETE CASCADE
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS guide_airings_window
  ON airings(source,channel,start,stop,block);
@@ -130,13 +140,14 @@ class GuideDiskCache:
         stale = [i for i, when in have.items() if interval and when + interval <= now]
         return min(stale, key=lambda i:(have[i],i)) if stale else None
 
-    def publish_block(self, scope, block, events, now, check=lambda: None):
+    def publish_block(self, scope, block, events, now, check=lambda: None, *, art=None):
         """Incomplete input, cancellation and a stale writer leave old data intact."""
         _scope(scope)
         first, last = cache_window(now,self.days)
         if type(block) is not int or block % BLOCK or not first <= block < last:
             raise ValueError('out-of-window guide block')
         rows = {}
+        posters = {}
         for i,e in enumerate(events):
             if i >= MAX_ROWS:
                 raise ValueError('guide block exceeded row budget')
@@ -153,6 +164,9 @@ class GuideDiskCache:
             if key in rows and rows[key] != data:
                 raise ValueError('conflicting guide row')
             rows[key] = data
+            ref = cache_poster_reference(art.references.get(event_key(e))) if art else ''
+            if ref:
+                posters[key] = (block, *key, ref)
         check()
         with self._open(write=True) as db, db:
             db.execute('BEGIN IMMEDIATE')
@@ -163,6 +177,7 @@ class GuideDiskCache:
             db.execute('DELETE FROM blocks WHERE start=?', (block,))
             db.execute('INSERT INTO blocks VALUES (?,?,?)', (block, now, scope))
             db.executemany('INSERT INTO airings VALUES (?,?,?,?,?,?,?,?,?)', rows.values())
+            db.executemany('INSERT INTO airing_art VALUES (?,?,?,?,?,?)', posters.values())
             check()
 
     def coverage(self, scope, now):
@@ -196,7 +211,7 @@ class GuideDiskCache:
                             raise ValueError('guide viewport exceeded row budget')
         return tuple(sorted(out.values(), key=lambda row:(row[:2],row[3],row[2])))
 
-    def page(self, scope, start, end, now, check=lambda: None):
+    def page(self, scope, start, end, now, check=lambda: None, *, include_art=False):
         """Load at most two adjacent blocks, deduped, within the rolling window."""
         _scope(scope)
         first,last=cache_window(now,self.days)
@@ -211,19 +226,28 @@ class GuideDiskCache:
         with self._open() as db:
             if db is None:
                 return None
+            # Existing cache files remain usable until a normal refresh adds the table.
+            has_art = include_art and db.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='airing_art'").fetchone()
+            fields = 'a.source,a.channel,a.program,a.start,a.stop,a.title,a.synopsis'
+            join = ''
+            if has_art:
+                fields += ',substr(i.poster,1,513)'
+                join = (' LEFT JOIN airing_art AS i ON i.block=a.block AND i.source=a.source'
+                        ' AND i.channel=a.channel AND i.program=a.program AND i.start=a.start')
             for b in range(start-start%BLOCK,end,BLOCK):
                 check()
                 if not db.execute('SELECT 1 FROM blocks WHERE start=? AND scope=? AND observed BETWEEN ? AND ?',
                                   (b,scope,max(0,now-2*DAY_SECONDS),now)).fetchone():
                     return None
-                rows=db.execute('SELECT source,channel,program,start,stop,title,synopsis FROM airings '
-                    'WHERE block=? AND start<? AND stop>? LIMIT ?', (b,end,start,MAX_ROWS+1))
+                rows=db.execute('SELECT '+fields+' FROM airings AS a'+join+
+                    ' WHERE a.block=? AND a.start<? AND a.stop>? LIMIT ?', (b,end,start,MAX_ROWS+1))
                 for i,row in enumerate(rows):
                     if i%128==0:
                         check()
                     if i>=MAX_ROWS:
                         raise ValueError('cached page block exceeded row budget')
-                    out[row[:4]]=row
+                    out[row[:4]]=row if not include_art or has_art else (*row, '')
         check()
         return tuple(out.values())
 

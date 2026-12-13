@@ -59,6 +59,7 @@ class Event:
     content_rating: str = ""
     quality_rating: float | None = None
     facts: AiringFacts = field(default_factory=AiringFacts, compare=False, repr=False)
+    archive_art: str = field(default="", compare=False, repr=False)
 
 
 @dataclass(frozen=True)

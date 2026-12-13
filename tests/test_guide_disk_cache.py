@@ -35,6 +35,34 @@ class RollingCacheTests(unittest.TestCase):
         self.assertEqual(self.store.window(self.scope,START+BLOCK,START+BLOCK+1800,channels),())
         self.assertIsNone(self.store.window('f'*64,START,START+1800,channels))
 
+    def test_cached_poster_is_exact_bounded_and_persists_without_image_requests(self):
+        from channels_dvr.guide_archive_page import ArchiveSource, read_page
+        from channels_dvr.models import Channel
+        from channels_dvr.operation_storage import sqlite3
+        g = guide(start=START, duration=1800)
+        g['Airings'][0]['Image'] = 'https://images.example/cache.jpg'
+        signed = guide(start=START+1800, duration=1800)
+        signed['Airings'][0]['Image'] = 'https://images.example/hidden.jpg?secret=x'
+        action = guide(start=START+3600, duration=1800)
+        action['Airings'][0]['Image'] = '/dvr/files/1/hls'
+        client=FakeClient()
+        client.windows=[[g, signed, action]]
+        refresh_one(self.store,CFG,client,START)
+        source=ArchiveSource(str(self.store.path.parent), client.status['version'],
+                             (Channel(LANE,'07.1','Synthetic'),), START)
+        def art():
+            events, _ = read_page(CFG,source,START,lambda:None)
+            return {e.start:e.archive_art for e in events}
+        self.assertEqual(art(), {START:'https://images.example/cache.jpg',
+                                 START+1800:'', START+3600:''})
+        self.assertNotIn(b'secret=x', self.store.path.read_bytes())
+        # Old v1 caches have the same rows but no image table.
+        with sqlite3.connect(self.store.path) as db:
+            db.execute('DROP TABLE airing_art')
+        self.assertEqual(art(), {START:'', START+1800:'', START+3600:''})
+        with self.store._open(write=True) as db:
+            self.assertEqual(db.execute('SELECT count(*) FROM airing_art').fetchone(), (0,))
+
     def test_two_weeks_roll_and_refresh_changed_schedule(self):
         for dt in range(0,HORIZON,BLOCK):
             item=Event('p',LANE,START+dt,START+dt+1800,'Fixture day ten' if dt==10*86400 else 'Regular')

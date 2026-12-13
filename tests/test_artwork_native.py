@@ -336,6 +336,15 @@ class GuideArtworkOwnerTests(unittest.TestCase):
         self.assertEqual(logo.values['setVisible'], (False,))
         self.assertEqual(controls[120].values['setPosition'], (88, ROW_TOP + ROW_STATION_NAME_Y))
         self.assertEqual(preview.values['setImage'], ('http://192.0.2.10:8089/programme-two',))
+        runtime.cached_display = True
+        chosen = replace(other, archive_art='/cached-poster.jpg')
+        art.update(guide_preview=False)
+        art.draw(gui)
+        self.assertFalse(preview.values['setVisible'][0])
+        art.update()
+        art.draw(gui)
+        self.assertEqual(preview.values['setImage'], ('http://192.0.2.10:8089/cached-poster.jpg',))
+        chosen = other
         runtime.ready = False
         self.assertTrue(art.poll())
         self.assertIsNone(art.ready(event_key(other)))

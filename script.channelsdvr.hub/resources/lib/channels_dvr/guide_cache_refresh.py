@@ -1,4 +1,5 @@
 """Advance one bounded six-hour block on an admitted read-only client."""
+from .artwork import ArtBuilder
 from .guide_disk_cache import BLOCK, MAX_ROWS, cache_scope
 from .guide_limits import DAY_SECONDS, SLOT
 from .metadata_http import MetadataError
@@ -27,12 +28,14 @@ def refresh_one(cache, config, client, now, *, interval=DAY_SECONDS, check=lambd
     if block is None:
         return scope, None
 
+    art = ArtBuilder()
+
     def rows(start, duration):
         check()
         payload = client.guide_window(start, duration=duration)
         check()
         normalized = guide_window(payload, full.items, client.namespace, start,
-                                  duration=duration, require_station=True)
+                                  duration=duration, art=art, require_station=True)
         if normalized.state not in _OK:
             raise ValueError('guide range incomplete')
         return tuple(e for e in normalized.items if e.channel in visible)
@@ -52,7 +55,7 @@ def refresh_one(cache, config, client, now, *, interval=DAY_SECONDS, check=lambd
     if client.verify_status() != status:
         raise ValueError('guide identity changed')
     check()
-    cache.publish_block(scope,block,events,now,check)
+    cache.publish_block(scope,block,events,now,check,art=art.freeze())
     return scope, block
 
 

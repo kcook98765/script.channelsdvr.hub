@@ -1,4 +1,5 @@
 """Worker-only bridge from local preview rows to a bounded Guide index."""
+from .artwork_refs import cache_poster_reference
 from .guide_disk_cache import BLOCK, MAX_DAYS, GuideDiskCache, browse_until, cache_scope
 from .models import Event
 from .python_compat import dataclass
@@ -24,16 +25,17 @@ def read_page(config, source, start, check):
         return None
     scope = cache_scope(config, {'identity_verified': True, 'version': source.version}, keys.values())
     cache = GuideDiskCache(source.profile,source.days)
-    rows = cache.page(scope, start, stop, source.now, check)
+    rows = cache.page(scope, start, stop, source.now, check, include_art=True)
     if rows is None:
         return None
     events=[]
-    for i, (device, channel, program, begin, end, title, description) in enumerate(rows):
+    for i, (device, channel, program, begin, end, title, description, poster) in enumerate(rows):
         if i % 128 == 0:
             check()
         key = keys.get((device,channel))
         if key is not None:
-            events.append(Event(program,key,begin,end,title,description))
+            events.append(Event(program,key,begin,end,title,description,
+                                archive_art=cache_poster_reference(poster)))
     return tuple(events), (start, stop)
 
 

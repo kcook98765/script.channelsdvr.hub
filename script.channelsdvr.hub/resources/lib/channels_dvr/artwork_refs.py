@@ -77,6 +77,24 @@ def resolve_reference(origin: str, reference: object) -> str | None:
         return None
 
 
+def cache_poster_reference(ref):
+    """Only unsigned image references; never persist queries or credentials."""
+    if not _plain(ref) or len(ref.encode('utf-8')) > 512 or '?' in unquote(ref):
+        return ''
+    try:
+        # Saved rows must not point to arbitrary DVR actions or stream routes.
+        parts = urlsplit(ref)
+        path = unquote(parts.path)
+        if (path.startswith('//') or any(seg in ('.', '..') for seg in path.split('/'))
+                or not path.lower().endswith(('.jpg', '.jpeg', '.png', '.webp', '.gif'))):
+            return ''
+        if ref.startswith('/') and not ref.startswith('//'):
+            return ref
+        return ref if parts.scheme.lower() == 'https' and _http(ref) else ''
+    except ValueError:
+        return ''
+
+
 def first_reference(origin: str, candidates: tuple[str, ...]) -> str | None:
     """Fallback is only for missing/invalid references, never asynchronous decode."""
     for candidate in candidates:

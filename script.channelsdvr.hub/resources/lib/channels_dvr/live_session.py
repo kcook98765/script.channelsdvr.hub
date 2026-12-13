@@ -144,6 +144,7 @@ class LiveDataSession:
         self._catalog_epoch = object()
         self._index_ticket = object()
         self.artwork = ArtInventory()
+        self._media_art = {}
         self.summaries: dict[str, ResourceSummary] = {}
 
     @property
@@ -306,6 +307,7 @@ class LiveDataSession:
                 # New-version partial data must not be mixed into an old query.
                 # Keep old age/items as stale, revoke every old positive origin.
                 self._version_blocked = True
+                self._media_art.clear()
                 self._catalog_epoch = object()
                 state = (snapshot.channels.state if not self._positive(snapshot.channels)
                          else snapshot.events.state)
@@ -341,8 +343,17 @@ class LiveDataSession:
                                 and channel_view.updated_at == now)
             if channel_accepted:
                 self._catalog_epoch = object()
-            self._update(self._recordings, self._recordings_query, snapshot.recordings, now)
+            recordings_view = self._update(self._recordings, self._recordings_query, snapshot.recordings, now)
             jobs_view = self._update(self._jobs, self._jobs_query, snapshot.jobs, now)
+            # Pair each artwork inventory with the exact accepted DTO tuple. A
+            # different feed or rejected partial page cannot replace that pair.
+            if not self._version_blocked:
+                for view_name, batch, accepted in (
+                        ('Recordings', snapshot.recordings, recordings_view),
+                        ('DVR', snapshot.jobs, jobs_view)):
+                    if (self._positive(batch) and accepted.items is batch.items
+                            and accepted.updated_at == now):
+                        self._media_art[view_name] = (accepted.items, snapshot.artwork)
             view = self._update(window.cache, window.query, snapshot.events, now, ttl=self._event_ttl)
             if view.state in _SUCCESS:
                 window.warnings = self._safe_warnings(snapshot.events.warnings)
@@ -364,13 +375,20 @@ class LiveDataSession:
                                     if _integer(result.request_count) else 0)
         self._loading = False
         self._sync_repository(now)
-        # Bind optional sidecar ONLY to this accepted result/session, never to a
-        # cached stale fallback or new-version partial response. No art completion
-        # calls apply(), rebuilds tuples/indexes, or renews metadata TTL.
         self.artwork = (snapshot.artwork if snapshot is not None and not self._version_blocked
-            and all(self._positive(batch) for batch in (snapshot.channels, snapshot.events,
-                snapshot.recordings, snapshot.jobs)) else ArtInventory())
+            and self._positive(snapshot.channels) and self._positive(snapshot.events)
+            else ArtInventory())
         return True
+
+    def media_artwork(self, view_name):
+        if self._closed or self._version_blocked:
+            return None
+        pair = self._media_art.get(view_name)
+        if pair is None:
+            return None
+        items = (self._repository.recordings if view_name == 'Recordings'
+                 else self._repository.jobs)
+        return pair[1] if items is pair[0] else None
 
     @property
     def _event_ttl(self):
@@ -388,6 +406,7 @@ class LiveDataSession:
         on the new scope have no old-version positive fallback.
         """
         self._version = version
+        self._media_art.clear()
         self.summaries.clear()
         self._scope = (("namespace", self._namespace), ("version", version))
         self._channels_query = Query('channels', self._scope)
@@ -537,6 +556,7 @@ class LiveDataSession:
         self._closed = True
         self._loading = False
         self.artwork = ArtInventory()
+        self._media_art.clear()
 
     def cached_event_refs(self) -> tuple[tuple[Event, ...], ...]:
         """Bounded O(window_limit) retirement hold, no Event iteration/copy.
