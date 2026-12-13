@@ -222,7 +222,7 @@ Channels team ID manually. The team selection supplies the suggested name.
 For Advanced, the exact title supplies the default pass name. Creation starts
 with **Keep all**, zero padding, and no limit.
 
-The right pane estimates upcoming matches in the loaded Guide. Press Right to
+The right pane estimates upcoming matches in the loaded Guide for eligible title, channel and new-episode rules. It does not send an Advanced draft to the DVR; preview more complex rules in the Channels web editor. Press Right to
 reach it and Left to return to the rules. Press Up from the first rule to reach
 **Review save**. The DVR checks the exact proposal before the separate
 confirmation, which defaults to **No**. Saving can add or remove future

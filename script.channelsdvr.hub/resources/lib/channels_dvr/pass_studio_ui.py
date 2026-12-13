@@ -271,7 +271,8 @@ def open_workspace(w, gui, form=None):
     def present():
         monitor = xbmc.Monitor()
         window = DraftWindow('PassWorkspace.xml', w.path, 'Default', '1080i')
-        model = window.model = PassWorkspace(window, w, gui, config, current, form)
+        guide = session.pass_guide_snapshot(w.utc_now()) if config is not None and current() else LoadedGuide()
+        model = window.model = PassWorkspace(window, w, gui, config, current, form, guide)
         try:
             deadline = monotonic() + 3
             window.show()
@@ -283,8 +284,6 @@ def open_workspace(w, gui, form=None):
                 monitor.waitForAbort(.06)
             return model.result if current() and not monitor.abortRequested() else None
         finally:
-            if model.run is not None:
-                model.run.stop.set()
             window.close()
 
     return modal_call(w, present)

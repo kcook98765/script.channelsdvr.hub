@@ -1,6 +1,6 @@
 # Channels DVR Hub for Kodi
 
-**0.3.13 ALPHA · Kodi 21 Omega only · Unofficial Program add-on**
+**0.3.14 ALPHA · Kodi 21 Omega only · Unofficial Program add-on**
 
 Channels DVR Hub connects Kodi to your existing Channels DVR. It provides a
 Dashboard, a full-screen Guide, recording browsing, scheduling and pass
@@ -35,7 +35,13 @@ For the standalone package, download the add-on ZIP from
 [GitHub Releases](https://github.com/kcook98765/script.channelsdvr.hub/releases)
 and use **Install from zip file**. Do not install GitHub’s automatic source archive.
 
+## What's new in 0.3.14 Alpha
+
+- Advanced Pass Preview estimates supported title rules from loaded Guide data only. Other conditions can be previewed in Channels itself. Over-limit edits stay open for correction.
+
 ## What's new in 0.3.13 Alpha
+
+0.3.13 was a GitHub-only prerelease. Its experimental direct DVR draft preview was superseded by 0.3.14.
 
 - Simpler Dashboard and grouped Settings, one shared Search that starts in the appropriate category, and Back that restores the previous airing, row or tile.
 - Fewer pauses when Guide scrolling crosses the visible rows or time window. Compact airtimes, a larger station logo, and matched Kodi info opens in front of the Guide.

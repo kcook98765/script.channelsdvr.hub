@@ -1,10 +1,10 @@
 """A single Kodi workspace; only existing qualified exact-title proposals can leave it."""
 from collections import deque
-from time import monotonic
 
 from .pass_browser import display_text
 from .pass_editor_draft import FIELDS, KEEP_COUNTS, LIMITS, OPS, PADDING, PassDraft, operator_label_key
-from .pass_preview import DraftPreviewRun
+from .pass_studio import LoadedGuide, PassForm
+from .series_models import SeriesContractError
 
 ROWS = tuple(range(100, 107))
 RULES, OPTIONS, MATCH, RESULTS, SAVE, CANCEL = 130, 131, 120, 180, 110, 111
@@ -15,10 +15,11 @@ RERECORD = 143
 
 
 class PassWorkspace:
-    def __init__(self, window, w, gui, config, current, form=None):
+    def __init__(self, window, w, gui, config, current, form=None, guide=None):
         self.window, self.w, self.gui, self.t = window, w, gui, w.t
         self.config, self.current, self.form = config, current, form
         self.result = None
+        self.guide = guide if guide is not None else LoadedGuide()
         eq = {}
         if form is not None:
             if form.match:
@@ -37,8 +38,6 @@ class PassWorkspace:
         self.chosen = -1
         self.queue = deque(maxlen=16)
         self.finished = self.initialized = False
-        self.run = self.request = None
-        self.deadline = 0
         self.matches = ()
         self._painted_matches = None
         self.status = self.t('pass_workspace_prompt')
@@ -64,7 +63,7 @@ class PassWorkspace:
             return
         self.initialized = True
         for control, key in ((200,'pass_draft_advanced'), (201,'pass_workspace_draft_title'),
-                             (203,'pass_workspace_upcoming'), (MATCH,'pass_draft_preview'),
+                             (203,'pass_workspace_upcoming'), (MATCH,'pass_workspace_preview_local'),
                              (SAVE,'pass_workspace_save_locked'), (CANCEL,'pass_studio_cancel')):
             self.label(control, self.t(key))
         self.paint()
@@ -85,7 +84,7 @@ class PassWorkspace:
             return None
         try:
             conditions = self.draft.preview_conditions()
-        except ValueError:
+        except (ValueError, SeriesContractError):
             return None
         if any(cells for op, cells in conditions.items() if op != 'EQ'):
             return None
@@ -213,9 +212,6 @@ class PassWorkspace:
         changed_rules = tuple(draft.payload().get(op) for op in OPS) != tuple(self.draft.payload().get(op) for op in OPS)
         self.draft = draft
         if changed_rules:
-            if self.run:
-                self.run.stop.set()
-            self.request = None
             self.matches = ()
             self.status = self.t('pass_workspace_refresh')
 
@@ -282,49 +278,67 @@ class PassWorkspace:
         self.paint()
 
     def preview(self):
+        self.matches = ()
         if self.config is None:
             self.status = self.t('connect_first')
-        elif self.run is not None and not self.run.done.is_set():
-            return
+        elif not self.current():
+            self.status = self.t('pass_draft_preview_stale')
         else:
             try:
-                self.draft.preview_conditions()
-            except ValueError:
+                rule = self.draft.preview_conditions()
+            except (ValueError, SeriesContractError):
                 self.status = self.t('pass_draft_preview_invalid')
             else:
-                self.request = self.draft
-                self.run = DraftPreviewRun(self.config, self.draft, self.w.strings, self.w.time_display)
-                self.deadline = monotonic() + 12
-                self.run.thread.start()
-                self.status = self.t('pass_draft_preview_loading')
-        self.matches = ()
+                self._preview_loaded(rule)
         self.paint_preview()
+
+    def _preview_loaded(self, rule):
+        eq, contains = rule.get('EQ') or {}, rule.get('IN') or {}
+        title = eq.get('Title')
+        literal = contains.get('Title')
+        if type(literal) is list and len(literal) == 1:
+            literal = literal[0]
+        if (eq.keys() - {'Title', 'Tags', 'Channel'} or contains.keys() - {'Title'}
+                or any(rule.get(op) for op in ('NE', 'GT', 'LT', 'NI'))
+                or eq.get('Tags') not in (None, 'New')
+                or bool(title) == bool(literal) or (literal is not None and type(literal) is not str)):
+            self.status = self.t('pass_workspace_local_unsupported')
+            return
+        # Approximation only. The channels and airings were captured from the
+        # current Guide; this code cannot make a DVR request.
+        form = PassForm('advanced', 'trial', match=literal or title,
+                        new_only=eq.get('Tags') == 'New', channel=eq.get('Channel', ''))
+        result = self.guide.preview(form, self.guide.picker(), title_contains=bool(literal))
+        if not self.current():
+            self.status = self.t('pass_draft_preview_stale')
+            return
+        if result.state == 'ready':
+            key = {0:'guide_zero', 1:'guide_one'}.get(result.total, 'guide_count')
+        elif result.state == 'partial':
+            key = {0:'guide_partial_empty', 1:'guide_partial_one'}.get(result.total, 'guide_partial')
+        else:
+            key = {'loading':'guide_loading', 'unavailable':'guide_unavailable',
+                   'needs_match':'guide_match_needed', 'facts_unknown':'guide_facts',
+                   'channel_unknown':'guide_channel'}[result.state]
+        self.status = self.w.t('pass_studio_' + key, count=result.total) + '\n' + self.t('pass_workspace_local_scope')
+        self.matches = tuple((self.safe(row.event.title, 120),
+                              self.w.time_display.stamp(row.event.start) + ' · ' +
+                              self.safe(f'{row.channel.number} {row.channel.name}', 60))
+                             for row in result.rows)
 
     def tick(self):
         if self.queue:
             self.click(self.queue.popleft())
-        if self.section == 'options' and not self.finished:
+        if self.finished:
+            return
+        if self.section == 'options':
             self.read_control(self.window.getFocusId())
-        run = self.run
-        if run is None or self.request is None:
-            return
-        if not self.current():
-            self.status = self.t('pass_draft_preview_stale')
-            run.stop.set()
-        elif monotonic() >= self.deadline:
-            self.status = self.t('pass_draft_preview_timeout')
-            run.stop.set()
-        elif not run.done.is_set():
-            return
-        elif run.body is not None:
-            self.matches = run.items
-            summary = run.summary.splitlines()
-            self.status = '\n'.join((*summary[:2], self.t('pass_workspace_preview_only'),
-                                    *(summary[3:] if len(summary) > 3 else ())))
-        else:
-            self.status = self.t(run.failure)
-        self.request = None
-        self.paint_preview()
+        if self.config is not None and not self.current():
+            stale = self.t('pass_draft_preview_stale')
+            if self.matches or self.status != stale:
+                self.matches = ()
+                self.status = stale
+                self.paint_preview()
 
     def click(self, control):
         if not self.initialized or self.finished:
@@ -365,5 +379,5 @@ class PassWorkspace:
                     self._options(n)
                 else:
                     self._rules(n)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, SeriesContractError):
             self.set_notice('pass_draft_bad')

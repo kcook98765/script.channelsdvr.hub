@@ -179,9 +179,10 @@ def draft_preview_text(payload, observed_at, strings, stamp):
 
 
 class DraftPreviewRun:
-    """Status plus one matcher request. The worker only uses captured data."""
+    """Status then a separately authorized match; no GUI state is read on the worker."""
     def __init__(self, config, draft, strings, time_display):
         self.stop, self.done = Signal(), Signal()
+        self.status_verified, self.match_permitted = Signal(), Signal()
         self.body = None
         self.summary, self.items = '', ()
         self.failure = 'pass_draft_preview_error'
@@ -194,6 +195,12 @@ class DraftPreviewRun:
                 client = ChannelsPassClient(config.origin, namespace=config.namespace,
                                             expected_version=config.expected_version, request_budget=2)
                 client.verify_status()
+                self.status_verified.set()
+                # Only the GUI owner can authorize use of the verified source.
+                # A cancelled/stale editor exits without sending draft criteria.
+                while not self.stop.is_set():
+                    if self.match_permitted.wait(.05):
+                        break
                 if self.stop.is_set():
                     return
                 payload = client.preview_draft(draft)
