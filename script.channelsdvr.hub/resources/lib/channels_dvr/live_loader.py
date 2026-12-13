@@ -15,6 +15,8 @@ from .python_compat import dataclass, field
 from .metadata_http import ChannelsMetadataClient, MetadataError, StatusSample, status_sample, _CODES, _origin
 from .metadata_repository import DevelopmentSnapshot, MetadataClient, load_metadata
 from .guide_limits import valid_slots
+from .guide_archive_page import ArchiveSource, read_page
+from .operation_storage import StorageError, sqlite3
 from .guide_index import IndexInput, IndexProduct, build_index, matches_input
 from .guide_fixture_data import FixtureMode, FixtureSnapshot, generate_fixture
 from .models import Channel, Event
@@ -107,6 +109,7 @@ class _Intent:
     # A superseded not-yet-started pure source stays in this ONE pending slot
     # until the worker takes it. Never release the old large tuple on submit.
     discarded_source: IndexInput | None = field(default=None, repr=False)
+    archive: ArchiveSource | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True, eq=False, slots=True)
@@ -147,6 +150,7 @@ class IndexedLoadResult(LoadResult):
     index_product: IndexProduct | None = None
     index_error: str | None = None
     status_observation: "StatusObservation | None" = field(default=None, kw_only=True, repr=False)
+    archive: ArchiveSource | None = field(default=None, kw_only=True, repr=False)
 
 
 @dataclass(frozen=True, eq=False, slots=True)
@@ -284,11 +288,12 @@ class MetadataLoader:
 
     def request(self, config: DevelopmentConfig, time_s: int,
                 guide_windows: int = 4, *, index_owner: object | None = None,
-                index_ticket: object | None = None) -> int:
+                index_ticket: object | None = None, archive: ArchiveSource | None = None) -> int:
         # Validate/copy before touching tokens, pending work or the result slot.
         if (type(config) is not DevelopmentConfig or type(time_s) is not int
                 or time_s < 0 or not valid_slots(guide_windows)
-                or not self._tokens(index_owner, index_ticket, optional=True)):
+                or not self._tokens(index_owner, index_ticket, optional=True)
+                or archive is not None and (type(archive) is not ArchiveSource or index_owner is None)):
             raise MetadataError("invalid_argument") from None
         captured = DevelopmentConfig(config.origin, config.namespace, config.expected_version)
         with self._condition:
@@ -302,7 +307,7 @@ class MetadataLoader:
             discarded = (self._pending if type(self._pending) is IndexInput else
                          self._pending.discarded_source if type(self._pending) is _Intent else None)
             self._pending = _Intent(self._generation, captured, time_s, guide_windows,
-                                    self._metadata_receipt, discarded)
+                                    self._metadata_receipt, discarded, archive)
             self._wake()
             return self._generation
 
@@ -679,6 +684,26 @@ class MetadataLoader:
         code: str | None = None
         try:
             self._check(intent.receipt.work_generation)
+            if intent.archive is not None:
+                receipt = intent.receipt
+                archive = intent.archive
+                try:
+                    page = read_page(intent.config, archive, intent.time_s,
+                        lambda: self._check_prepare(receipt.work_generation, receipt.index_revision))
+                except (OSError, StorageError, ValueError):
+                    page = None
+                except Exception as e:
+                    if sqlite3 is None or not isinstance(e, sqlite3.Error):
+                        raise
+                    page = None
+                if page is not None:
+                    events, horizon = page
+                    source = IndexInput(events, archive.channels, intent.config.namespace,
+                        archive.version, horizon, archive.now, receipt.work_generation,
+                        receipt.ticket, receipt.owner)
+                    product, error = self._prepare(source, receipt.index_revision)
+                    return IndexedLoadResult(intent.generation,intent.time_s,intent.guide_windows,
+                        None,None,0,receipt.work_generation,receipt,source,product,error,archive=archive)
             client = self._client_factory(intent.config)
             guarded = _GuardedClient(client, lambda: self._check(intent.receipt.work_generation))
             snapshot = load_metadata(guarded, time_s=intent.time_s,
@@ -686,6 +711,10 @@ class MetadataLoader:
             self._check(intent.receipt.work_generation)
         except _Cancelled:
             return None
+        except _PreparationCancelled:
+            receipt = intent.receipt
+            return IndexedLoadResult(intent.generation,intent.time_s,intent.guide_windows,
+                None,None,0,receipt.work_generation,receipt,index_error='index_cancelled',archive=intent.archive)
         except MetadataError as error:
             code = (error.code if type(error.code) is str and error.code in _CODES
                     else "worker_error")

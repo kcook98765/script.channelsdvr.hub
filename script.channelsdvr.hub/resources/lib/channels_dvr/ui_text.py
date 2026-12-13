@@ -279,6 +279,7 @@ _ROWS = (
     ('guide_record_saved', 31292, 'Recording scheduled and verified in Channels DVR.'),
     ('guide_other_times_partial_range', 31293, 'Partial loaded Guide  ·  {start} – {end}'),
     ('guide_saved_listings', 31267, 'Showing saved listings'),
+    ('guide_cached_browse_label', 31530, '{group} · Cached listings (OK refreshes)'),
     ('guide_empty_keys', 31268, 'Context: Guide actions  ·  Back: Hub tabs'),
     ('sources_channels', 31040, 'Sources & channels'),
     ('sources_unavailable', 31041, 'No DVR channel list is available. Connect or refresh listings first.'),

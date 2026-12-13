@@ -3812,5 +3812,9 @@ msgid "Experimental two-week Guide cache"
 msgstr ""
 
 msgctxt "#31529"
-msgid "Build a private preview of up to 14 days while Hub is open and idle. The Guide does not read it yet. Off by default."
+msgid "Cache up to 14 days while Hub is open and idle. Future cached listings are browse-only. Off by default."
+msgstr ""
+
+msgctxt "#31530"
+msgid "{group} · Cached listings (OK refreshes)"
 msgstr ""

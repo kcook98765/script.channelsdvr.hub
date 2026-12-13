@@ -165,6 +165,8 @@ def command_label(w, code):
     if code.startswith('guide.'):
         if view != 'Guide' or w._development_blocked is not None or (w._live_session is None and not w.demo_allowed()):
             return None
+        if code == 'guide.manual_timer' and getattr(w._guide_runtime, 'cached_display', False):
+            return None
         if code in ('guide.time', 'guide.collection', 'guide.manual_timer') and not w._guide_runtime.ready:
             return None
         if code in ('guide.source', 'guide.origin_labels') and (w._live_session is None or not w._guide_runtime.ready):
@@ -325,6 +327,9 @@ def _execute_workflow(w, gui, selected, origin):
         if not open_series_info(w, gui) and w._owns_input():
             w._details(allow_search_action=True, origin=origin)
     elif selected in ('selection.activate', 'selection.open', 'selection.info', 'guide.info'):
+        if w.view == 'Guide' and getattr(w._guide_runtime, 'cached_display', False):
+            w._guide_runtime.refresh_cached_selection()
+            return
         w._details(allow_search_action=selected != 'selection.info', origin=origin)
     elif selected == 'guide.record':
         w._recording_ui.request_pane()

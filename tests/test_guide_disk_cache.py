@@ -107,3 +107,41 @@ class RollingCacheTests(unittest.TestCase):
             release.set()
             warmer._thread.join(5)
         self.assertFalse(self.store.path.exists())
+
+    def test_worker_archive_hit_creates_no_client_and_proves_no_live_snapshot(self):
+        import time
+        from channels_dvr.guide_archive_page import ArchiveSource
+        from channels_dvr.live_loader import MetadataLoader, RetirementBundle
+        from channels_dvr.models import Channel
+        known=(Channel(LANE,'101','Test Station'),)
+        self.store.publish_block(self.scope,START,[Event('p',LANE,START,START+1800,'Cached')],START)
+        archive=ArchiveSource(str(self.store.path.parent),FakeClient().status['version'],known,START)
+        made=[]
+        def factory(_):
+            made.append(True)
+            return FakeClient()
+        loader=MetadataLoader(factory)
+        try:
+            loader.request(CFG,START,archive=archive,index_owner=object(),index_ticket=object())
+            cutoff=time.monotonic()+3
+            result=None
+            while result is None and time.monotonic()<cutoff:
+                result=loader.poll()
+                time.sleep(.01)
+            self.assertIsNotNone(result)
+            self.assertIs(result.archive,archive)
+            self.assertIsNone(result.snapshot)
+            self.assertIsNone(result.status_observation)
+            self.assertEqual(result.index_product.events[0].title,'Cached')
+            self.assertFalse(made)
+            token=loader.offer_retirement(RetirementBundle(result=result))
+            self.assertIsNotNone(token)
+            loader.commit_retirement(token)
+        finally:
+            loader.close()
+
+    def test_page_miss_when_only_part_of_window_is_covered_or_scope_stale(self):
+        self.store.publish_block(self.scope,START,[],START)
+        self.assertIsNone(self.store.page(self.scope,START+1800,START+BLOCK+1800,START))
+        self.assertIsNone(self.store.page('f'*64,START,START+BLOCK,START))
+        self.assertEqual(self.store.page(self.scope,START,START+BLOCK,START),())

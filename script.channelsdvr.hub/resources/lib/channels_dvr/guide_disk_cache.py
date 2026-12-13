@@ -160,6 +160,34 @@ class GuideDiskCache:
                             raise ValueError('guide viewport exceeded row budget')
         return tuple(sorted(out.values(), key=lambda row:(row[:2],row[3],row[2])))
 
+    def page(self, scope, start, end, now, check=lambda: None):
+        """Load at most two adjacent blocks, deduped, within the rolling window."""
+        _scope(scope)
+        first,last=cache_window(now)
+        if type(start) is not int or type(end) is not int or not first <= start < end <= last:
+            return None
+        if end-start > BLOCK:
+            raise ValueError('guide page too wide')
+        out={}
+        with self._open() as db:
+            if db is None:
+                return None
+            for b in range(start-start%BLOCK,end,BLOCK):
+                check()
+                if not db.execute('SELECT 1 FROM blocks WHERE start=? AND scope=? AND observed BETWEEN ? AND ?',
+                                  (b,scope,max(0,now-2*DAY_SECONDS),now)).fetchone():
+                    return None
+                rows=db.execute('SELECT source,channel,program,start,stop,title,synopsis FROM airings '
+                    'WHERE block=? AND start<? AND stop>? LIMIT ?', (b,end,start,MAX_ROWS+1))
+                for i,row in enumerate(rows):
+                    if i%128==0:
+                        check()
+                    if i>=MAX_ROWS:
+                        raise ValueError('cached page block exceeded row budget')
+                    out[row[:4]]=row
+        check()
+        return tuple(out.values())
+
     def search(self, scope, text, now, limit=200):
         _scope(scope)
         first,last=cache_window(now)

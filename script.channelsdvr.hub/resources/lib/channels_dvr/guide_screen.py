@@ -245,6 +245,8 @@ def paint_guide(w, retained):
         group = w.t('guide_source_group', group=group, source=_source_label(w, guide.source_filter))
     horizon_end = guide.repository.horizon[1]
     end = min(guide.viewport + guide.span, horizon_end)
+    if getattr(w._guide_runtime, 'cached_display', False):
+        group = w.t('guide_cached_browse_label', group=group)
     w._label(RANGE, group)
     w._label(DAY, getattr(w, 'time_display', DEFAULT_TIME).date(guide.viewport, None))
     _set(w, RANGE, 'setVisible', region != 'tabs')

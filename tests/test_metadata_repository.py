@@ -1,4 +1,5 @@
 """Synthetic worker-boundary tests: no HTTP opener, Kodi, configuration or GUI."""
+from __future__ import annotations
 
 from dataclasses import FrozenInstanceError, fields, replace
 import json
