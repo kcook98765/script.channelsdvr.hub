@@ -1,5 +1,6 @@
 from datetime import datetime
 from unittest import TestCase
+from unittest.mock import Mock
 from zoneinfo import ZoneInfo
 
 from channels_dvr.manual_timer import ManualTimer, resolve_local_start
@@ -103,6 +104,31 @@ class ManualTimerTests(TestCase):
         self.assertFalse(timer.can_clean_up(**(clean | {"now": self.start - 90})))
         self.assertFalse(timer.can_clean_up(**(clean | {"detail": row | {"ID": "unrelated"}})))
         self.assertFalse(timer.can_clean_up(**(clean | {"internal_before": [row]})))
+
+    def test_scheduled_row_cancellation_checks_exact_saved_job_and_time(self):
+        from channels_dvr.live_loader import DevelopmentConfig
+        from channels_dvr.recording_worker import RecordingWorker
+
+        timer = self.timer()
+        config = DevelopmentConfig.from_address('192.0.2.10')
+        worker = RecordingWorker(config, '/unused-fixture', clock=lambda: self.start - 3600)
+        self.addCleanup(worker.close)
+        worker._storage = Mock()
+        worker._transport = Mock()
+        worker._restore = Mock()
+        worker._client = Mock()
+        worker._command = Mock()
+        worker._command.private_checkpoint.return_value = {'returned_id': timer.job_id}
+        worker._command.cancel_owned.return_value = 'cancelled'
+        worker._plan = timer
+        for job_id, start in ((timer.job_id, timer.start + 1), ('another-job', timer.start)):
+            with self.subTest(job_id=job_id, start=start), self.assertRaisesRegex(RecordingError, 'ownership_unverified'):
+                worker._execute('cancel', None, worker._token, True, job_id=job_id, job_start=start)
+        worker._command.cancel_owned.assert_not_called()
+        result = worker._execute('cancel', None, worker._token, True, job_id=timer.job_id, job_start=timer.start)
+        self.assertEqual(result.state, 'cancelled')
+        worker._client.client.require_manual_build.assert_called()
+        worker._command.cancel_owned.assert_called_once_with(confirmed=True)
 
     def test_persisted_manual_type_and_exact_receipt_survive_reopen(self):
         from channels_dvr.recording_commands import RecordingCommand

@@ -1,5 +1,7 @@
 """Deliberate native Kodi TV-show browser handoff, never a player command."""
-from .guide_library_match import SHOWS, _clean, _library_rows, rpc_result
+from .guide_library_match import SHOWS, _clean, _key, _library_rows, rpc_result
+from .native_video_info import show as native_video_info
+from .pass_browser import display_text
 from .ui_modal import dialog_for
 
 
@@ -31,3 +33,52 @@ def open_episodes(w, gui):
         except Exception:
             pass
     dialog_for(w, gui).ok(w.t('guide_episodes'), w.t('guide_episodes_unavailable'))
+
+
+def current_series(rpc, title, expected):
+    """Recheck both uniqueness and the exact Kodi identity held by the Guide."""
+    if type(expected) is not int or not 0 < expected <= 2147483647 or series_id(rpc, title) != expected:
+        return None
+    result = rpc_result(rpc, 'VideoLibrary.GetTVShowDetails',
+                        {'tvshowid': expected, 'properties': ['title', 'plot', 'year', 'genre', 'mpaa']})
+    row = result.get('tvshowdetails') if isinstance(result, dict) else None
+    if (type(row) is not dict or type(row.get('tvshowid')) is not int
+            or row['tvshowid'] != expected or _key(row.get('title')) != _key(title)):
+        return None
+    return row
+
+
+def open_series_info(w, gui):
+    proof = w._guide_input.series_proof()
+    event, anchor = w.selected_indexed_event(), w._chrome.selection
+    library = w._library_actions
+    if (proof is None or event is None or anchor is None or library.host is None
+            or not callable(library.rpc) or not w._owns_playback_foreground()):
+        return False
+    ident = proof[3]
+    detail = library._read(w, lambda rpc: current_series(rpc, event.title, ident))
+    if (not w._owns_playback_foreground() or not w._chrome.selection_current(anchor)
+            or w.selected_indexed_event() is not event or w._guide_input.series_proof() != proof):
+        return True  # Stale activation: do not open either destination.
+    if detail is None:
+        return False
+    path = f'videodb://tvshows/titles/{ident}/'
+    try:
+        item = gui.ListItem(label=detail['title'], path=path, offscreen=True)
+        item.setIsFolder(True)
+        tag = item.getVideoInfoTag()
+        tag.setDbId(ident)
+        tag.setMediaType('tvshow')
+        tag.setTitle(detail['title'])
+        tag.setTvShowTitle(detail['title'])
+        tag.setPlot(display_text(detail.get('plot'), 3500, w.strings))
+        if type(detail.get('year')) is int and 0 < detail['year'] < 10000:
+            tag.setYear(detail['year'])
+        if type(detail.get('genre')) is list:
+            tag.setGenres([display_text(g, 80, w.strings) for g in detail['genre'][:12]
+                           if type(g) is str and g.strip()])
+        if type(detail.get('mpaa')) is str and detail['mpaa'].strip():
+            tag.setMpaa(display_text(detail['mpaa'], 60, w.strings))
+        return native_video_info(w, library.host, gui, gui.Dialog(), item)
+    except (RuntimeError, TypeError, ValueError, AttributeError):
+        return True

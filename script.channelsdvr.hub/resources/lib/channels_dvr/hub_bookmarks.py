@@ -118,9 +118,9 @@ class HubBookmarks:
         category = _choice(self.recordings_category, _CATEGORIES)
         origin = _choice(self.recordings_filter, _FILTERS)
         selected = self.recording_selection
-        # Library Search's active query is not stored. Its old selection must
-        # not be applied to an unrelated query or to a repaired category/filter.
-        if (not category or category == 'Search' or not origin
+        # A retired Library Search category, invalid category or invalid filter
+        # cannot supply a selection for the restored Library view.
+        if (not category or not origin
                 or type(selected) is not tuple or len(selected) != 3
                 or type(selected[0]) is not str or selected[0] != self.source.namespace
                 or not _choice(selected[1], _PROVENANCE)

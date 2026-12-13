@@ -1,8 +1,8 @@
 """Bounded, offline recordings catalogue and identity-bookmarked navigation.
 
 Rows contain plain model projections only. IDs are opaque repr(tuple) strings:
-navigation compares them directly and never parses them. Input coverage and the
-100-match Search page limit are disclosed independently.
+navigation compares them directly and never parses them. Input coverage is
+disclosed separately.
 """
 
 from collections.abc import Iterable
@@ -12,20 +12,19 @@ from typing import TypeAlias
 
 from .browser import Row, origin_label, provenance_label, recording_key, recording_row
 from .models import Recording, recording_duration
-from .search import matches_tokens, normalize_query, normalize_search_text, recording_search_text
+from .search import normalize_search_text
 from .ui_text import FALLBACK, text
 
 
-_Context: TypeAlias = tuple[str, str, str]  # mode, origin, normalized Search query
+_Context: TypeAlias = tuple[str, str]  # mode, origin
 _Path: TypeAlias = tuple[str, ...]  # opaque folder Row IDs
 _Bookmark: TypeAlias = tuple[str | None, int, int]  # selected Row ID, fallback offset, viewport top
-_Entry: TypeAlias = tuple[Recording, str, Row]
 _ShowIdentity: TypeAlias = tuple[str, str, str, str, str]
 _Member: TypeAlias = tuple[Recording, Row]
 
 PAGE_ROWS = 6
 MODE_LABELS = {'Recent': 'recordings_recent', 'Shows': 'recordings_tv', 'Movies': 'movies',
-               'All': 'recordings_all', 'Search': 'search'}
+               'All': 'recordings_all'}
 SORT_LABELS = {'title': 'recordings_title', 'newest': 'recordings_newest', 'oldest': 'recordings_oldest'}
 
 
@@ -67,13 +66,11 @@ def _valid(record: Recording) -> bool:
 class LibraryBrowser:
     """Category, provenance and folder bookmarks, including the visible page.
 
-    Recent and Search default to newest first; other roots default to title.
+    Recent defaults to newest first; other roots default to title.
     Date sorts use accepted Added timestamps (a show's newest member at root).
     Full identity breaks ties. Season and episode order is always canonical:
     numeric (including zero), unknown last; equivalent episodes newest-first.
-    A changed normalized query starts at its first match; equivalent spellings
-    keep the cursor. Recent orders the available catalogue, not a guessed horizon.
-    Only the current query's four origin contexts are retained, not query history.
+    Recent orders the available catalogue by the accepted Added timestamp.
     """
 
     def __init__(self, records: Iterable[Recording], *, max_records: int = 10000, strings=FALLBACK, stamp=None) -> None:
@@ -84,23 +81,19 @@ class LibraryBrowser:
         self._incarnation = object()
         self.strings = strings
         self._mode: str = "Shows"
-        self._query: str = ""
-        self._normalized: str = ""
         self._filter: str = "all"
         self._source: tuple[Recording, ...] | None = None
         self._records: tuple[Recording, ...] | None = None
-        self._index: tuple[_Entry, ...] = ()
+        self._index: tuple[_Member, ...] = ()
         self.recordings_by_row = MappingProxyType({})
-        self._views: dict[_Context, tuple[tuple[Row, ...], bool]] = {}
+        self._views: dict[_Context, tuple[Row, ...]] = {}
         self._paths: dict[_Context, _Path] = {}
         self._bookmarks: dict[tuple[_Context, _Path], _Bookmark] = {}
         self._sorts: dict[str, str] = {}
         self._rows: tuple[Row, ...] = ()
         self._position: int = 0
         self._top: int = 0
-        self._search_parent: tuple[str, str] | None = None
         self._coverage_limited: bool = False
-        self._truncated: bool = False
         self._breadcrumb: str = ""
         self.update(records)
 
@@ -121,10 +114,6 @@ class LibraryBrowser:
         return self._mode
 
     @property
-    def query(self) -> str:
-        return self._query
-
-    @property
     def provenance_filter(self) -> str:
         return self._filter
 
@@ -141,7 +130,7 @@ class LibraryBrowser:
         return self._order(self._mode)
 
     def _order(self, mode: str) -> str:
-        return self._sorts.get(mode, 'newest' if mode in ('Recent', 'Search') else 'title')
+        return self._sorts.get(mode, 'newest' if mode == 'Recent' else 'title')
 
     @property
     def selected(self) -> Row | None:
@@ -157,10 +146,6 @@ class LibraryBrowser:
     @property
     def breadcrumb(self) -> str:
         return self._breadcrumb
-
-    @property
-    def truncated(self) -> bool:
-        return self._truncated
 
     @property
     def coverage_limited(self) -> bool:
@@ -189,13 +174,25 @@ class LibraryBrowser:
         return self._incarnation, context, self._paths.get(context, ()), self.sort_order
 
     def _context(self) -> _Context:
-        return self._mode, self._filter, self._normalized if self._mode == "Search" else ""
+        return self._mode, self._filter
 
-    def _remember(self) -> None:
+    def bookmark(self) -> tuple:
         context = self._context()
         path = self._paths.get(context, ())
-        self._bookmarks[context, path] = (
-            self.selected.id if self.selected else None, self._position, self._top)
+        return context, path, (self.selected.id if self.selected else None, self._position, self._top)
+
+    def restore_bookmark(self, bookmark: tuple) -> None:
+        context, path, cursor = bookmark
+        self._mode, self._filter = context
+        self._paths[context] = path
+        self._resolve(context)
+        if self._paths[context] == path:
+            self._bookmarks[context, path] = cursor
+        self._load()
+
+    def _remember(self) -> None:
+        context, path, cursor = self.bookmark()
+        self._bookmarks[context, path] = cursor
 
     def update(self, records: Iterable[Recording]) -> None:
         if isinstance(records, tuple) and records is self._source:
@@ -214,7 +211,7 @@ class LibraryBrowser:
         if accepted == self._records and all(a.facts == b.facts for a, b in zip(accepted, self._records)):
             return
         self._remember()
-        index: list[_Entry] = []
+        index: list[_Member] = []
         retained: list[Recording] = []
         for record in accepted:
             try:
@@ -224,10 +221,10 @@ class LibraryBrowser:
                 self._coverage_limited = True
                 continue
             retained.append(record)
-            index.append((record, recording_search_text(record), row))
+            index.append((record, row))
         self._records = tuple(retained)
         self._index = tuple(index)
-        self.recordings_by_row = MappingProxyType({row.id: record for record, _, row in index})
+        self.recordings_by_row = MappingProxyType({row.id: record for record, row in index})
         self._views.clear()
         self._prune_bookmarks()
         # Rebind inactive contexts too: a removed folder cannot reappear as an
@@ -247,7 +244,7 @@ class LibraryBrowser:
         for context in {context for context, _ in self._bookmarks}:
             paths: set[_Path] = {()}
             if context[0] == "Shows":
-                root, _ = self._root(context)
+                root = self._root(context)
                 for show in root:
                     if not show.children:
                         continue
@@ -258,39 +255,26 @@ class LibraryBrowser:
         self._bookmarks = {key: bookmark for key, bookmark in self._bookmarks.items()
                            if key[1] in valid_paths[key[0]]}
 
-    def _root(self, context: _Context) -> tuple[tuple[Row, ...], bool]:
+    def _root(self, context: _Context) -> tuple[Row, ...]:
         if context in self._views:
             return self._views[context]
-        mode, origin, query = context
+        mode, origin = context
         entries = tuple(entry for entry in self._index
                         if origin == "all" or entry[0].provenance == origin)
         order = self._order(mode)
-        more = False
         if mode == "Shows":
             rows = self._shows(entries, order, self.strings)
         else:
             ordered = sorted((e for e in entries if mode != "Movies" or e[0].is_movie),
                              key=lambda e: (*_sort_key(order, e[0].title, e[0].created), recording_key(e[0])))
-            if mode == "Search":
-                matches: list[Row] = []
-                if query:
-                    tokens = query.split()
-                    for entry in ordered:
-                        if matches_tokens(entry[1], tokens):
-                            if len(matches) == 100:
-                                more = True
-                                break
-                            matches.append(entry[2])
-                rows = tuple(matches)
-            else:
-                rows = tuple(e[2] for e in ordered)
-        self._views[context] = rows, more
-        return rows, more
+            rows = tuple(e[1] for e in ordered)
+        self._views[context] = rows
+        return rows
 
     @staticmethod
-    def _shows(entries: tuple[_Entry, ...], order: str, strings=FALLBACK) -> tuple[Row, ...]:
+    def _shows(entries: tuple[_Member, ...], order: str, strings=FALLBACK) -> tuple[Row, ...]:
         shows: dict[_ShowIdentity, list[_Member]] = {}
-        for record, _, row in entries:
+        for record, row in entries:
             if record.is_movie:
                 continue
             identity = ("show", record.namespace, record.provenance,
@@ -324,8 +308,8 @@ class LibraryBrowser:
                            Row(repr(identity), label, text(strings, 'lib_browse_seasons'), tuple(children))))
         return tuple(row for _, _, row in sorted(result, key=lambda item: (*item[0], item[1], item[2].id)))
 
-    def _resolve(self, context: _Context) -> tuple[tuple[Row, ...], bool, list[str]]:
-        rows, more = self._root(context)
+    def _resolve(self, context: _Context) -> tuple[tuple[Row, ...], list[str]]:
+        rows = self._root(context)
         valid_path: list[str] = []
         labels: list[str] = []
         for identity in self._paths.get(context, ()):
@@ -336,11 +320,11 @@ class LibraryBrowser:
             labels.append(folder.label)
             rows = folder.children
         self._paths[context] = tuple(valid_path)
-        return rows, more, labels
+        return rows, labels
 
     def _load(self) -> None:
         context = self._context()
-        self._rows, self._truncated, labels = self._resolve(context)
+        self._rows, labels = self._resolve(context)
         path = self._paths[context]
         identity, offset, top = self._bookmarks.get((context, path), (None, 0, 0))
         self._position = next((i for i, row in enumerate(self._rows) if row.id == identity),
@@ -353,9 +337,6 @@ class LibraryBrowser:
         if not path:
             root = text(self.strings, 'recordings_sorted', breadcrumb=root,
                         sort=text(self.strings, SORT_LABELS[self.sort_order]))
-        if self._mode == "Search":
-            root = text(self.strings, 'lib_search_breadcrumb', breadcrumb=root,
-                        query=self._query if self._normalized else text(self.strings, 'search_query_prompt'))
         self._breadcrumb = " / ".join((root, *labels))
         self._remember()
 
@@ -391,26 +372,11 @@ class LibraryBrowser:
         if mode == self._mode:
             return
         self._remember()
-        if mode == 'Search' and self._mode != 'Search':
-            self._search_parent = (self._mode, self._filter)
-        elif mode != 'Search':
-            self._search_parent = None
         self._mode = mode
         self._load()
 
-    def leave_search(self) -> bool:
-        if self._mode != 'Search' or self._search_parent is None:
-            return False
-        self._remember()
-        self._mode, self._filter = self._search_parent
-        self._search_parent = None
-        self._load()
-        return True
-
     def restore_recording_selection(self, identity: tuple[str, str, str]) -> bool:
         """Select one exact current leaf, not a saved folder, label or offset."""
-        if self._mode == 'Search':
-            return False
         candidate = repr(identity)
         context = self._context()
 
@@ -422,7 +388,7 @@ class LibraryBrowser:
                 elif row.id == candidate:
                     yield trail + ((row.id, index),)
 
-        found = iter(matches(self._root(context)[0], ()))
+        found = iter(matches(self._root(context), ()))
         first = next(found, None)
         if first is None or next(found, None) is not None:
             return False
@@ -433,25 +399,6 @@ class LibraryBrowser:
         self._paths[context] = path[:-1]
         self._load()
         return True
-
-    def set_query(self, query: str) -> None:
-        normalized = normalize_query(query)
-        self._remember()
-        changed = normalized != self._normalized
-        self._query, self._normalized = query, normalized
-        if self._mode != 'Search':
-            self._search_parent = (self._mode, self._filter)
-        self._mode = "Search"
-        if changed:
-            # No history contract: discard every previous Search query/origin
-            # before loading the new query. Other mode/folder bookmarks survive.
-            self._views = {context: view for context, view in self._views.items()
-                           if context[0] != "Search"}
-            self._paths = {context: path for context, path in self._paths.items()
-                           if context[0] != "Search"}
-            self._bookmarks = {key: bookmark for key, bookmark in self._bookmarks.items()
-                               if key[0][0] != "Search"}
-        self._load()
 
     def set_provenance_filter(self, provenance: str) -> None:
         if provenance not in ("all", "dvr", "import", "unknown"):

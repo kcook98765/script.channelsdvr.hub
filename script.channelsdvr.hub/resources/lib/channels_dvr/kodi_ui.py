@@ -47,10 +47,9 @@ from .session import OfflineDataSession, Presentation
 from .series_manager_models import RuleRow
 from .ui_dispatch import UiDispatcher
 from .ui_text import capture, text
-from .ui_menu import SETTINGS
 from .kodi_favourites import add_shortcut
 from .ui_navigation import execute_command
-from .ui_routes import Route, SearchReturn, VIEW_KEYS, enter, launch_view, presentation_scope
+from .ui_routes import Route, SearchOrigin, SearchReturn, VIEW_KEYS, enter, launch_view, presentation_scope
 from .ui_hits import Hit
 from .ui_modal import ModalGui, dialog_for, modal_input
 from . import dvr_list_ui, library_list_ui, list_layouts, settings_grid
@@ -105,7 +104,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
         self._hub_session = HubSessionUI(self)
         self._guide_return: tuple[str, Selection, int, int] | None = None
         self._search_return: SearchReturn | None = None
-        self._search_origin: tuple[str, int] | None = None
+        self._search_origin: SearchOrigin | None = None
         self._dvr_return: tuple | None = None
         self._native_window: int | None = None
         self.positions: dict[str, int] = {}
@@ -142,7 +141,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
         self._guide_runtime = GuideRuntime(self)
         self._artwork_ui = ArtworkUI(self)
         self._guide_input = GuideInteraction(self, xbmcgui, IdleLibraryMatch(getattr(xbmc, "executeJSONRPC", None)))
-        self._library_actions = LibraryActions(getattr(xbmc, "executeJSONRPC", None))
+        self._library_actions = LibraryActions(getattr(xbmc, "executeJSONRPC", None), host=xbmc)
         self._playback_ui = PlaybackUI(self)
         self._dashboard_ui = DashboardUI(self, timestamp=self._dashboard_timestamp)
         self._chrome = WindowChrome(self, theme=self.theme)
@@ -224,6 +223,11 @@ class ChannelsWindow(xbmcgui.WindowXML):
                     self._chrome.click(value, xbmcgui)
                 self._hub_session.note_input(previous)
                 self._guide_input.publish_grid()
+        # Kodi may return from show() before onInit is queued. A changed
+        # permission snapshot can already request a paint at that point, but
+        # neither Guide labels nor native controls exist until _initialize.
+        if not self.initialized:
+            return
         if not self._closed:
             self._guide_input.flush_grid()
             changed = self._guide_runtime.poll()
@@ -260,7 +264,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
                 self._series_ui.poll()
             tick_large(self)
 
-    def shutdown(self) -> None:
+    def shutdown(self, *, close_native=True) -> None:
         self._dispatcher.assert_owner()
         if self._closed:
             return
@@ -280,7 +284,8 @@ class ChannelsWindow(xbmcgui.WindowXML):
         self._guide_runtime.close()
         self._dispatcher.close()
         self._chrome.reset()
-        super().close()
+        if close_native:
+            super().close()
         self._artwork_ui.detached()
 
     def close(self):
@@ -290,6 +295,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
         from .series_manager_ui import SeriesManagerUI
         from .series_manager_worker import SeriesManagerWorker
         from .pass_ui import _programme_scope
+        from .pass_studio_ui import open_editor
         self._dispatcher.assert_owner()
         if self._series_ui is None:
             self._series_ui = SeriesManagerUI(assert_owner=self._dispatcher.assert_owner,
@@ -302,12 +308,10 @@ class ChannelsWindow(xbmcgui.WindowXML):
                 viewer=lambda heading, body: _programme_scope(self.path, heading, body, self.strings, modal_owner=self),
                 source_scope=lambda: self._recording_ui.preview._control_context()[0],
                 strings=self.strings, default_no=gui.DLG_YESNO_NO_BTN,
+                editor=lambda form: open_editor(self, gui, form),
                 presentation_scope=lambda: presentation_scope(self), status_finished=self._dvr.status_finished,
                 timestamp=lambda stamp: self.time_display.stamp(stamp, seconds=True))
         return self._series_ui
-
-    def _series_manager_request(self, gui):
-        self._series_manager(gui).request()
 
     def _series_selection(self):
         self._dispatcher.assert_owner()
@@ -334,7 +338,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
                 self._live_session.channel_projection.snapshot = None
         cancel_large(self, "window initialized")
         self._render_memo.reset()
-        self._chrome.reset()
+        resume = self._chrome.reset(resume=True)
         self._artwork_ui.reset()
         self.metrics.initialized()
         first_setup = (not self.initialized and self._automatic_launch and self.view == 'Dashboard'
@@ -353,7 +357,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
                 else:
                     self._suspend_development()
         self.render()
-        self._chrome.initialize_focus(308 if first_setup else None)
+        self._chrome.initialize_focus(308 if first_setup else resume)
 
     def get_setting(self, key: str) -> str | bool:
         toggles = ('development_metadata_enabled', 'ShowDeveloperTools',
@@ -383,6 +387,12 @@ class ChannelsWindow(xbmcgui.WindowXML):
         self._dispatcher.assert_owner()
         return (not self._closed and self._addon is not None and type(value) is str
                 and value in THEME_CHOICES and self._addon.setSettingString('hub_theme', value) is True)
+
+    def save_startup_view(self, value):
+        self._dispatcher.assert_owner()
+        return (not self._closed and self._addon is not None
+                and value in ('Dashboard', 'Guide', 'Recordings', 'DVR', 'Last')
+                and self._addon.setSettingString('hub_startup_view', value) is True)
 
     def save_channel_preferences(self, value):
         self._dispatcher.assert_owner()
@@ -419,7 +429,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
         return (self.transient_demo_mode is True and self.developer_enabled()
                 and not self._closed and self._live_session is None)
 
-    def _open_demo(self) -> None:
+    def _open_demo(self, *, navigate=True) -> None:
         self._dispatcher.assert_owner()
         if not self.developer_enabled() or self._closed:
             return
@@ -429,7 +439,8 @@ class ChannelsWindow(xbmcgui.WindowXML):
         self._development_blocked = None
         cancel_large(self, 'demo opened')
         self._guide_runtime.mode('normal')
-        enter(self, 'Guide')
+        if navigate:
+            enter(self, 'Guide')
 
     def _close_demo(self) -> None:
         self._dispatcher.assert_owner()
@@ -531,6 +542,9 @@ class ChannelsWindow(xbmcgui.WindowXML):
     def _reset_search(self) -> None:
         self._search_return = None
         self._dvr_return = None
+        if self._search_origin is not None:
+            origin = self._search_origin
+            self._search_origin = SearchOrigin(origin.view, origin.focus, None)
         self.positions.pop('Search', None)
         self.search_query = ""
         self.search_selection = None
@@ -625,7 +639,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
         if self.view in ('Dashboard', 'Guide'):
             return ()
         if self.view == 'Settings':
-            return tuple(Row(code, self.t(label), '') for code, label in SETTINGS)
+            return tuple(Row(code, self.t(label), '') for code, label in settings_grid.entries(self))
         if self.view == 'Search':
             return self._search_ui.rows()
         if self._dvr.passes:
@@ -658,7 +672,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
         return text
 
     def _position_key(self) -> str:
-        return self.view
+        return self._route.settings_group or self.view
 
     def _selected_position(self, rows):
         if isinstance(rows, PassRows):
@@ -797,16 +811,6 @@ class ChannelsWindow(xbmcgui.WindowXML):
             self._label(114, data.banner)
             self._label(115, self.t('demo_footer') if self.demo_allowed() else self.t('listings_footer'))
         if self.view == 'Settings':
-            self._label(112, self.t('connection'))
-            session = self._live_session
-            if isinstance(session, LiveDataSession) and self._development_blocked is None:
-                connection_presentation = session.guide()
-                self._label(114, connection_presentation.banner)
-                self._label(113, connection_presentation.message)
-            else:
-                self._label(114, self.t('not_connected'))
-                self._label(113, self.t('connection_prompt'))
-            self._label(115, '')
             settings_grid.render(self, xbmcgui)
             return
         if self.view == 'DVR':
@@ -869,7 +873,8 @@ class ChannelsWindow(xbmcgui.WindowXML):
             return
         if self.view == 'Settings':
             rows = self._rows()
-            execute_command(self, xbmcgui, rows[self._selected_position(rows)].id)
+            if rows:
+                execute_command(self, xbmcgui, rows[self._selected_position(rows)].id, origin=origin)
             return
         if self.view == 'Search':
             self._search_ui.details(xbmcgui, allow_search_action, origin)

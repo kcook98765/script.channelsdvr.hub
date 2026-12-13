@@ -7,7 +7,7 @@ import xbmcvfs
 
 from .event_details_ui import event_start, frame_context, recording_scope
 from .guide_recording import RecordingAction, recording_action
-from .models import Event
+from .models import Event, Job
 from .pass_browser import display_text
 from .pass_ui import PassPreviewUI, _programme_scope
 from .recording_worker import RecordingResult, RecordingWorker
@@ -30,6 +30,12 @@ class PaneRequest:
     action: RecordingAction
 
 
+@dataclass(frozen=True)
+class ScheduledCancel:
+    job: Job
+    anchor: object
+
+
 class RecordingUI:
     def _confirm_start(self, event):
         formatter = getattr(self.window, 'time_display', None)
@@ -44,6 +50,7 @@ class RecordingUI:
         self._presentation = None
         self._pane_request = None
         self._owned_result = None
+        self._scheduled_cancel: ScheduledCancel | None = None
         self.preview = PassPreviewUI(self)
 
     def t(self, key, **values):
@@ -65,6 +72,7 @@ class RecordingUI:
     def close(self) -> None:
         self._prepare_context = None
         self._pane_request = self._owned_result = None
+        self._scheduled_cancel = None
         self.preview.close()
         if self.worker is not None:
             self.worker.close()  # signal only; never RecordingCommand.close()
@@ -289,6 +297,57 @@ class RecordingUI:
         else:
             dialog_for(self.window, xbmcgui).ok(self.t('recording'), self.t('pending_operation'))
 
+    def scheduled_cancel_job(self):
+        w, worker, receipt = self.window, self.worker, self._owned_result
+        if (w.view != 'DVR' or w._dvr.child or w._dvr.passes or w._guide_runtime._mode is not None
+                or worker is None or receipt is None or not receipt.can_cancel or receipt.owned_job_id is None
+                or receipt.owned_job_id != w._dvr_selected or self._current_config() != worker.config
+                or not w.dvr_write_allowed(RECORD_CANCEL)):
+            return None
+        data = w._current_data()
+        if data.can_browse and not (data.loading or data.stale):
+            matches = [job for job in data.items if job.id == receipt.owned_job_id]
+            if len(matches) == 1 and matches[0].start == receipt.owned_start and matches[0].start > w.utc_now() + 35:
+                return matches[0]
+        return None
+
+    def request_scheduled_cancel(self):
+        w = self.window
+        job, worker = self.scheduled_cancel_job(), self.worker
+        if job is None or worker is None or not w._owns_playback_foreground():
+            return
+        if worker.submit('status'):
+            self._presentation = presentation_scope(w)
+            self._scheduled_cancel = ScheduledCancel(job, w._chrome.selection)
+        else:
+            dialog_for(w, xbmcgui).ok(self.t('recording'), self.t('pending_operation'))
+
+    def _scheduled_cancel_result(self, review, worker, result):
+        w, job = self.window, review.job
+
+        def current():
+            return (self.worker is worker and self._current_config() == worker.config
+                    and w._owns_playback_foreground() and w._chrome.selection_current(review.anchor))
+
+        if not current():
+            return
+        if result.operation == 'cancel':
+            if result.error or result.state in ('cancelled', 'cancel_unknown'):
+                self._present(worker, result)
+            return
+        dialog = dialog_for(w, xbmcgui)
+        if result.operation != 'status' or self.scheduled_cancel_job() is not job:
+            dialog.ok(self.t('recording'), self.t('recording_ineligible'))
+            return
+        answer = dialog.yesno(self.t('cancel_question'), self.t('guide_record_cancel_confirm',
+            title=display_text(job.title, 80, w.strings) or self.t('untitled'),
+            start=w.time_display.stamp(job.start)), defaultbutton=xbmcgui.DLG_YESNO_NO_BTN)
+        if answer is True and current() and self.scheduled_cancel_job() is job:
+            if worker.submit('cancel', token=result.token, confirmed=True, job_id=job.id, job_start=job.start):
+                self._scheduled_cancel = review
+            else:
+                dialog.ok(self.t('recording'), self.t('pending_operation'))
+
     def _prepared_current(self, worker: RecordingWorker | None, event) -> bool:
         if worker is None:
             return False
@@ -312,14 +371,19 @@ class RecordingUI:
         if result is None or result.operation == "abort":
             return
         pane, self._pane_request = self._pane_request, None
+        scheduled, self._scheduled_cancel = self._scheduled_cancel, None
         self._owned_result = result if result.state == 'owned' and result.error is None else None
+        if self.window.view == 'DVR':
+            self.window._paint_pending = True
         if self._presentation is not presentation_scope(self.window):
             if result.operation == 'prepare':
                 self._prepare_context = None
                 if result.state == 'prepared' and not worker.submit('abort') and pane is None:
                     self.close()
             return
-        if pane is not None:
+        if scheduled is not None:
+            self._scheduled_cancel_result(scheduled, worker, result)
+        elif pane is not None:
             if pane.operation == 'status':
                 self._pane_status(pane, worker, result)
             elif pane.operation in ('schedule', 'cancel') and result.state in ('owned', 'cancelled') and not result.error:
@@ -422,7 +486,7 @@ class RecordingUI:
                 if self.worker is not worker or self._presentation is not presentation_scope(self.window):
                     return
             entries = (('status', self.t('status_read')),)
-            if self.window.dvr_write_allowed(RECORD_CANCEL):
+            if (self.window.view != 'Settings' and self.window.dvr_write_allowed(RECORD_CANCEL)):
                 entries = (('cancel', self.t('cancel_this')),) + entries
             choice = self._choose(self.t('recording_owned_heading'), entries)
             if choice == 'cancel':

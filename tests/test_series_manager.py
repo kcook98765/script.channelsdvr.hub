@@ -2,6 +2,7 @@
 import base64
 from copy import deepcopy
 from email.message import Message
+from dataclasses import replace
 import json
 from pathlib import Path
 import tempfile
@@ -16,7 +17,8 @@ from channels_dvr.dvr_ui import DvrUI
 from channels_dvr.newbuild_compatibility import profile_binding
 from channels_dvr.operation_storage import OperationStore, Scope, StorageError
 from channels_dvr.series_manager_models import (GeneralSeriesPlan, ManagerError, ManagerView,
-    rule_rows, associated_inactive)
+    ScopedCreatePlan, rule_rows, associated_inactive)
+from channels_dvr.pass_write_permissions import CHANGE, CREATE
 from channels_dvr.series_manager_store import SeriesManagerStore, consume_dispatch, decode, encode, MAX_BYTES
 from channels_dvr.series_manager_commands import SeriesManagerCommands
 from channels_dvr.series_manager_worker import SeriesManagerWorker
@@ -1069,6 +1071,92 @@ class UITests(unittest.TestCase):
             self.assertEqual(self.calls[-1], ('padding', {'token':'a'*64, 'confirmed':True,
                 'padding':{'PaddingEnd': -90}}) if confirmed else ('abort', {}))
 
+    def test_team_lookup_form_keeps_exact_team_selection_and_review_seal(self):
+        self.answers = [0, 0]
+        self.assertTrue(self.ui.new_scoped())
+        self.assertEqual(self.calls, [('team_search', {'query': 'Edited Name'})])
+        self.answers = [0]
+
+        def edit(form):
+            self.assertTrue(form.team_locked)
+            self.assertEqual((form.match, form.name), ('fixture-team', 'Fixture Team'))
+            return form.change('episodes', False).change('channel', '28.1')
+
+        self.ui._editor = edit
+        self.results = [ManagerView('team_search', teams=(('fixture-team', 'Fixture Team'),), token='team-seal')]
+        self.ui.poll()
+        self.assertEqual(self.calls[-1], ('prepare_scoped', dict(family='team', name='Fixture Team',
+            match='fixture-team', new_only=False, channel='28.1', team_token='team-seal')))
+        plan = ScopedCreatePlan('team', 'Fixture Team', 'fixture-team', False, '28.1')
+        self.results = [ManagerView('prepare_scoped', token='create-seal', plan=plan, preview='0')]
+        self.ui.poll()
+        self.assertEqual(self.calls[-1], ('abort', {}))
+        self.assertNotIn('create', [operation for operation, _ in self.calls])
+
+    def test_advanced_edit_submits_only_new_title_then_exact_confirmed_scope(self):
+        row = rule_rows([dict(full(), EQ={'Title': 'Old exact title', 'Tags': 'New', 'Channel': '28.1'})])[0]
+        self.ui._write_allowed = lambda key: key == CHANGE
+        self.assertTrue(self.ui.request_dvr(row, lambda: True, lambda _: None, source_current=lambda: True, edit=True))
+        self.ui._editor = lambda form: form.change('match', 'New exact title')
+        self.results = [ManagerView('details', row=row, token='before', actions=('scope',))]
+        self.ui.poll()
+        self.assertEqual(self.calls[-1], ('scope_preview', dict(token='before', title='New exact title')))
+        modal = self.ui._modal
+
+        def confirm(generation, method, *args, **kwargs):
+            if method == 'yesno':
+                self.assertEqual(kwargs['defaultbutton'], 10)
+                self.assertIn('Old exact title → New exact title', args[1])
+                return True
+            return modal(generation, method, *args, **kwargs)
+
+        self.ui._modal = confirm
+        self.results = [ManagerView('scope_preview', row=row, token='after', scope=('New exact title', 0))]
+        self.ui.poll()
+        self.assertEqual(self.calls[-1], ('scope', dict(token='after', confirmed=True)))
+
+    def test_form_cannot_promote_stale_scope_changed_permission_or_failed_adapter(self):
+        row = rule_rows([full()])[0]
+        for outcome in ('cancelled', 'permission', 'stale', 'injected', 'adapter'):
+            with self.subTest(outcome=outcome):
+                allowed = {CHANGE}
+                self.ui.close()
+                self.calls.clear()
+                self.ui._write_allowed = lambda key: key in allowed
+                self.assertTrue(self.ui.request_dvr(row, lambda: True, lambda _: None, source_current=lambda: True, edit=True))
+                self.results = [ManagerView('details', row=row, token='before', actions=('scope',))]
+
+                def editor(form):
+                    if outcome == 'cancelled':
+                        return None
+                    if outcome == 'permission':
+                        allowed.clear()
+                    if outcome == 'stale':
+                        self.scope = object()
+                    if outcome == 'adapter':
+                        raise RuntimeError('failed adapter')
+                    changed = form.change('episodes', True)
+                    return replace(changed, match='different-id') if outcome == 'injected' else changed
+
+                self.ui._editor = editor
+                self.ui.poll()
+                expected = 'close' if outcome == 'stale' else 'abort'
+                self.assertEqual(self.calls, [('details', {'key': row.key}), (expected, {})])
+
+    def test_disabled_create_and_unresponsive_review_do_not_confirm_or_mutate(self):
+        self.ui._write_allowed = lambda key: False
+        self.ui._editor = lambda form: self.fail('disabled editor opened')
+        self.assertFalse(self.ui.new_scoped())
+        self.assertEqual(self.calls, [])
+        self.ui._write_allowed = lambda key: key == CREATE
+        self.ui._editor = lambda form: form.change('match', 'Fixture')
+        self.answers = [1]
+        self.assertTrue(self.ui.new_scoped())
+        self.results = [ManagerView('prepare_scoped', error='network')]
+        self.ui.poll()
+        self.assertEqual([operation for operation, _ in self.calls], ['prepare_scoped'])
+        self.assertEqual(self.shown, [FALLBACK['series_stopped']])
+
     def test_disconnect_before_result_revokes_ui(self):
         self.answers = [0]
         self.ui.request()
@@ -1243,7 +1331,8 @@ class UITests(unittest.TestCase):
         self.ui.poll()
         self.assertEqual(self.calls[-1], ('details', {'key': 'r-50'}))
     def test_hub_registry_keeps_explicit_localized_series_workflow(self):
-        self.assertEqual(LABELS['series.manager'], 'series_manager')
+        self.assertNotIn('series.manager', LABELS)
+        self.assertEqual(LABELS['dvr.edit_pass'], 'pass_studio_edit')
         self.assertTrue(all(key in IDS for key in LABELS.values()))
         self.assertNotIn('series.create', LABELS)
         self.assertNotIn('series.remove', LABELS)

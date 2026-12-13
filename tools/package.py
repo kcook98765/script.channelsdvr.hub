@@ -13,6 +13,14 @@ import zlib
 ROOT = Path(__file__).resolve().parents[1]
 ADDON_ID = 'script.channelsdvr.hub'
 LANES = ('omega',)
+THEME_STILLS = frozenset(
+    'resources/skins/Default/media/theme-preview-' + name + '.jpg'
+    for name in ('purple', 'default', 'high-contrast', 'teal', 'amber', 'forest', 'rose')
+)
+
+
+def allowed_runtime_type(relative, suffix):
+    return suffix in ('.py', '.xml', '.po', '.png') or relative == 'LICENSE' or relative in THEME_STILLS
 
 
 def git(*args):
@@ -51,7 +59,7 @@ def read_runtime():
         relative = path.relative_to(ROOT / ADDON_ID).as_posix()
         parts = PurePosixPath(relative).parts
         if (any(p.startswith('.') or p in ('__pycache__', 'tests', 'tools', 'docs', 'profile') for p in parts)
-                or (path.suffix not in ('.py', '.xml', '.po', '.png') and relative != 'LICENSE')
+                or not allowed_runtime_type(relative, path.suffix)
                 or any(p.is_symlink() for p in (path, *path.parents))):
             raise ValueError('Unreviewed runtime path: ' + relative)
         raw = path.read_bytes()
@@ -62,6 +70,9 @@ def read_runtime():
             ast.parse(raw, filename=relative, feature_version=(3, 10))
         elif path.suffix == '.xml':
             ET.fromstring(raw)
+        elif relative in THEME_STILLS and not (
+                4 < len(raw) < 80 * 1024 and raw.startswith(b'\xff\xd8') and raw.endswith(b'\xff\xd9')):
+            raise ValueError('Invalid bounded theme screenshot: ' + relative)
         files[relative] = raw
     manifest = ET.fromstring(files['addon.xml'])
     if manifest.get('id') != ADDON_ID or 'LICENSE' not in files:

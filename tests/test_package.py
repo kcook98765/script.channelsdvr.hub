@@ -9,6 +9,8 @@ import xml.etree.ElementTree as ET
 ADDON = Path(__file__).resolve().parents[1] / "script.channelsdvr.hub"
 LIB = ADDON / "resources/lib/channels_dvr"
 SKIN = ADDON / "resources/skins/Default"
+THEME_NAMES = ('purple', 'default', 'high-contrast', 'teal', 'amber', 'forest', 'rose')
+THEME_STILLS = {SKIN / 'media' / f'theme-preview-{name}.jpg' for name in THEME_NAMES}
 BOOKMARK_STORAGE = LIB / "bookmark_storage.py"
 BOOKMARK_WRITES = {
     "os.mkdir": "os.mkdir(self._directory, mode=448)",  # 0o700
@@ -49,7 +51,7 @@ class PackageTests(unittest.TestCase):
         root = ET.parse(ADDON / "addon.xml").getroot()
         self.assertEqual(root.tag, "addon")
         self.assertEqual(root.get("id"), "script.channelsdvr.hub")
-        self.assertEqual(root.get("version"), "0.3.12")
+        self.assertEqual(root.get("version"), "0.3.13")
         self.assertEqual([(n.get("addon"), n.get("version")) for n in root.findall("requires/import")],
                          [("xbmc.python", "3.0.1")])
         entries = {n.get("point"): n for n in root.findall("extension")}
@@ -79,25 +81,43 @@ class PackageTests(unittest.TestCase):
             raw = (ADDON / name).read_bytes()
             self.assertEqual(raw[:8], bytes.fromhex('89504e470d0a1a0a'))
             self.assertEqual(raw[12:16], b'IHDR')
-            expected_resolution = (1280, 720) if name.endswith('/guide.png') else (1920, 1080)
+            expected_resolution = (1280, 720) if name.endswith(('/guide.png', '/theme-preview.png')) else (1920, 1080)
             self.assertEqual((int.from_bytes(raw[16:20], 'big'), int.from_bytes(raw[20:24], 'big')),
                              expected_resolution)
             self.assertIn('script.channelsdvr.hub/' + name, intro)
             total += len(raw)
         self.assertLess(total, 768 * 1024)
 
-    def assert_library_poster_texture(self, root):
-        # The only dynamic theme texture is the native thumb of the poster
-        # container. Both layouts use the same packaged no-cover fallback.
-        poster = root.find(".//control[@id='350']")
+    def assert_library_row_texture(self, root):
+        # Dynamic textures are still confined to exact Details/Poster row
+        # controls and the same local no-cover fallback in both states.
         expected = {'$INFO[ListItem.Art(thumb)]'}
         nodes = [n for n in root.iter('texture') if n.text in expected]
-        self.assertEqual(len(nodes), 2)
-        self.assertEqual(nodes, [n for n in poster.iter('texture') if n.text in expected])
+        allowed = []
+        for ident in ('330', '350'):
+            container = root.find(f".//control[@id='{ident}']")
+            for state in ('itemlayout', 'focusedlayout'):
+                art = [n for n in container.find(state).iter('texture') if n.text in expected]
+                self.assertEqual(len(art), 1)
+                allowed.extend(art)
+        self.assertEqual(nodes, allowed)
         for node in nodes:
             self.assertEqual(node.get('fallback'), 'settings-dvr.png')
             self.assert_exact_file('resources/skins/Default/media/' + node.get('fallback'))
         return expected
+
+    def test_poster_selection_outlines_all_four_edges_in_all_themes(self):
+        for path in (SKIN / "1080i").glob('ChannelsDvr*.xml'):
+            poster = ET.parse(path).find(".//control[@id='350']")
+            for state in ('itemlayout', 'focusedlayout'):
+                with self.subTest(theme=path.name, state=state):
+                    borders = [n for n in poster.find(state).findall('control')
+                               if n.findtext('visible') == 'String.IsEqual(ListItem.Property(HubSelected),1)']
+                    self.assertEqual({tuple(int(n.findtext(part)) for part in ('left', 'top', 'width', 'height'))
+                                      for n in borders}, {(0, 0, 282, 6), (0, 469, 282, 6),
+                                                           (0, 6, 6, 463), (276, 6, 6, 463)})
+                    self.assertEqual(len(borders), 4)
+                    self.assertTrue(all(n.findtext('texture').endswith('nav-active.png') for n in borders))
 
     def test_window_xml_path_and_texture_references_exist_with_exact_case(self):
         self.assert_exact_file("resources/skins/Default/1080i/ChannelsDvr.xml")
@@ -111,15 +131,15 @@ class PackageTests(unittest.TestCase):
                 if node.value.endswith(".png"):
                     textures.add(node.value)
         self.assertTrue(textures)
-        for texture in sorted(textures - self.assert_library_poster_texture(root)):
+        for texture in sorted(textures - self.assert_library_row_texture(root)):
             with self.subTest(texture=texture):
                 self.assert_exact_file(f"resources/skins/Default/media/{texture}")
 
     def test_settings_grid_glyphs_cover_exact_commands(self):
         from channels_dvr.settings_grid import ICONS
-        from channels_dvr.ui_menu import SETTINGS
-        self.assertEqual(set(ICONS), {code for code, _ in SETTINGS})
-        self.assertEqual(len(set(ICONS.values())), len(SETTINGS))
+        from channels_dvr.ui_menu import SETTINGS, SETTINGS_TOOLS
+        self.assertEqual(set(ICONS), SETTINGS.keys() | SETTINGS_TOOLS.keys())
+        self.assertEqual(len({ICONS[group] for group in SETTINGS}), len(SETTINGS))
         for name in ICONS.values():
             self.assert_exact_file(f'resources/skins/Default/media/settings-{name}.png')
 
@@ -152,7 +172,7 @@ class PackageTests(unittest.TestCase):
                 variant = ET.parse(alternate)
                 for tag in ('onleft', 'onright', 'onup', 'ondown', 'onclick', 'left', 'top', 'width', 'height'):
                     self.assertEqual([n.text for n in primary.iter(tag)], [n.text for n in variant.iter(tag)])
-                native_art = self.assert_library_poster_texture(variant.getroot())
+                native_art = self.assert_library_row_texture(variant.getroot())
                 for tag in ('texture', 'texturefocus', 'texturenofocus'):
                     for n in variant.iter(tag):
                         if n.text not in native_art:
@@ -204,11 +224,29 @@ class PackageTests(unittest.TestCase):
         root = ET.parse(xml)
         self.assertEqual(tuple(THEME_LABELS), tuple(THEME_CHOICES))
         self.assertEqual(tuple(THEME_CONTROL_IDS.values()), tuple(THEME_CHOICES))
-        for (ident, value), pane in zip(THEME_CONTROL_IDS.items(), root.findall(".//control[@type='group']"), strict=True):
+        panes = root.findall(".//control[@type='group']")
+        captures = set()
+        for (ident, value), pane in zip(THEME_CONTROL_IDS.items(), panes[:-1], strict=True):
             self.assertEqual(pane.findtext('visible'), f'Control.HasFocus({ident})')
-            self.assertIn(THEME_CHOICES[value].texture('selected.png'), [n.text for n in pane.iter('texture')])
-            for texture in pane.iter('texture'):
-                self.assert_exact_file(f'resources/skins/Default/media/{texture.text}')
+            image = pane.find("control[@type='image']")
+            name = f'theme-preview-{value}.jpg'
+            self.assertEqual(image.findtext('texture'), name)
+            self.assertEqual(int(image.findtext('width')) * 9, int(image.findtext('height')) * 16)
+            relative = f'resources/skins/Default/media/{name}'
+            self.assert_exact_file(relative)
+            data = (ADDON / relative).read_bytes()
+            self.assertTrue(data.startswith(b'\xff\xd8') and data.endswith(b'\xff\xd9'))
+            self.assertLess(len(data), 80 * 1024)
+            captures.add(data)
+        policy = runpy.run_path(str(ADDON.parent / 'tools/package.py'))
+        self.assertEqual(policy['THEME_STILLS'],
+                         {f'resources/skins/Default/media/theme-preview-{value}.jpg' for value in THEME_CHOICES})
+        for path in policy['THEME_STILLS']:
+            self.assertTrue(policy['allowed_runtime_type'](path, '.jpg'))
+        self.assertFalse(policy['allowed_runtime_type']('resources/secret.jpg', '.jpg'))
+        self.assertEqual(len(captures), len(THEME_CHOICES))
+        self.assertEqual(panes[-1].findtext('visible'), 'Control.HasFocus(207)')
+        self.assertIsNone(panes[-1].find("control[@type='image']"))
 
     def test_hub_owned_theme_text_contrast(self):
         import runpy
@@ -221,8 +259,8 @@ class PackageTests(unittest.TestCase):
             return (high + 0.05) / (low + 0.05)
         base_colours = ('FFB6C8DB', 'FFD7E4F2', 'FFFFE5A3')
         base_palette = {key.lower().replace('_', '-'): palettes[key]
-                        for key in ('BACKGROUND', 'CELL', 'GAP', 'SELECTED', 'NAV_SURFACE', 'NAV_FOCUS')}
-        themes = {'default': ('ChannelsDvr.xml', base_palette, None, base_colours),
+                        for key in ('BACKGROUND', 'CELL', 'GAP', 'SELECTED', 'NAV_SURFACE', 'NAV_FOCUS', 'NAV_ACTIVE')}
+        themes = {'default': ('ChannelsDvr.xml', base_palette, palettes['NAV_ACTIVE'], base_colours),
                   **palettes['THEMES']}
         for theme, (filename, backgrounds, outline, foregrounds) in themes.items():
             with self.subTest(theme=theme):
@@ -235,12 +273,18 @@ class PackageTests(unittest.TestCase):
                 for bg, colour in backgrounds.items():
                     if bg not in ('nav-active', 'now'):
                         self.assertGreaterEqual(ratio(white, colour), 4.5, bg)
+                light = 0 if theme == 'contrast' else .095
+                ceiling = tuple(round(a + (b - a) * light)
+                                for a, b in zip(backgrounds['background'], backgrounds['nav-active']))
+                for fg in (*foregrounds, 'FFFFFFFF'):
+                    self.assertGreaterEqual(ratio(bytes.fromhex(fg[2:]), ceiling), 4.5)
                 for fg in foregrounds:
                     for bg in ('background', 'cell', 'gap'):
                         self.assertGreaterEqual(ratio(bytes.fromhex(fg[2:]), backgrounds[bg]), 4.5,
                                                 (fg, bg))
                 if outline:
                     self.assertGreaterEqual(ratio(outline, backgrounds['nav-focus']), 3)
+                if theme != 'default':
                     self.assertGreaterEqual(ratio(backgrounds['selected'], backgrounds['cell']), 3)
 
     def test_xml_control_ids_unique_and_adapter_labels_exist(self):
@@ -250,10 +294,10 @@ class PackageTests(unittest.TestCase):
         self.assertEqual(len(ids), len(set(ids)))
         self.assertEqual(set(ids), {100, 109, 110, 112, 113, 114, 115, 116, 117, 118, *range(120, 132), *range(140, 144),
                                     *range(150, 165), *range(200, 212), *range(220, 225), 230, 231,
-                                    *range(300, 314), *range(320, 323), *range(330, 334), *range(340, 345), 350, *range(400, 406), 420,
+                                    *range(300, 314), *range(320, 322), *range(330, 334), *range(340, 345), 350, *range(400, 406), 420,
                                     *range(450, 456), *range(460, 472)})
         self.assertTrue(all(n.get('type') == 'button' for n in controls
-                            if 200 <= int(n.get('id')) <= 322 and not 206 <= int(n.get('id')) <= 211))
+                            if 200 <= int(n.get('id')) <= 321 and not 206 <= int(n.get('id')) <= 211))
         self.assertTrue(all(n.get('type') == 'textbox' for n in controls
                             if 400 <= int(n.get('id')) <= 405))
         for nav_id in range(200, 206):
@@ -474,6 +518,9 @@ class PackageTests(unittest.TestCase):
                 for name in names:
                     if name.split(".")[0] in {"xbmc", "xbmcgui", "xbmcplugin", "xbmcaddon", "xbmcvfs"}:
                         with self.subTest(file=str(path.relative_to(ADDON)), line=node.lineno):
+                            if path == LIB / 'pass_studio_ui.py' and name == 'xbmc':
+                                self.assertIsInstance(node, ast.Import)
+                                continue
                             if path == LIB / "guide_origin_labels.py":
                                 self.assertIsInstance(node, ast.Import)
                                 self.assertEqual(name, "xbmcvfs")
@@ -482,7 +529,7 @@ class PackageTests(unittest.TestCase):
                                 self.assertIsInstance(node, ast.Import)
                                 self.assertIn(name, {'xbmc','xbmcgui'})
                                 continue
-                            if path in {LIB / "recording_ui.py", LIB / "storage_ui.py", LIB / "pass_ui.py", LIB / "programme_scope_ui.py", LIB / "theme_picker.py", LIB / "list_layout_picker.py"}:
+                            if path in {LIB / "recording_ui.py", LIB / "storage_ui.py", LIB / "pass_ui.py", LIB / "programme_scope_ui.py", LIB / "theme_picker.py", LIB / "list_layout_picker.py", LIB / "pass_studio_ui.py"}:
                                 self.assertIsInstance(node, ast.Import)
                                 self.assertIn(name, {"xbmcgui", "xbmcvfs"} if path.name in {"recording_ui.py","storage_ui.py"} else {"xbmcgui"})
                                 continue
@@ -543,8 +590,11 @@ class PackageTests(unittest.TestCase):
                 # Full-HD gallery captures are bounded separately; no broader asset exception.
                 screenshots = {ADDON / 'resources/screenshots' / (name + '.png')
                                for name in ('guide', 'dashboard', 'theme-preview', 'passes')}
-                limit = {ADDON / 'resources/language/resource.language.en_gb/strings.po': 72 * 1024,
-                         LIB / 'kodi_ui.py': 49 * 1024}.get(file, 256 * 1024 if file in screenshots else 49152)
+                special = {ADDON / 'resources/language/resource.language.en_gb/strings.po': 78 * 1024,
+                           LIB / 'kodi_ui.py': 49 * 1024,
+                           **dict.fromkeys(screenshots, 256 * 1024),
+                           **dict.fromkeys(THEME_STILLS, 80 * 1024)}
+                limit = special.get(file, 49152)
                 self.assertLess(file.stat().st_size, limit, str(file.relative_to(ADDON)))
 
     def test_ast_no_playback_resolver_external_execution_or_persistent_writes(self):
@@ -581,7 +631,7 @@ class PackageTests(unittest.TestCase):
                         self.assertTrue(node.args)
                         self.assertIsInstance(node.args[0], ast.Constant)
                         allowed = ({"server_origin", "server_expected_version", "hub_channel_preferences",
-                                    "hub_theme", "hub_guide_source", "hub_guide_origin_labels"}
+                                    "hub_theme", "hub_guide_source", "hub_guide_origin_labels", "hub_startup_view"}
                                    if leaf == "setSettingString" else {"development_metadata_enabled"})
                         self.assertIn(node.args[0].value, allowed)
                     elif path == LIB / 'list_layouts.py' and qualified == 'addon.setSettingString':

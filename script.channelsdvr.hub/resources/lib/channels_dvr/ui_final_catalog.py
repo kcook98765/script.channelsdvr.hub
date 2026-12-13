@@ -66,7 +66,7 @@ ROWS = (
     ('recording_rows_status', 30464, '{position}/{count} | OK: browse / details | Info: details'),
     ('recording_no_matches', 30465, 'No matching recordings'),
     ('recording_search_hint', 30466, 'Choose Search recordings to enter text'),
-    ('scheduled_readonly', 30467, 'Read only; scheduled matches are unverified.'),
+    ('scheduled_readonly', 30467, 'Scheduled listing matches may be ambiguous.'),
     ('demo_scheduled_readonly', 30468, 'Demo schedules (read only); matches may be ambiguous.'),
     ('details_rows_status', 30469, '{position}/{count} | Details only'),
     ('search_select_result', 30470, 'Result is not current.'),

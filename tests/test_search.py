@@ -370,7 +370,7 @@ class UnifiedSearchTests(unittest.TestCase):
         with self.assertRaises(FrozenInstanceError):
             selected.pass_id = 'a'
 
-    def test_recordings_adapter_uses_leaves_and_matches_legacy_library(self):
+    def test_recordings_adapter_uses_accepted_leaves_independent_of_library_filters(self):
         record = Recording('match', 'Cooking', 'Summer recipes', 2, 1, False, 100, None,
                            namespace='ns', provenance='import')
         browser = LibraryBrowser((record, replace(record, id='other', show='Winter recipes')))
@@ -381,9 +381,6 @@ class UnifiedSearchTests(unittest.TestCase):
         self.assertEqual(tuple(h.id for h in page.groups[0].hits),
                          (RecordingId(self.source, 'ns', 'import', 'match'),))
         self.assertEqual(browser.provenance_filter, 'dvr')
-        browser.set_provenance_filter('all')
-        browser.set_query('SUM cook')
-        self.assertEqual(browser.selected_recording(), record)
 
     def test_query_and_limit_bounds_and_blank_query(self):
         entries = tuple(PassEntry(str(i), 'ss' * 128) for i in range(201))

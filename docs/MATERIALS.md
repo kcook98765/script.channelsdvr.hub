@@ -44,3 +44,9 @@ art, stream frames, real DVR data, addresses or credentials.
 
 The 0.3.1 Guide screenshot is also an original capture, at 1280×720, with
 fictional channels and locally generated geometric artwork.
+
+The seven bundled theme previews are native Kodi 21.3 screenshots of Hub's
+Guide showing original, fictional fixture listings and artwork. They are
+static JPEGs, not personal DVR content, remote assets or licensed programme
+artwork. See [theme presentation](THEME-POLISH.md) for capture and conversion
+details. The new backdrop and corner textures are original procedural artwork.

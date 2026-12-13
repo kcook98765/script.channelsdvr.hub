@@ -9,6 +9,7 @@ from .dvr_catalog import STATUS_MESSAGES
 from .series_manager_worker import SeriesManagerWorker
 from .series_manager_models import ManagerView, RuleRow, ScopedCreatePlan
 from .series_models import pass_family
+from .pass_studio import PassForm
 from .ui_menu import command
 from .pass_write_permissions import CREATE, SERIES_WRITES, pass_allowed
 from .ui_text import text
@@ -27,14 +28,17 @@ class DvrReview:
     current: Callable[[], bool]
     finished: Callable[[ManagerView], None]
     source_current: Callable[[], bool]
+    edit: bool = False
 
 
 class SeriesManagerUI:
     def __init__(self, *, assert_owner, dialog, profile, config, selection, viewer,
                  strings, default_no, source_scope, worker_factory=SeriesManagerWorker,
-                 presentation_scope=lambda: None, status_finished=lambda result: None, timestamp=utc, write_allowed=None):
+                 presentation_scope=lambda: None, status_finished=lambda result: None, timestamp=utc,
+                 write_allowed=None, editor=None):
         self._owner, self._dialog, self._profile, self._config = assert_owner, dialog, profile, config
         self._selection, self._viewer, self.strings = selection, viewer, strings
+        self._editor = editor
         self._timestamp = timestamp
         self._factory = worker_factory
         self._write_allowed = write_allowed
@@ -252,38 +256,55 @@ class SeriesManagerUI:
             self._queue(generation, 'abort')
 
     def _new_form(self, generation, family, *, team=None, team_token=None):
-        name = self._new_entry(generation, 'pass_draft_name', display_text(team[1], 128, self.strings) if team else '')
-        if not name:
-            return False
-        match = team[0] if team else self._new_entry(generation,
-            'pass_draft_team_id' if family == 'team' else 'series_scope_title')
-        if not match:
-            return False
-        mode = self._new_choice(generation, 'pass_draft_episodes', ('pass_draft_new', 'series_scope_all'))
-        if mode is None:
-            return False
-        limit = self._new_choice(generation, 'pass_draft_channel', ('series_scope_any', 'series_scope_one'))
-        if limit is None:
-            return False
-        channel = self._new_entry(generation, 'series_scope_number') if limit == 1 else ''
-        if channel is None:
+        initial = PassForm(family, 'create')
+        if team is not None:
+            team_id, team_name = team
+            name = display_text(team_name, 110, self.strings) or ''
+            initial = PassForm(family, 'create', name, team_id, team_name=team_name, team_locked=True)
+        form = self._edit_form(generation, initial, CREATE)
+        if form is None:
+            if team_token is not None and self._review_current(generation):
+                self._queue(generation, 'abort')
             return False
         try:
-            ScopedCreatePlan(family, name, match, mode == 0, channel)
+            plan = ScopedCreatePlan(family, form.effective_name, form.match, form.new_only, form.channel)
         except Exception:
             self._modal(generation, 'ok', self.t('series_new'), self.t('pass_draft_bad'))
             return False
-        return self._queue(generation, 'prepare_scoped', family=family, name=name, match=match,
-                           new_only=mode == 0, channel=channel, team_token=team_token)
+        return self._queue(generation, 'prepare_scoped', family=plan.family, name=plan.name, match=plan.match,
+                           new_only=plan.new_only, channel=plan.channel, team_token=team_token)
 
-    def request_dvr(self, row, current, finished, *, source_current):
+    def _edit_form(self, generation, initial, permission):
+        if not self._review_current(generation):
+            self.close()
+            return None
+        if not pass_allowed(self._write_allowed, permission):
+            self._modal(generation, 'ok', self.t('series_manager'), self.t('dvr_operation_disabled'))
+            return None
+        try:
+            proposed = self._editor(initial)
+        except Exception:
+            self._modal(generation, 'ok', self.t('series_manager'), self.t('pass_studio_error'))
+            return None
+        if not self._review_current(generation):
+            self.close()
+            return None
+        if not pass_allowed(self._write_allowed, permission):
+            self._modal(generation, 'ok', self.t('series_manager'), self.t('dvr_operation_disabled'))
+            return None
+        if proposed is not None and not initial.accepts(proposed):
+            self._modal(generation, 'ok', self.t('series_manager'), self.t('pass_studio_error'))
+            return None
+        return proposed
+
+    def request_dvr(self, row, current, finished, *, source_current, edit=False):
         self._owner()
         if not current() or (row is not None and not row.supported):
             return False
         generation = self._begin()
         if generation is None:
             return False
-        self._dvr = DvrReview(row, current, finished, source_current)
+        self._dvr = DvrReview(row, current, finished, source_current, edit)
         if row is None:
             return self._queue(generation, 'status')
         return self._queue(generation, 'details', key=row.key)
@@ -395,6 +416,10 @@ class SeriesManagerUI:
         elif result.operation == 'team_search':
             self._pick_team(generation, result)
         elif result.operation == 'prepare_scoped' and type(result.plan) is ScopedCreatePlan:
+            if not pass_allowed(self._write_allowed, CREATE):
+                self._queue(generation, 'abort')
+                self._modal(generation, 'ok', self.t('series_manager'), self.t('dvr_operation_disabled'))
+                return
             plan = result.plan
             lines = [self.t('pass_draft_team' if plan.family == 'team' else 'pass_draft_advanced'),
                      display_text(plan.name, 128, self.strings),
@@ -490,6 +515,10 @@ class SeriesManagerUI:
         if result.scope is None or result.row is None:
             self.close()
             return
+        if not pass_allowed(self._write_allowed, SERIES_WRITES['scope']):
+            self._queue(generation, 'abort')
+            self._modal(generation, 'ok', self.t('series_manager'), self.t('dvr_operation_disabled'))
+            return
         before = result.row.payload()['EQ']
         heading = self.t('series_scope_edit')
         if len(result.scope) == 2:
@@ -524,17 +553,28 @@ class SeriesManagerUI:
         family = pass_family(raw) if result.row.supported else None
         if family == 'series':
             body = self.t('series_scope', title='', details=body)
-        if not self._show(generation, body):
+        editable_scope = 'scope' in actions and family in ('series', 'team', 'advanced') and type(result.token) is str
+        if self._dvr is not None and self._dvr.edit:
+            if editable_scope:
+                self._edit_scope(generation, result, family, raw)
+            else:
+                self._show(generation, body)
+                self._queue(generation, 'abort')
             return
-        entries = tuple((action, 'series_scope_title' if action == 'scope' and family == 'advanced' else ACTION_KEYS[action]) for action in actions
-                        if action in ACTION_KEYS and action != 'create' and type(result.token) is str)
+        if not editable_scope and not self._show(generation, body):
+            return
+        entries = (('details', 'saved_details_title'),) if editable_scope else ()
+        if editable_scope and self._dvr is None:
+            entries = (('scope', 'pass_studio_edit'), *entries)
+        entries += tuple((action, ACTION_KEYS[action]) for action in actions
+                         if action in ACTION_KEYS and action not in ('create', 'scope') and type(result.token) is str)
         entries += (('raw', 'series_raw'), ('draft', 'pass_draft'))
         action = None
         while self._review_current(generation):
             action = command(entries, self._modal(generation, 'select', self.t('series_manager'), [self.t(k) for _, k in entries]))
-            if action != 'raw':
+            if action not in ('raw', 'details'):
                 break
-            if not self._show(generation, result.row.raw):
+            if not self._show(generation, result.row.raw if action == 'raw' else body):
                 return
         if action == 'draft':
             from .pass_editor_ui import edit_draft
@@ -553,38 +593,7 @@ class SeriesManagerUI:
             return
         values = dict(token=result.token, confirmed=True)
         if action == 'scope':
-            eq = raw['EQ']
-            if family == 'advanced':
-                candidate = self._modal(generation, 'input', self.t('series_scope_title'), defaultt=eq['Title'])
-                if (type(candidate) is not str or not candidate.isprintable() or len(candidate.strip()) == 0
-                        or len(candidate.strip()) > 128 or candidate.strip() == eq['Title']):
-                    self._queue(generation, 'abort')
-                else:
-                    self._queue(generation, 'scope_preview', token=result.token, title=candidate.strip())
-                return
-            mode = self._modal(generation, 'select', self.t('series_scope_edit'),
-                [self.t('pass_draft_new'), self.t('series_scope_all')],
-                preselect=0 if eq.get('Tags') == 'New' else 1)
-            if type(mode) is not int or mode not in (0, 1):
-                self._queue(generation, 'abort')
-                return
-            how = self._modal(generation, 'select', self.t('pass_draft_channel'),
-                [self.t('series_scope_any'), self.t('series_scope_one')],
-                preselect=1 if 'Channel' in eq else 0)
-            if type(how) is not int or how not in (0, 1):
-                self._queue(generation, 'abort')
-                return
-            channel = ''
-            if how == 1:
-                channel = self._modal(generation, 'input', self.t('series_scope_number'), defaultt=eq.get('Channel', ''))
-                if type(channel) is not str or not re.fullmatch(r'[0-9]{1,8}(?:\.[0-9]{1,6})?', channel):
-                    self._queue(generation, 'abort')
-                    return
-            if (mode == 0, channel) == (eq.get('Tags') == 'New', eq.get('Channel', '')):
-                self._modal(generation, 'ok', self.t('series_scope_edit'), self.t('series_scope_unchanged'))
-                self._queue(generation, 'abort')
-                return
-            self._queue(generation, 'scope_preview', token=result.token, new_only=mode == 0, channel=channel)
+            self._edit_scope(generation, result, family, raw)
             return
         if action == 'padding':
             snapshot = result.row.payload()
@@ -627,3 +636,13 @@ class SeriesManagerUI:
                 return
         answer = self._modal(generation, 'yesno', self.t(ACTION_KEYS[action]), self.t('series_consent'), defaultbutton=self._default_no)
         self._queue(generation, action if answer is True else 'abort', **values if answer is True else {})
+
+    def _edit_scope(self, generation, result, family, raw):
+        form = self._edit_form(generation, PassForm.scope(family, raw), SERIES_WRITES['scope'])
+        if form is None:
+            if self._review_current(generation):
+                self._queue(generation, 'abort')
+        elif family == 'advanced':
+            self._queue(generation, 'scope_preview', token=result.token, title=form.match)
+        else:
+            self._queue(generation, 'scope_preview', token=result.token, new_only=form.new_only, channel=form.channel)

@@ -1,6 +1,6 @@
 # Channels DVR Hub for Kodi
 
-**0.3.12 ALPHA · Kodi 21 Omega only · Unofficial Program add-on**
+**0.3.13 ALPHA · Kodi 21 Omega only · Unofficial Program add-on**
 
 Channels DVR Hub connects Kodi to your existing Channels DVR. It provides a
 Dashboard, a full-screen Guide, recording browsing, scheduling and pass
@@ -34,6 +34,13 @@ is available through the public catalog.
 For the standalone package, download the add-on ZIP from
 [GitHub Releases](https://github.com/kcook98765/script.channelsdvr.hub/releases)
 and use **Install from zip file**. Do not install GitHub’s automatic source archive.
+
+## What's new in 0.3.13 Alpha
+
+- Simpler Dashboard and grouped Settings, one shared Search that starts in the appropriate category, and Back that restores the previous airing, row or tile.
+- Fewer pauses when Guide scrolling crosses the visible rows or time window. Compact airtimes, a larger station logo, and matched Kodi info opens in front of the Guide.
+- All seven themes show bundled Kodi Guide screenshots with sample listings. Stronger focus outlines, subtle backdrops and lightly rounded detail panels improve readability.
+- Library poster rows show available artwork and series names. Eligible passes open into a single editor with rules, options and an upcoming-match preview. Advanced matching is preview-only where saving is not qualified.
 
 ## What's new in 0.3.12 Alpha
 
@@ -78,12 +85,13 @@ Passes. No personal DVR or library data is shown.
 
 ![Channels DVR Hub Guide with programme details](script.channelsdvr.hub/resources/screenshots/guide.png)
 
-**Theme preview:** Move the highlight to preview a theme, then press OK to
-save or Back to keep the current theme.
+**Theme preview:** Move the highlight to see an actual Kodi Guide screenshot with
+sample listings. Press OK to save or Back to keep your current theme.
 
 ![Forest theme preview in Channels DVR Hub](script.channelsdvr.hub/resources/screenshots/theme-preview.png)
 
-In **Library**, use the **Search** tab above the list to find recordings.
+In **Library**, choose **Search** above the list to open the shared Search screen
+filtered to recordings. Back restores your Library row and page.
 The same top row holds available actions such as **Play**, **Source**, and
 **Sort**. The lower pane follows the highlighted recording. Use your remote’s
 **Back** button to leave a season or show.
@@ -102,15 +110,15 @@ Changes require a separately enabled permission and confirmation.
 
 ## Configure your DVR
 
-Use **Layout** above the list to preview and choose a layout. Library
+In **Settings → Appearance & Defaults**, choose a list layout. Library
 offers **Details** or a horizontal **Poster row**. DVR's **Scheduled** and
 **Passes** each offer **Details** or **Compact** and keep their choices
 independently. Move to preview, press OK to save, or Back to cancel.
 
-**Settings** shows all Hub tools in one icon grid. Use the arrow keys to
-move between tiles and OK to open the highlighted tool.
+**Settings** groups tools in native tile grids. Use the arrow keys to move
+between tiles and OK to open the highlighted group or tool.
 
-The DVR address starts blank. In Hub **Settings → Configure DVR address**, enter
+The DVR address starts blank. In Hub **Settings → Connection → DVR address**, enter
 an authorized DVR's numeric IP address and select **Connect**. HTTP port 8089 is
 used when omitted. The backend version floor is `2026.08.07.0346`; future builds
 may change response behavior. Use an authorized server and content with the
@@ -132,7 +140,7 @@ unverified. See [known limitations](docs/LIMITATIONS.md).
 
 ### Kodi Favourites shortcuts
 
-In Hub, open **Settings → Add shortcut to Kodi Favourites** and choose
+In Hub, open **Settings → Appearance & Defaults → Kodi shortcuts** and choose
 **Guide** or **Recordings**. The shortcut opens that screen directly from
 Kodi Favourites. Back returns through the Hub Dashboard as usual. Choose
 each shortcut separately. Selecting it again leaves it in place. Rename
@@ -204,8 +212,7 @@ longer contains the saved source, Hub shows a notice and returns to **All
 sources**. A temporary catalog error keeps the saved choice. The filter only
 changes what Hub displays.
 
-Choose **Sources & channels** in **Settings** or from the connected Guide's
-**Programme actions** menu. The Hub lists channels from its current or retained Guide
+Choose **Settings → Sources & Channels → Source details**. The Hub lists channels from its current or retained Guide
 snapshot by the source name reported by Channels, with Guide station mapping
 status. If no clear name is available, Hub uses a label like **Source 1**.
 Long lineups let you choose a numbered range of channels. Back returns one

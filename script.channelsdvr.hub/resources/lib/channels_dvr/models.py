@@ -24,8 +24,16 @@ class Channel:
 
 
 @dataclass(frozen=True)
+class PassAiringFacts:
+    """Exact optional Guide fields. None means absent or unrecognized."""
+    series_id: str | None = None
+    team_ids: tuple[str, ...] | None = None
+    tags: tuple[str, ...] | None = None
+
+
+@dataclass(frozen=True)
 class AiringFacts:
-    """Optional display facts and release-year evidence for Kodi library hints."""
+    """Optional Guide facts for display, library hints and local pass previews."""
     release_year: int | None = None
     genres: tuple[str, ...] = ()
     season: int | None = None
@@ -34,6 +42,7 @@ class AiringFacts:
     directors: tuple[str, ...] = ()
     description: str = ''
     kind: str | None = None
+    pass_match: PassAiringFacts = field(default_factory=PassAiringFacts, compare=False, repr=False)
 
 
 @dataclass(frozen=True)

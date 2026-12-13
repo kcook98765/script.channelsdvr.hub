@@ -91,8 +91,11 @@ def manage(window, gui):
     from .ui_modal import dialog_for, modal_call
 
     runtime, guide, config = window._guide_runtime, window.guide, window._development_config
+    route, layout = window._route, window._chrome.layout
+
     def current():
-        return (config is not None and not window._closed and window.view=="Guide" and window.guide is guide
+        return (config is not None and not window._closed and window._route is route
+                and window._chrome.layout is layout and window.guide is guide
                 and runtime.ready and window._owns_input() and window._development_blocked is None
                 and window.get_setting("development_metadata_enabled") is True and window._saved_config()==config)
 

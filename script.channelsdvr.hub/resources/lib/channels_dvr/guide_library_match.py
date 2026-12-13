@@ -315,7 +315,7 @@ class IdleLibraryMatch:
         self._cache = OrderedDict()
         self._status = ''
         self._facts = None
-        self._copy_id = None
+        self._copy_id = self._series_id = None
         self._expires = 0.0
 
     @staticmethod
@@ -328,12 +328,16 @@ class IdleLibraryMatch:
 
     def _run(self, token, key):
         title, subtitle, year, kind, season, episode = key
-        facts, copy_ids = [], []
+        facts, copy_ids, series_ids = [], [], []
         active = lambda: self._active(token)
 
         def load_facts(**identity):
             if identity.get('kind') in ('movie', 'episode'):
                 copy_ids.append(identity['dbid'])
+            if identity['kind'] == 'show':
+                series_ids.append(identity['dbid'])
+            elif identity['kind'] == 'episode':
+                series_ids.append(identity['show_id'])
             try:
                 # Deferred import after module initialization; the helper reuses RPC validation.
                 from .guide_local_facts import read_local_facts
@@ -348,7 +352,8 @@ class IdleLibraryMatch:
         with self._lock:
             self._busy = False
             if not self._closed and self._current is token and status:
-                self._result = (token, key, status, facts[0] if facts else None, copy_ids[0] if copy_ids else None)
+                self._result = (token, key, status, facts[0] if facts else None, copy_ids[0] if copy_ids else None,
+                                series_ids[0] if series_ids else None)
 
     def invalidate(self, *, forget=False):
         if forget and self._focus is not None:
@@ -359,7 +364,7 @@ class IdleLibraryMatch:
         self._focus = None
         self._status = ''
         self._facts = None
-        self._copy_id = None
+        self._copy_id = self._series_id = None
         self._expires = 0.0
 
     def close(self):
@@ -388,14 +393,14 @@ class IdleLibraryMatch:
             return self._status
         self._status = ''
         self._facts = None
-        self._copy_id = None
+        self._copy_id = self._series_id = None
         with self._lock:
             result, self._result = self._result, None
             token = self._current
         if result and result[0] is token:
-            _, saved_key, self._status, self._facts, self._copy_id = result
+            _, saved_key, self._status, self._facts, self._copy_id, self._series_id = result
             self._expires = now + (8 if self._status == _UNAVAILABLE else _CACHE_SECONDS)
-            self._cache[saved_key] = (self._expires, self._status, self._facts, self._copy_id)
+            self._cache[saved_key] = (self._expires, self._status, self._facts, self._copy_id, self._series_id)
             self._cache.move_to_end(saved_key)
             while len(self._cache) > _CACHE_SIZE:
                 self._cache.popitem(last=False)
@@ -403,7 +408,7 @@ class IdleLibraryMatch:
         cached = self._cache.pop(key, None)
         if cached and now < cached[0]:
             self._cache[key] = cached
-            self._expires, self._status, self._facts, self._copy_id = cached
+            self._expires, self._status, self._facts, self._copy_id, self._series_id = cached
             return self._status
         with self._lock:
             if self._busy or self._result is not None:
@@ -431,11 +436,12 @@ class IdleLibraryMatch:
 
     def series_proof(self, event):
         """Evidence for an independently matched show, even without a local episode."""
-        if self._status not in (_STATUS['show'], _STATUS['episode']) or self._clock() >= self._expires:
+        if (self._status not in (_STATUS['show'], _STATUS['episode'])
+                or self._series_id is None or self._clock() >= self._expires):
             return None
         key = _event_lookup_key(event)
         if self._focus == (event.channel, event.id, event.start, key):
-            return self._current, self._expires, self._status
+            return self._current, self._expires, self._status, self._series_id
         return None
 
 

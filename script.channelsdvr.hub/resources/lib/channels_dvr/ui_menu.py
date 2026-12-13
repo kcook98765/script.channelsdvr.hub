@@ -6,9 +6,28 @@ CONNECTION = (
     ('connection.disconnect', 'disconnect'), ('connection.settings', 'connection_settings'),
     ('connection.storage', 'storage_title'),
 )
-SETTINGS = (*CONNECTION[:3], ('appearance.theme', 'hub_theme'), *CONNECTION[3:6], ('sources.inspect', 'sources_channels'), *CONNECTION[6:],
-            ('connection.diagnostics', 'connection_diagnostics'),
-            ('kodi.favourites', 'favourite_menu'), ('connection.health', 'dvr_health'), ('pass.draft', 'pass_draft'))
+SETTINGS_GROUPS = {
+    'settings.sources': ('settings_group_sources', (
+        ('guide.source', 'guide_source'), ('guide.collection', 'collection'),
+        ('guide.channel_preferences', 'hub_channel_prefs'), ('guide.origin_labels', 'guide_origin_labels'),
+        ('sources.inspect', 'sources_channels'),
+    )),
+    'settings.appearance': ('settings_group_appearance', (
+        ('appearance.theme', 'hub_theme'), ('appearance.startup', 'startup_view'),
+        ('appearance.library', 'settings_layout_library'), ('appearance.scheduled', 'settings_layout_scheduled'),
+        ('appearance.passes', 'settings_layout_passes'), ('kodi.favourites', 'favourite_menu'),
+    )),
+    'settings.connection': ('connection', (
+        *CONNECTION[:2], *CONNECTION[3:6],
+    )),
+    'settings.maintenance': ('settings_group_maintenance', (
+        CONNECTION[2], ('dvr.status', 'dvr_series_status'), ('recording.status', 'recording_status'),
+        ('connection.health', 'dvr_health'), ('connection.diagnostics', 'connection_diagnostics'),
+        CONNECTION[6], ('pass.draft', 'pass_studio_trial'), ('developer.menu', 'developer'),
+    )),
+}
+SETTINGS = {code: label for code, (label, _) in SETTINGS_GROUPS.items()}
+SETTINGS_TOOLS = {code: label for _, commands in SETTINGS_GROUPS.values() for code, label in commands}
 PROGRAMME = (
     ('programme.preview', 'preview'), ('programme.saved', 'saved_series'),
     ('programme.prepare', 'prepare_pass'), ('programme.status', 'pass_status'),

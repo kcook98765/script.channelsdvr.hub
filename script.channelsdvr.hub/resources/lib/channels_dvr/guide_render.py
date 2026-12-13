@@ -19,6 +19,7 @@ GUIDE_POSTER = (76, GUIDE_PANEL_TOP + 20, 236, 354)
 GUIDE_NAV_LEFT, GUIDE_NAV_TOP, GUIDE_NAV_STEP, GUIDE_NAV_WIDTH = 392, 32, 180, 172
 GUIDE_ACTION_LEFT, GUIDE_ACTION_TOP, GUIDE_ACTION_RIGHT, GUIDE_ACTION_HEIGHT = 76, 970, 1844, 58
 GUIDE_STATUS_WIDTH = 498
+GUIDE_STATION_LOGO = 161
 JOB_ICON_SIZE = 22
 
 
@@ -28,6 +29,10 @@ def guide_inset(region):
 
 def guide_panel_top(region):
     return ROW_TOP + (GUIDE_ROWS - 1) * ROW_PITCH if region == 'pane' else GUIDE_PANEL_TOP + guide_inset(region)
+
+
+def guide_station_logo(region):
+    return 1334, guide_panel_top(region) + 148
 
 
 def guide_poster(region):

@@ -1,6 +1,14 @@
+import json
 from unittest import TestCase
+from unittest.mock import patch
 
-from channels_dvr.pass_editor_draft import FIELDS, PassDraft
+from channels_dvr.metadata_http import MetadataError
+from channels_dvr.pass_editor_draft import FIELDS, PassDraft, operator_label_key
+from channels_dvr.pass_http import ChannelsPassClient, conditions
+from channels_dvr.pass_preview import PreviewError, draft_preview_text
+from channels_dvr.series_models import SeriesContractError
+from channels_dvr.ui_text import FALLBACK
+from test_metadata_http import FakeClock, FakeOpener, FakeResponse, SlowResponse, status_response
 
 
 class PassDraftTests(TestCase):
@@ -37,3 +45,157 @@ class PassDraftTests(TestCase):
         configured = draft.options(KeepOnly='unwatched', KeepNum=5, PaddingStart=-300,
                                    PaddingEnd=900, Rerecord=True, Limit=50).payload()
         self.assertEqual((configured['PaddingStart'], configured['PaddingEnd']), (-300, 900))
+
+class NativeRuleVocabularyTests(TestCase):
+    def test_native_comparison_labels_follow_field_type(self):
+        self.assertEqual(operator_label_key('Title', 'IN'), 'pass_rule_contains')
+        self.assertEqual(operator_label_key('Genres', 'IN'), 'pass_rule_any_of')
+        self.assertEqual(operator_label_key('Cast', 'NI'), 'pass_rule_none_of')
+        self.assertEqual(operator_label_key('OriginalDate', 'GT'), 'pass_rule_after')
+        self.assertEqual(operator_label_key('Time', 'IN'), 'pass_rule_contains')
+        with self.assertRaises(ValueError):
+            operator_label_key('Title', 'REGEX')
+
+    def test_web_positive_rule_requirement_does_not_grant_write_authority(self):
+        draft = PassDraft.read({'Name': 'Local review', 'NI': {'Title': 'Unwanted'}})
+        self.assertFalse(draft.has_positive_condition())
+        self.assertTrue(draft.condition('IN', 'Title', ['Copper']).has_positive_condition())
+        self.assertTrue(PassDraft.read({'EQ': {'Title': 'Copper Road'}}).has_positive_condition())
+        self.assertFalse(PassDraft.read({'EQ': {'Unknown': 'value'}}).has_positive_condition())
+
+    def test_native_field_operator_table_and_value_shapes(self):
+        text = {'EQ', 'NE', 'IN', 'NI'}
+        ordered = {'EQ', 'NE', 'GT', 'LT'}
+        expected = {
+            'SeriesID': text, 'TeamIDs': text, 'Title': text, 'EpisodeTitle': text,
+            'EventTitle': text, 'Tags': text, 'Categories': text, 'Genres': text,
+            'Directors': text, 'Summary': text, 'Cast': text, 'Time': {'IN', 'NI'},
+            'Duration': ordered, 'OriginalDate': ordered, 'EpisodeNumber': ordered,
+            'Channel': text | ordered, 'SeasonNumber': text | ordered,
+        }
+        self.assertEqual({key: set(ops) for key, ops in FIELDS.items()}, expected)
+        for field, supported in expected.items():
+            for op in text | ordered:
+                value = (['7', '9'] if op in ('IN', 'NI') else
+                         0 if field in ('SeasonNumber', 'EpisodeNumber') else '7')
+                with self.subTest(field=field, op=op):
+                    draft = PassDraft.read({op: {field: value}})
+                    if op in supported:
+                        self.assertEqual(draft.preview_conditions(), draft.payload())
+                    else:
+                        with self.assertRaises(ValueError):
+                            draft.preview_conditions()
+
+
+class NativeDraftPreviewTests(TestCase):
+    def client(self, *responses, **kwargs):
+        opener = FakeOpener(status_response('2026.12.10.1340'), *responses)
+        client = ChannelsPassClient('http://192.0.2.50:8089', namespace='preview-test',
+                                    expected_version='2026.08.07.0346', opener=opener, **kwargs)
+        return client, opener
+
+    def test_preview_sends_exact_combined_map_and_keeps_all_draft_options(self):
+        rule = dict(EQ={'Title': 'Copper Road', 'Tags': 'New', 'SeasonNumber': 0},
+                    NE={'Channel': '9.1'}, GT={'OriginalDate': '2026-12-01'}, LT={'Duration': '3600'},
+                    IN={'Title': '^Copper$', 'Genres': ['Drama'], 'Time': ['Friday 8:00pm', 'Saturday 6:30pm']},
+                    NI={'Cast': ['Actor A', 'Actor B'], 'Title': ' Copper '})
+        original = dict(rule, ID='draft-id', Name='Local only', PaddingStart=-300, PaddingEnd=900,
+                        KeepOnly='last', KeepNum=5, Limit=10, Rerecord=True, Paused=True)
+        draft = PassDraft.read(original)
+        client, opener = self.client(FakeResponse(), request_budget=2)
+        with self.assertRaisesRegex(MetadataError, 'identity_not_verified'):
+            client.preview_draft(draft)
+        self.assertEqual(opener.calls, [])
+        client.verify_status()
+        self.assertEqual(client.preview_draft(draft), [])
+        self.assertEqual([(req.method, req.selector) for req, _ in opener.calls],
+                         [('GET', '/status'), ('POST', '/dvr/rules/test')])
+        self.assertEqual(json.loads(opener.calls[1][0].data), rule)
+        self.assertEqual(draft.payload(), original)
+        with self.assertRaisesRegex(MetadataError, 'request_budget'):
+            client.preview('SH-OTHER')
+        self.assertEqual(len(opener.calls), 2)
+
+    def test_empty_null_and_absent_operator_maps_are_preserved(self):
+        rule = {'EQ': {'Channel': '7.2'}, 'NE': None, 'IN': {}}
+        self.assertEqual(PassDraft.read(rule).preview_conditions(), rule)
+
+    def test_invalid_or_oversize_rules_never_send_a_partial_matcher_request(self):
+        client, opener = self.client()
+        client.verify_status()
+        bad = ({'REGEX': {'Title': '.'}}, {'UnknownField': True}, {'GT': []},
+               {'LT': {'Tags': 'New'}}, {'EQ': {'Title': None}}, {'EQ': {'EpisodeNumber': False}},
+               {'EQ': {'SeasonNumber': '0'}}, {'GT': {'Duration': 3600}}, {'NI': {'Genres': []}},
+               {'IN': {'Title': ['one', ' ']}}, {'IN': {'Title': ['one'] * 17}},
+               {'IN': {'Title': 'x' * 513}}, {'IN': {'Title': 'a\nb'}})
+        drafts = [PassDraft.read({'NE': {'Channel': '4'}} | extra) for extra in bad]
+        drafts.extend((PassDraft.read({'EQ': {}, 'IN': None}),
+                       PassDraft('{"EQ":{"Title":"a"},"EQ":{"Title":"b"}}')))
+        for draft in drafts:
+            with self.subTest(draft=draft.payload()), self.assertRaisesRegex(MetadataError, 'invalid_argument'):
+                client.preview_draft(draft)
+        with self.assertRaisesRegex(MetadataError, 'invalid_argument'):
+            client.preview_draft({'EQ': {'Title': 'a'}})
+        with self.assertRaises(SeriesContractError):
+            PassDraft.read({'IN': {key: ['x' * 512] * 16 for key in FIELDS if 'IN' in FIELDS[key]}})
+        self.assertEqual([request.selector for request, _ in opener.calls], ['/status'])
+
+    def test_existing_series_preview_wire_and_read_bounds(self):
+        client, opener = self.client(FakeResponse(), request_budget=2)
+        client.verify_status()
+        client.preview('SH-OLD')
+        self.assertEqual(opener.calls[1][0].data, json.dumps(conditions('SH-OLD')).encode('ascii'))
+
+        client, opener = self.client(FakeResponse(b'x' * 1025), max_bytes=1024)
+        client.verify_status()
+        draft = PassDraft.read({'IN': {'Title': 'Copper'}})
+        with self.assertRaisesRegex(MetadataError, 'response_too_large'):
+            client.preview_draft(draft)
+        with self.assertRaisesRegex(MetadataError, 'request_budget'):
+            client.preview_draft(draft)
+        self.assertEqual(len(opener.calls), 2)
+
+        clock = FakeClock()
+        slow = SlowResponse(b'[]', clock)
+        client, _ = self.client(slow, timeout=1)
+        with patch('channels_dvr.pass_http.time.monotonic', clock.monotonic):
+            client.verify_status()
+            with self.assertRaisesRegex(MetadataError, 'response_timeout'):
+                client.preview_draft(draft)
+        self.assertTrue(slow.closed)
+
+    def test_unqualified_dvr_cannot_receive_a_draft(self):
+        opener = FakeOpener(status_response('2026.08.06.0000'))
+        client = ChannelsPassClient('http://192.0.2.50:8089', namespace='preview-test',
+                                    expected_version='2026.08.07.0346', opener=opener)
+        with self.assertRaisesRegex(MetadataError, 'identity_mismatch'):
+            client.verify_status()
+        with self.assertRaisesRegex(MetadataError, 'identity_not_verified'):
+            client.preview_draft(PassDraft.read({'EQ': {'Title': 'Copper Road'}}))
+        self.assertEqual([req.selector for req, _ in opener.calls], ['/status'])
+
+    def test_preview_uses_native_times_dates_and_channels_with_bounded_display(self):
+        def present(rows):
+            return draft_preview_text(rows, 50, FALLBACK, lambda n: f'time-{n}')
+
+        airing = dict(Title='[B]Copper[/B]', Time=100, Duration=30, OriginalDate='2026-12-10',
+                      Channels=['4.1', '4.2'], Channel='7.2')
+        body = present([airing | {'Time': 200}, airing])
+        self.assertIn('Showing 2 of 2', body)
+        self.assertLess(body.index('time-100'), body.index('time-200'))
+        self.assertIn('time-100 – time-130', body)
+        self.assertIn('4.1, 4.2, 7.2', body)
+        self.assertIn('2026-12-10', body)
+        self.assertNotIn('[B]', body)
+        self.assertNotIn('Incomplete preview', body)
+        self.assertIn('Incomplete preview', present([dict(Title='Missing details', Time=100)]))
+        self.assertIn('Incomplete preview', present([airing | {'Channels': [str(i) for i in range(17)]}]))
+        capped = present([airing] * 25)
+        self.assertIn('Showing 24 of 25', capped)
+        self.assertEqual(capped.count('Airtime'), 24)
+        self.assertIn('Incomplete preview', capped)
+        self.assertIn('returned no matches', present([]))
+        for invalid in (None, {'matches': []}, [airing, {'error': 'private'}], [airing] * 1001,
+                        [airing | {'Time': True}], [airing | {'Channels': ['4.1', 80]}]):
+            with self.assertRaises(PreviewError):
+                present(invalid)

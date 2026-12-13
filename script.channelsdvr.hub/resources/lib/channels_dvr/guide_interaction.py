@@ -77,7 +77,7 @@ class GuideInteraction:
         if event is None or event.facts.kind != 'series':
             return None
         proof = self.match.series_proof(event)
-        return proof if type(proof) is tuple and len(proof) == 3 else None
+        return proof if type(proof) is tuple and len(proof) == 4 and type(proof[3]) is int else None
 
     def _clear_preview(self):
         clear_preview(self.w)
