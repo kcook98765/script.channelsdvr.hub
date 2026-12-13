@@ -1,9 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.3.13 ALPHA for Kodi 21 Omega
 
-- The theme picker shows actual Kodi Guide screenshots with sample listings. Themes use clearer focus outlines, lightly rounded detail panels and subtle backdrops away from text.
-- Reduces pauses when Guide navigation moves the visible rows or time window, without changing the layout or controls.
+- Simpler Dashboard and grouped Settings, one shared Search that starts in the appropriate category, and Back that restores the previous airing, row or tile.
+- Fewer pauses when Guide scrolling crosses the visible rows or time window. Compact airtimes, a larger station logo, and matched Kodi info opens in front of the Guide.
+- All seven themes show bundled Kodi Guide screenshots with sample listings. Stronger focus outlines, subtle backdrops and lightly rounded detail panels improve readability.
+- Library poster rows show available artwork and series names. Eligible passes open into a single editor with rules, options and an upcoming-match preview. Advanced matching is preview-only where saving is not qualified.
 
 ## 0.3.12 ALPHA for Kodi 21 Omega
 
