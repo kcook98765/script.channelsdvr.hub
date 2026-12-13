@@ -137,9 +137,9 @@ class PackageTests(unittest.TestCase):
 
     def test_settings_grid_glyphs_cover_exact_commands(self):
         from channels_dvr.settings_grid import ICONS
-        from channels_dvr.ui_menu import SETTINGS, SETTINGS_TOOLS
-        self.assertEqual(set(ICONS), SETTINGS.keys() | SETTINGS_TOOLS.keys())
-        self.assertEqual(len({ICONS[group] for group in SETTINGS}), len(SETTINGS))
+        from channels_dvr.ui_menu import SETTINGS_ROOT, SETTINGS_TOOLS
+        self.assertEqual(set(ICONS), dict(SETTINGS_ROOT).keys() | SETTINGS_TOOLS.keys())
+        self.assertEqual(len({ICONS[group] for group, _ in SETTINGS_ROOT}), len(SETTINGS_ROOT))
         for name in ICONS.values():
             self.assert_exact_file(f'resources/skins/Default/media/settings-{name}.png')
 
