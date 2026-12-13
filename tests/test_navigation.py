@@ -1667,7 +1667,7 @@ class NavigationTests(unittest.TestCase):
         right = timeline_x(end, start, w.guide.span)
         first_line = w._guide_ticks[0]
         hit = self.hits('cell')[(key, 'long', start)]
-        self.assertEqual(first_line.properties['setPosition'], (right - 1, ROW_TOP + 75))
+        self.assertEqual(first_line.properties['setPosition'], (right - 1, ROW_TOP + ROW_PITCH - 5))
         self.assertEqual(first_line.properties['setWidth'], (1,))
         self.assertEqual(first_line.properties['setVisible'], (True,))
         self.assertEqual(w.controls[NOW].properties['setWidth'], (1,))
@@ -1691,7 +1691,7 @@ class NavigationTests(unittest.TestCase):
         w.render()
         self.assertIs(w._guide_ticks[0], first_line)
         for row, tick in enumerate(w._guide_ticks):
-            self.assertEqual(tick.properties['setPosition'][1], ROW_TOP + (row + 1) * 80 - 5)
+            self.assertEqual(tick.properties['setPosition'][1], ROW_TOP + (row + 1) * ROW_PITCH - 5)
             self.assertEqual(tick.properties['setHeight'], (4,))
             self.assertIsNone(w._chrome.capture(tick.ident))
         self.action(NAV_BACK)

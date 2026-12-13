@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 from channels_dvr.browser import library_rows, recording_row, scheduled_rows
 from channels_dvr.channel_preferences import GROUP_FAVOURITES, GROUP_HIDDEN
 from channels_dvr.guide import GuideController, Selection, time_label
-from channels_dvr.guide_render import GRID_LEFT, GRID_WIDTH, ROW_TOP
+from channels_dvr.guide_render import ROW_PITCH, GRID_LEFT, GRID_WIDTH, ROW_TOP
 from channels_dvr.guide_screen import _job_icon_texture, cell_rect, day_choices, guide_markers_due, now_position, raise_selected_cell, time_axis, timeline_x
 from channels_dvr.guide_source_filter import match_saved, updated
 from channels_dvr.live_loader import DevelopmentConfig
@@ -568,10 +568,10 @@ class GuideTests(unittest.TestCase):
         self.guide.jump(left)
         cells = {cell.event_id: cell for cell in self.guide.cells(0) if cell.channel == key}
         rect = lambda key: cell_rect(cells[key], left, self.guide.span, False)
-        self.assertEqual(rect('before'), (GRID_LEFT, ROW_TOP, 186, 73))
-        self.assertEqual(rect('short'), (GRID_LEFT + 188, ROW_TOP, 1, 73))
-        self.assertEqual(rect('long'), (GRID_LEFT + 189, ROW_TOP, 374, 73))
-        self.assertEqual(rect('after'), (GRID_LEFT + 1129, ROW_TOP, 375, 73))
+        self.assertEqual(rect('before'), (GRID_LEFT, ROW_TOP, 186, ROW_PITCH - 7))
+        self.assertEqual(rect('short'), (GRID_LEFT + 188, ROW_TOP, 1, ROW_PITCH - 7))
+        self.assertEqual(rect('long'), (GRID_LEFT + 189, ROW_TOP, 374, ROW_PITCH - 7))
+        self.assertEqual(rect('after'), (GRID_LEFT + 1129, ROW_TOP, 375, ROW_PITCH - 7))
         self.assertTrue(cells['before'].continues_left and cells['after'].continues_right)
         self.assertEqual(rect('short')[0], now_position(left + 900, left, self.guide.span))
         self.assertEqual(now_position(left, left, self.guide.span), GRID_LEFT)

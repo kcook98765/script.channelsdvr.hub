@@ -6,7 +6,7 @@ cannot reliably trigger candidate fallback or text reflow through this SDK API.
 from .artwork import ArtKey, channel_key, event_key
 from .artwork_refs import first_reference
 from .guide_render import (GRID_LEFT, GUIDE_ROWS, GUIDE_STATUS_WIDTH, ROW_PITCH, ROW_TOP, RenderMemo,
-                           GUIDE_STATION_LOGO, guide_inset, guide_poster, guide_station_logo)
+                           GUIDE_STATION_LOGO, ROW_STATION_NAME_Y, ROW_STATION_SOURCE_Y, guide_inset, guide_poster, guide_station_logo)
 from .ui_text import text
 
 
@@ -97,7 +97,7 @@ class ArtworkUI:
 
     def _station_geometry(self, index, fitted):
         inset = guide_inset(self.window._chrome.guide_region) if self.window.view == 'Guide' else 0
-        for first, offset in ((120, 9), (126, 43)):
+        for first, offset in ((120, ROW_STATION_NAME_Y), (126, ROW_STATION_SOURCE_Y)):
             control = self._control(first + index)
             if control is not None:
                 x = _STATION_WITH_LOGO_X if fitted else _STATION_TEXT_X

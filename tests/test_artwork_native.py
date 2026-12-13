@@ -10,7 +10,7 @@ from channels_dvr.artwork import ArtBuilder, channel_key, event_key, recording_k
 from channels_dvr.artwork_refs import resolve_reference, first_reference
 from channels_dvr.artwork_ui import ArtworkUI
 from channels_dvr import metadata_models as dto
-from channels_dvr.guide_render import GRID_LEFT, GUIDE_POSTER, GUIDE_STATION_LOGO, ROW_PITCH, ROW_TOP, guide_station_logo
+from channels_dvr.guide_render import GRID_LEFT, GUIDE_POSTER, GUIDE_STATION_LOGO, ROW_PITCH, ROW_STATION_NAME_Y, ROW_TOP, guide_station_logo
 from channels_dvr.models import ChannelKey, Event
 from channels_dvr.normalization import DataState
 
@@ -259,10 +259,10 @@ class GuideArtworkOwnerTests(unittest.TestCase):
         self.assertEqual(station.values['setPosition'], guide_station_logo('grid'))
         self.assertEqual(logo.values['setImage'], ('http://192.0.2.10:8089/logo',))
         self.assertEqual(logo.init[:4], (80, ROW_TOP + (ROW_PITCH - 48)//2, 48, 48))
-        self.assertEqual(controls[120].values['setPosition'], (137, ROW_TOP + 9))
+        self.assertEqual(controls[120].values['setPosition'], (137, ROW_TOP + ROW_STATION_NAME_Y))
         self.assertEqual(controls[120].values['setWidth'], (GRID_LEFT - 12 - 137,))
         self.assertEqual(controls[121].values['setWidth'], (GRID_LEFT - 12 - 88,))
-        self.assertEqual(controls[121].values['setPosition'], (88, ROW_TOP + ROW_PITCH + 9))
+        self.assertEqual(controls[121].values['setPosition'], (88, ROW_TOP + ROW_PITCH + ROW_STATION_NAME_Y))
         self.assertEqual(preview.values['setPosition'], GUIDE_POSTER[:2])
         self.assertEqual(preview.values['setImage'], ('http://192.0.2.10:8089/programme-one',))
         self.assertEqual(images[5].values['setImage'], ('http://192.0.2.10:8089/last-logo',))
@@ -333,7 +333,7 @@ class GuideArtworkOwnerTests(unittest.TestCase):
         art.draw(gui)
         self.assertEqual(len(images), 7)
         self.assertEqual(logo.values['setVisible'], (False,))
-        self.assertEqual(controls[120].values['setPosition'], (88, ROW_TOP + 9))
+        self.assertEqual(controls[120].values['setPosition'], (88, ROW_TOP + ROW_STATION_NAME_Y))
         self.assertEqual(preview.values['setImage'], ('http://192.0.2.10:8089/programme-two',))
         runtime.ready = False
         self.assertTrue(art.poll())

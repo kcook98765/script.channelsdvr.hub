@@ -12,7 +12,7 @@ from .event_details_ui import MAX_EVENT_TIME
 from .guide import Cell, local_stamp
 from .guide_gap import station_label
 from .guide_render import (AXIS_INSET, AXIS_TOP, JOB_ICON_SIZE, GRID_LEFT, GRID_WIDTH, GUIDE_PANEL_BOTTOM, GUIDE_ROWS,
-                           GUIDE_STATUS_WIDTH, ROW_PITCH, ROW_TOP, draw, guide_inset, guide_panel_top, guide_poster)
+                           GUIDE_STATUS_WIDTH, ROW_CAPTION_TOP, ROW_LANE_PITCH, ROW_PITCH, ROW_STATION_HEIGHT, ROW_TOP, draw, guide_inset, guide_panel_top, guide_poster)
 from .pass_browser import display_text
 from .ui_hits import Hit
 from .ui_menu import command, group_label
@@ -58,8 +58,8 @@ def cell_rect(cell: Cell, left: int, span: int, split: bool, *,
     x = timeline_x(max(left, cell.start), left, span)
     end = timeline_x(min(right, cell.end), left, span)
     width = max(0, end - x)
-    y = ROW_TOP + cell.row * ROW_PITCH + cell.lane * 39
-    return x, y, width - min(2, width // 8), 33 if split else 73
+    y = ROW_TOP + cell.row * ROW_PITCH + cell.lane * ROW_LANE_PITCH
+    return x, y, width - min(2, width // 8), (ROW_PITCH // 2 - 7 if split else ROW_PITCH - 7)
 
 
 def _set(w, ident, method, *args):
@@ -113,13 +113,16 @@ def _layout_guide(w, active):
         for row in range(GUIDE_ROWS):
             y = ROW_TOP + row * ROW_PITCH + inset
             _set(w, 460 + 2 * row, 'setPosition', 64, y)
-            _set(w, 461 + 2 * row, 'setPosition', 64, y + 78)
+            _set(w, 461 + 2 * row, 'setPosition', 64, y + ROW_STATION_HEIGHT)
         # XML surfaces sit behind pooled programme controls. The covered
         # slot's foreground controls are withdrawn wherever they are painted.
         _set(w, GUIDE_PANEL, 'setPosition', 64, pane)
         _set(w, GUIDE_PANEL, 'setHeight', GUIDE_PANEL_BOTTOM - pane)
         _set(w, GUIDE_PANEL_EDGE, 'setPosition', 64, pane)
-        _set(w, 156, 'setPosition', *guide_poster(region)[:2])
+        poster_x, poster_y, poster_width, poster_height = guide_poster(region)
+        _set(w, 156, 'setPosition', poster_x, poster_y)
+        _set(w, 156, 'setWidth', poster_width)
+        _set(w, 156, 'setHeight', poster_height)
         for ident, x, dy in ((TITLE, 380, 16), (LOCAL_MATCH, 336, 22), (EPISODE, 336, 71), (DESCRIPTION, 336, 112),
                              (GUIDE_PANEL_DIVIDER, 1314, 25), (STATION, 1334, 25),
                              (METADATA, 1334, 66), (RATINGS, 1334, 105)):
@@ -130,7 +133,7 @@ def _layout_guide(w, active):
     # Shared notices and the footer move with the Guide and return to their
     # original XML positions on every other Hub route.
     rects = ((112, 64, ROW_TOP + inset + 12, 1792, 40), (114, 76, 1045, 880, 28),
-             (113, 1334, pane + 306, GUIDE_STATUS_WIDTH, 76), (115, 960, 1045, 884, 28)) if active else (
+             (113, 1334, min(pane + 306, GUIDE_PANEL_BOTTOM - 92), GUIDE_STATUS_WIDTH, 76), (115, 960, 1045, 884, 28)) if active else (
              (112, 80, 175, 1760, 40), (114, 80, 825, 1760, 40),
              (113, 80, 870, 1760, 80), (115, 80, 960, 1760, 36))
     for ident, left, top, width, height in rects:
@@ -306,7 +309,7 @@ def paint_guide(w, retained):
         icon = _job_icon_texture(marker, width)
         if icon is not None:
             deadline = cell.start if deadline is None else min(deadline, cell.start)
-        caption_top = 3 if cell.row in split_rows else 22
+        caption_top = 3 if cell.row in split_rows else ROW_CAPTION_TOP
         caption = ('› ' if cell.selected else '') + ('‹ ' if cell.continues_left else '') + title
         if cell.continues_right:
             caption += ' ›'
