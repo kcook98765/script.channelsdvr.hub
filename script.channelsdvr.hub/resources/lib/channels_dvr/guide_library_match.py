@@ -21,6 +21,13 @@ _POSSIBLE_SHOW = 'local_match_possible_show'
 _YEAR_SUFFIX = re.compile(r' +\(([0-9]{4})\)$| +\[([0-9]{4})\]$')
 _SEPARATOR = re.compile(r' *[:–—] *| +- +')
 _TERM = re.compile(r'[^\W_]+(?: +[^\W_]+)*')
+_WORD = re.compile(r'[^\W_]+')
+# Meaningful separators such as a colon, plus sign or slash are not removed.
+_TYPOGRAPHY = str.maketrans({'‘': "'", '’': "'", '“': '"', '”': '"',
+                             '‐': '-', '‑': '-', '﹠': '&', '＆': '&'})
+_STANDALONE_AMP = re.compile(r'(?<=\s)&(?=\s)')
+_SERIAL_COMMA = re.compile(r', +(?=and )', re.IGNORECASE)
+_STOP_WORDS = frozenset(('a', 'an', 'and', 'at', 'for', 'in', 'of', 'on', 'or', 'the', 'to'))
 _UNAVAILABLE = 'local_match_unavailable'
 _AMBIGUOUS = 'local_match_ambiguous'
 _STATUS = {'movie': 'local_match_movie', 'show': 'local_match_show',
@@ -52,8 +59,22 @@ def _film_title(value):
     return title, None
 
 
+def _title_spacing(title):
+    return ' '.join(title.translate(_TYPOGRAPHY).split())
+
+
 def _film_key(title):
-    return _SEPARATOR.sub(':', title).casefold()
+    title = _STANDALONE_AMP.sub('and', _title_spacing(title))
+    return _SEPARATOR.sub(':', _SERIAL_COMMA.sub(' ', title)).casefold()
+
+
+def _candidate_words(title):
+    # Native contains filters cannot see normalized spellings. Use up to
+    # three literal words that survive all our allowed transformations, then
+    # compare the full normalized title locally. Never pass SQL wildcards.
+    words = tuple(dict.fromkeys(_WORD.findall(_title_spacing(title))))
+    useful = tuple(w for w in words if w.casefold() not in _STOP_WORDS and not w.isdecimal())
+    return tuple(sorted(useful or words, key=len, reverse=True)[:3])
 
 
 class _InvalidParams(ValueError):
@@ -76,12 +97,13 @@ def rpc_result(rpc, method, params):
 
 
 def _library_rows(rpc, method, title, show_id=None, *, extra=(), cap=2,
-                  field='title', operator='is'):
+                  field='title', operator='is', terms=()):
     _QUERY[method]  # closed method registry
     if not title or ((method == EPISODES) != (type(show_id) is int and show_id > 0)):
         raise ValueError('invalid library lookup')
+    clauses = [{'field': field, 'operator': operator, 'value': v} for v in (terms or (title,))]
     params = {'properties': ['title', *extra], 'limits': {'start': 0, 'end': cap},
-              'filter': {'field': field, 'operator': operator, 'value': title}}
+              'filter': {'and': clauses} if len(clauses) > 1 else clauses[0]}
     if method == EPISODES:
         params['tvshowid'] = show_id
     return _checked_rows(rpc, method, params, cap, title if operator == 'is' and field == 'title' else None)
@@ -133,24 +155,28 @@ def movie_evidence(rpc, title, release_year, *, active=lambda: True, check_show=
     if decorated_year and release_year and decorated_year != release_year:
         return MovieEvidence(uncertain=True)
     expected_year = release_year or decorated_year
+    # An unusual file-like name can still use the legacy single safe term.
+    # Canonical equivalence never treats a wildcard as a word separator.
     term = max(_TERM.findall(base), key=len, default='')
-    contains = sum(c.isalnum() for c in term) >= 4
-    value, operator = (term, 'contains') if contains else (base, 'is')
-    filters = [('title', value, operator)]
+    words = _candidate_words(base) if not any(c in base for c in '%_') else ()
+    contains = sum(c.isalnum() for c in term) >= 4 or bool(words and len(words[0]) >= 4)
+    terms = words if contains and len(words) > 1 else ()
+    value, operator = (terms[0] if terms else term, 'contains') if contains else (base, 'is')
+    filters = [('title', value, operator, terms)]
     if not contains and base != title:
-        filters.append(('title', title, 'is'))
+        filters.append(('title', title, 'is', ()))
     if contains or _TERM.fullmatch(base):
-        filters.append(('originaltitle', value, operator))
+        filters.append(('originaltitle', value, operator, terms))
 
     matches, unresolved, conflicts = {}, set(), set()
     film_key = _film_key(base)
-    for field, query, operation in filters:
+    for field, query, operation, anchors in filters:
         if not active():
             return None
         extra = ('year', 'originaltitle') if field == 'originaltitle' else ('year',)
         try:
             rows, total = _library_rows(rpc, MOVIES, query, extra=extra, cap=_MOVIE_CAP,
-                                        field=field, operator=operation)
+                                        field=field, operator=operation, terms=anchors)
         except _InvalidParams:
             if field == 'originaltitle':
                 continue  # Older or incompatible RPC schemas can still check the displayed title.
@@ -183,7 +209,7 @@ def movie_evidence(rpc, title, release_year, *, active=lambda: True, check_show=
         if not active():
             return None
         # Alternate spelling can reveal a TV collision but cannot confirm a show.
-        rows, total = _library_rows(rpc, SHOWS, value, cap=_MOVIE_CAP, operator=operator)
+        rows, total = _library_rows(rpc, SHOWS, value, cap=_MOVIE_CAP, operator=operator, terms=terms)
         if total >= _MOVIE_CAP:
             return MovieEvidence(incomplete=True)
         if any(_film_key(_film_title(row['title'])[0]) == film_key for row in rows):
@@ -192,7 +218,7 @@ def movie_evidence(rpc, title, release_year, *, active=lambda: True, check_show=
 
 
 def _title_shape(title):
-    value = _clean(title).casefold().translate({39: None, 8217: None})
+    value = _film_key(_clean(title)).translate({39: None})
     return tuple(re.findall(r'[^\W_]+', value))
 
 
@@ -210,10 +236,10 @@ def _show_variant(rpc, title, subtitle):
         rows, total = _library_rows(rpc, SHOWS, presenter[1])
         if len(rows) == total == 1:
             return True
-    term = max(words, key=len, default='')
-    if len(term) < 4:
+    anchors = _candidate_words(title)
+    if not anchors or len(anchors[0]) < 4:
         return False
-    rows, total = _library_rows(rpc, SHOWS, term, cap=6, operator='contains')
+    rows, total = _library_rows(rpc, SHOWS, anchors[0], cap=6, operator='contains', terms=anchors)
     return total <= len(rows) and sum(_title_shape(row['title']) == words for row in rows) == 1
 
 

@@ -22,9 +22,12 @@ def fake(shows=(), movies=(), episodes=(), detail=None):
             assert 'file' not in p['properties']
             if method == 'GetMovies':
                 scope = p['filter']
-                rows = [row for row in rows if (
-                    scope['value'] in row.get(scope['field'], '') if scope['operator'] == 'contains'
-                    else scope['value'] == row.get(scope['field'], ''))]
+                def matches(row, clause):
+                    got = row.get(clause['field'], '').casefold()
+                    value = clause['value'].casefold()
+                    return value in got if clause['operator'] == 'contains' else value == got
+                rows = [row for row in rows if all(matches(row, clause)
+                                                  for clause in scope.get('and', [scope]))]
             cap = p['limits']['end']
             output = {key: list(rows[:cap]), 'limits': {'start': 0, 'end': min(cap, len(rows)), 'total': len(rows)}}
         return json.dumps({'id': 1, 'result': output})
