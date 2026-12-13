@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.22 Alpha (private candidate)
+
+- Use the persistent cache for normal Guide browsing. Days ahead defaults to 3 and can be set from 2 through 14.
+- Open on a small live window. Browsing beyond it uses saved listings or fetches missing cache blocks; it does not fall back to the previous large live Guide load.
+- Date & time can jump within the configured range. Pressing OK on a cached listing still deliberately refreshes live metadata before any DVR actions.
+
 ## 0.3.21 Alpha (private candidate)
 
 - Add opt-in persistent Guide caching: the initial live listings load first, and Hub fills up to two weeks while open and idle.

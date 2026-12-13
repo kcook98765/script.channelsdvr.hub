@@ -8,7 +8,7 @@ from .normalization import DataState
 _OK = (DataState.READY, DataState.EMPTY)
 
 
-def refresh_one(cache, config, client, now, *, interval=DAY_SECONDS, check=lambda: None):
+def refresh_one(cache, config, client, now, *, interval=DAY_SECONDS, check=lambda: None, preferred=None):
     """One cancellable unit, at most 16 reads; no timer or UI ownership."""
     check()
     cache.prune_expired(now, check)
@@ -23,7 +23,7 @@ def refresh_one(cache, config, client, now, *, interval=DAY_SECONDS, check=lambd
         raise ValueError('guide lineup incomplete')
     visible = {c.key for c in shown.items}
     scope = cache_scope(config, status, visible)
-    block = cache.next_block(scope, now, interval)
+    block = cache.next_block(scope, now, interval, preferred=preferred)
     if block is None:
         return scope, None
 
@@ -64,18 +64,19 @@ class IdleGuideCache:
         self._stop = None
         self._next = 0.0
         self._config = None
+        self._days = None
         self.status = 'off'
 
     def cancel(self):
         if self._stop is not None:
             self._stop.set()
 
-    def tick(self, tick, config, profile, now, interval):
+    def tick(self, tick, config, profile, now, interval, days=14):
         from threading import Event, Thread
         from .guide_disk_cache import GuideDiskCache
-        if config != self._config:
+        if config != self._config or days != self._days:
             self.cancel()
-            self._config = config
+            self._config, self._days = config, days
             self._next = 0.0
         if config is None:
             self.cancel()
@@ -96,7 +97,7 @@ class IdleGuideCache:
                 from .live_loader import _default_client
                 if not profile:
                     raise ValueError('invalid profile')
-                scope, block = refresh_one(GuideDiskCache(profile),config,
+                scope, block = refresh_one(GuideDiskCache(profile,days),config,
                     (self._factory or _default_client)(config),now,interval=interval,check=check)
             except Exception:
                 if not stop.is_set():

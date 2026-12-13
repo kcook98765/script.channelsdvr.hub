@@ -438,7 +438,7 @@ def paint_preview(w, retained=False):
 
 
 def day_choices(start: int, end: int, zone: tzinfo | None = None, *,
-                time_display=None) -> tuple[tuple[date, str, tuple[int, ...]], ...]:
+                time_display=None, max_days=3) -> tuple[tuple[date, str, tuple[int, ...]], ...]:
     """Group bounded UTC slots by local date without inventing civil times.
 
     Current Hub products cover at most 72 hours. The cap also bounds this
@@ -448,7 +448,7 @@ def day_choices(start: int, end: int, zone: tzinfo | None = None, *,
         return ()
     grouped: dict[date, tuple[str, list[int]]] = {}
     for slot in chain((start,), range(start - start % TICK_SECONDS + TICK_SECONDS,
-                                      min(end, start + 3 * 86400), TICK_SECONDS)):
+                                      min(end, start + max_days * 86400), TICK_SECONDS)):
         stamp = local_stamp(slot, zone)
         day = stamp.date()
         if day not in grouped:
@@ -530,7 +530,17 @@ def choose_source(w, gui):
 def choose_time(w, gui):
     proof = _scope(w)
     horizon = w.guide.repository.horizon
-    days = day_choices(*horizon, time_display=getattr(w, 'time_display', None))
+    from .guide_cache_policy import request_page, time_range
+    runtime = w._guide_runtime
+    bounds = time_range(runtime) if getattr(runtime,'standard_cache',False) else None
+    days = day_choices(*(bounds or horizon), time_display=getattr(w, 'time_display', None),
+                       max_days=14 if bounds is not None else 3)
+    def jump(when):
+        if horizon[0] <= when < horizon[1]:
+            w.guide.jump(when)
+        elif bounds is not None:
+            request_page(runtime,when,when)
+
     if not days:
         return
 
@@ -542,18 +552,18 @@ def choose_time(w, gui):
     day = local_stamp(anchor).date()
     index = next((i for i, entry in enumerate(days) if entry[0] == day), 0)
     entries = tuple((('day', n), caption) for n, (_, caption, _) in enumerate(days)) + (
-        (('jump', horizon[0]), w.t('earliest')), (('jump', horizon[1] - 1), w.t('latest')))
+        (('jump', (bounds or horizon)[0]), w.t('earliest')), (('jump', (bounds or horizon)[1] - 1), w.t('latest')))
     chosen = command(entries, dialog_for(w, gui).select(
         w.t('guide_day'), [caption for _, caption in entries], preselect=index))
     if chosen is None or not current():
         return
     kind, i = chosen
     if kind == 'jump':
-        w.guide.jump(i)  # Exact endpoints inside the retained half-open horizon.
+        jump(i)
         return
     slots = days[i][2]
     selected = command(tuple((slot, '') for slot in slots), dialog_for(w, gui).select(
         w.t('date_offset'), [_listing_time(w, slot) for slot in slots],
         preselect=max(0, bisect_right(slots, anchor) - 1) if i == index else 0))
     if selected is not None and current():
-        w.guide.jump(selected)  # In the accepted horizon; no request or cache switch.
+        jump(selected)

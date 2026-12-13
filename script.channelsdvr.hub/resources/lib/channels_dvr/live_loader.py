@@ -15,7 +15,7 @@ from .python_compat import dataclass, field
 from .metadata_http import ChannelsMetadataClient, MetadataError, StatusSample, status_sample, _CODES, _origin
 from .metadata_repository import DevelopmentSnapshot, MetadataClient, load_metadata
 from .guide_limits import valid_slots
-from .guide_archive_page import ArchiveSource, read_page
+from .guide_archive_page import ArchiveSource, fill_page, read_page
 from .operation_storage import StorageError, sqlite3
 from .guide_index import IndexInput, IndexProduct, build_index, matches_input
 from .guide_fixture_data import FixtureMode, FixtureSnapshot, generate_fixture
@@ -688,9 +688,11 @@ class MetadataLoader:
                 receipt = intent.receipt
                 archive = intent.archive
                 try:
-                    page = read_page(intent.config, archive, intent.time_s,
-                        lambda: self._check_prepare(receipt.work_generation, receipt.index_revision))
-                except (OSError, StorageError, ValueError):
+                    check = lambda: self._check_prepare(receipt.work_generation, receipt.index_revision)
+                    page = read_page(intent.config, archive, intent.time_s, check)
+                    if page is None and archive.cache_only:
+                        page = fill_page(intent.config,archive,intent.time_s,self._client_factory,check)
+                except (OSError, StorageError, ValueError, MetadataError):
                     page = None
                 except Exception as e:
                     if sqlite3 is None or not isinstance(e, sqlite3.Error):
@@ -704,6 +706,9 @@ class MetadataLoader:
                     product, error = self._prepare(source, receipt.index_revision)
                     return IndexedLoadResult(intent.generation,intent.time_s,intent.guide_windows,
                         None,None,0,receipt.work_generation,receipt,source,product,error,archive=archive)
+                if archive.cache_only:
+                    return IndexedLoadResult(intent.generation,intent.time_s,intent.guide_windows,
+                        None,None,0,receipt.work_generation,receipt,index_error='cache_page_pending',archive=archive)
             client = self._client_factory(intent.config)
             guarded = _GuardedClient(client, lambda: self._check(intent.receipt.work_generation))
             snapshot = load_metadata(guarded, time_s=intent.time_s,

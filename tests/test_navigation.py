@@ -1355,25 +1355,25 @@ class NavigationTests(unittest.TestCase):
                                  'Xfinity 98335') for ident, name in (('lineup-a', 'First'), ('lineup-b', 'Second')))
         return w, publish, stations
 
-    def test_guide_burst_crosses_the_live_horizon_once(self):
+    def test_guide_burst_crosses_the_live_horizon_through_cache_once(self):
         self.w, publish, stations = self.source_filter_window({'server_origin': '192.0.2.10'})
         w = self.w
         publish(stations)
         end = w.repository.horizon[1]
-        w.guide.jump(end - 1)
+        w.guide.jump(end-1)
         w.render()
         w._chrome.initialize_focus(CONTENT)
         w._request_live.reset_mock()
-
-        def request(anchor):
-            w._guide_runtime._request = object()  # Hold the index at the request boundary.
-
-        w._request_live.side_effect = request
-        for action in (RIGHT, RIGHT, LEFT, RIGHT):
-            self.post_action(action)
-        w.process_pending()
-        w._request_live.assert_called_once_with(end)
-        self.assertEqual(w.guide.selection.anchor, end - 1)
+        def request(anchor, **kwargs):
+            w._guide_runtime._request = object()
+        with patch('channels_dvr.guide_cache_policy.time_range',return_value=(end-7200,end+86400)), \
+                patch.object(w._guide_runtime,'request',side_effect=request) as queued:
+            for action in (RIGHT, RIGHT, LEFT, RIGHT):
+                self.post_action(action)
+            w.process_pending()
+        w._request_live.assert_not_called()
+        queued.assert_called_once_with(end,focus=end,background=True,prefer_cache=True)
+        self.assertEqual(w.guide.selection.anchor,end-1)
 
     def test_guide_source_picker_preserves_focus_collection_and_time_across_reopen(self):
         prefs = {'server_origin': '192.0.2.10'}

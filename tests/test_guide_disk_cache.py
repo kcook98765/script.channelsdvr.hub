@@ -236,3 +236,50 @@ class RollingCacheTests(unittest.TestCase):
         self.assertFalse(more)
         stale=now+3*86400
         self.assertEqual(self.store.search_with_coverage(self.scope,'harbor',stale),((),False,0))
+
+    def test_days_ahead_clips_exact_view_and_prunes_when_reduced(self):
+        from channels_dvr.guide_disk_cache import browse_until,cache_window,guide_days
+        self.assertEqual([guide_days(x) for x in ('2','3','14','1','15','',None)], [2,3,14,3,3,3,3])
+        now=START+1800
+        first,last=cache_window(now,3)
+        self.assertEqual(first,START)
+        self.assertEqual(browse_until(now,3),START+12*BLOCK+1800)
+        self.assertEqual(last,START+13*BLOCK)
+        for off in range(0,13*BLOCK,BLOCK):
+            self.store.publish_block(self.scope,START+off,[],now)
+        smaller=GuideDiskCache(str(self.store.path.parent),2)
+        smaller.prune_expired(now)
+        self.assertEqual(smaller.coverage(self.scope,now),tuple(range(START,START+9*BLOCK,BLOCK)))
+        cap=browse_until(now,2)
+        self.assertIsNone(smaller.page(self.scope,cap,cap+1800,now))
+        self.assertEqual(smaller.page(self.scope,cap-1800,cap+1800,now),())
+
+    def test_cache_only_gap_fetches_target_blocks_without_legacy_metadata(self):
+        from unittest.mock import patch
+        from channels_dvr.guide_archive_page import ArchiveSource
+        from channels_dvr.live_loader import MetadataLoader,MetadataSubmission,_Intent
+        from channels_dvr.models import Channel
+        client=FakeClient()
+        wanted=START+7*BLOCK
+        client.windows=[[guide(start=wanted,title='Demand cached')]]
+        channels=(Channel(LANE,'101','Synthetic'),)
+        source=ArchiveSource(str(self.store.path.parent),client.status['version'],channels,START,3,True)
+        receipt=MetadataSubmission(1,1,object(),object(),1)
+        loader=MetadataLoader(lambda _:client)
+        try:
+            with patch.object(loader,'_check_prepare'),patch.object(loader,'_check'):
+                res=loader._load(_Intent(1,CFG,wanted,4,receipt,archive=source))
+                self.assertIs(res.archive,source)
+                self.assertIsNone(res.snapshot)
+                self.assertEqual(res.index_product.events[0].title,'Demand cached')
+                self.assertEqual([x for x in client.calls if x[0]=='guide'],[('guide',wanted,BLOCK)])
+                self.assertFalse(any(x[0] in ('files','jobs') for x in client.calls))
+                client.windows=[MetadataError('outage')]
+                missed=loader._load(_Intent(1,CFG,wanted+BLOCK,4,receipt,archive=source))
+                self.assertIs(missed.archive,source)
+                self.assertIsNone(missed.snapshot)
+                self.assertIsNone(missed.index_product)
+                self.assertEqual(missed.index_error,'cache_page_pending')
+                self.assertFalse(any(x[0] in ('files','jobs') for x in client.calls))
+        finally:
+            loader.close()

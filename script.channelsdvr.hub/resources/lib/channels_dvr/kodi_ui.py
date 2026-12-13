@@ -133,7 +133,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
         self._storage_ui = StorageUI(self)
         self._series_ui = None
         self._dvr = DvrUI(self)
-        self._guide_runtime = GuideRuntime(self)
+        self._guide_runtime = GuideRuntime(self, standard_cache=True)
         self._artwork_ui = ArtworkUI(self)
         self._guide_input = GuideInteraction(self, xbmcgui, IdleLibraryMatch(getattr(xbmc, "executeJSONRPC", None)))
         self._library_actions = LibraryActions(getattr(xbmc, "executeJSONRPC", None), host=xbmc)
@@ -359,9 +359,9 @@ class ChannelsWindow(xbmcgui.WindowXML):
 
     def get_setting(self, key: str) -> str | bool:
         toggles = ('development_metadata_enabled', 'ShowDeveloperTools',
-                   'experimental_guide_disk_cache', 'playback_start_windowed', 'guide_local_library_match', 'hub_header_clock', 'hub_header_temperature', 'guide_match_sources', *WRITE_KEYS)
+                   'playback_start_windowed', 'guide_local_library_match', 'hub_header_clock', 'hub_header_temperature', 'guide_match_sources', *WRITE_KEYS)
         if key not in (*toggles, 'server_origin', 'server_expected_version',
-                       'dashboard_refresh_minutes', 'guide_refresh_hours', 'hub_startup_view', 'hub_channel_preferences',
+                       'dashboard_refresh_minutes', 'guide_refresh_hours', 'guide_cache_days', 'hub_startup_view', 'hub_channel_preferences',
                        'hub_theme', 'hub_guide_source', 'hub_guide_origin_labels'):
             raise ValueError("Unknown owned setting")
         if self._addon is None:

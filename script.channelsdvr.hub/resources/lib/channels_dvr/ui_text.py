@@ -282,7 +282,7 @@ _ROWS = (
     ('guide_archive_search', 31531, 'Search saved Guide'),
     ('guide_archive_other', 31532, 'Other times in saved Guide'),
     ('guide_archive_searching', 31533, 'Searching saved Guide listings…'),
-    ('guide_archive_coverage', 31534, 'Saved coverage: {count} of 56 six-hour windows. Missing listings are possible. Browse only.'),
+    ('guide_archive_coverage', 31534, 'Saved coverage: {count} of {total} six-hour windows. Missing listings are possible. Browse only.'),
     ('guide_archive_unavailable', 31535, 'Could not read the saved Guide. Try again or use the live Guide.'),
     ('guide_archive_exact', 31536, 'Matches use the same programme ID and title.'),
     ('guide_archive_more', 31537, 'Showing {count} results. Narrow the search for other matches.'),

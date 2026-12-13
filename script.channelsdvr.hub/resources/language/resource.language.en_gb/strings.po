@@ -3808,11 +3808,11 @@ msgid "Enter up to three digits."
 msgstr ""
 
 msgctxt "#31528"
-msgid "Experimental two-week Guide cache"
+msgid "Days ahead"
 msgstr ""
 
 msgctxt "#31529"
-msgid "Cache up to 14 days while Hub is open and idle. Future cached listings are browse-only. Off by default."
+msgid "How many days the Guide saves and browses ahead (2–14). Default: 3."
 msgstr ""
 
 msgctxt "#31530"
@@ -3832,7 +3832,7 @@ msgid "Searching saved Guide listings…"
 msgstr ""
 
 msgctxt "#31534"
-msgid "Saved coverage: {count} of 56 six-hour windows. Missing listings are possible. Browse only."
+msgid "Saved coverage: {count} of {total} six-hour windows. Missing listings are possible. Browse only."
 msgstr ""
 
 msgctxt "#31535"

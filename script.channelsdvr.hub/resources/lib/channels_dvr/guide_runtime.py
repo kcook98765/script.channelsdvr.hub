@@ -19,6 +19,7 @@ from .guide_limits import COMPACT_SLOTS, DAY_BATCH, DAY_SLOTS, DAY_SECONDS, SLOT
 from .guide_fixture_data import FixtureMode
 from .guide_cache_refresh import IdleGuideCache
 from .guide_archive_page import ArchiveSource, adopt_archive
+from . import guide_cache_policy
 from .guide_index import IndexInput, IndexProduct, matches_input
 from .library import LibraryBrowser
 from .live_loader import (DevelopmentConfig, FixtureSubmission, IndexedLoadResult,
@@ -74,8 +75,9 @@ def display_repository(repository: MockRepository) -> DevelopmentRepository:
 
 
 class GuideRuntime:
-    def __init__(self, window: "ChannelsWindow") -> None:
+    def __init__(self, window: "ChannelsWindow", *, standard_cache=False) -> None:
         self.window = window
+        self.standard_cache = standard_cache
         self.incarnation = object()
         self.synthetic_owner = object()
         self.context: TicketContext | None = None
@@ -128,13 +130,7 @@ class GuideRuntime:
         return isinstance(self.display, IndexedLoadResult) and self.display.archive is not None
 
     def _archive_source(self, config):
-        w = self.window
-        session = getattr(w, '_live_session', None)
-        if (config is not None and session is not None and getattr(self, '_disk_profile', None)
-                and session.actual_version
-                and w.get_setting('experimental_guide_disk_cache') is True):
-            return ArchiveSource(self._disk_profile, session.actual_version, w.repository.channels, w.utc_now())
-        return None
+        return guide_cache_policy.archive_source(self, config)
 
     @property
     def ready(self) -> bool:
@@ -274,9 +270,13 @@ class GuideRuntime:
             # Keep the first useful Guide small regardless of preload policy.
             anchor = focus = w.utc_now()
         start = anchor - anchor % SLOT
-        slots = DAY_SLOTS if self._prefer_day and not cold else COMPACT_SLOTS
+        slots = DAY_SLOTS if self._prefer_day and not cold and not self.standard_cache else COMPACT_SLOTS
         ticket = object()
         archive = self._archive_source(config) if request is self._cache_intent and not cold else None
+        if request is self._cache_intent and self.standard_cache and archive is None:
+            self._request = None
+            w._metadata_loader.commit_retirement(token)
+            return
         options = {'archive': archive} if archive is not None else {}
         generation = w._metadata_loader.request(config, start, guide_windows=slots, index_owner=session.incarnation,
                                                  index_ticket=ticket, **options)
@@ -323,16 +323,19 @@ class GuideRuntime:
         current = w.guide.selection.anchor
         archive = self._archive_source(getattr(w, '_development_config', None))
         if archive is None:
-            if end-start != DAY_SECONDS or not end-DAY_BATCH <= current < end:
+            if self.standard_cache or end-start != DAY_SECONDS or not end-DAY_BATCH <= current < end:
                 return
-        elif not end-2*3600 <= current < end:
+        elif not end-3600 <= current < end:
             return
         tick = monotonic()
         if tick < self._next_edge_attempt:
             return
         self._next_edge_attempt = tick + 15
-        if archive is not None:
-            self.request(end-3*3600, focus=current, background=True, prefer_cache=True)
+        if self.standard_cache:
+            bounds = guide_cache_policy.time_range(self)
+            if bounds is not None and end<bounds[1]:
+                # Stay inside the displayed page and leave room for the next time slot.
+                guide_cache_policy.request_page(self,max(start,end-2*3600),current)
         else:
             self.request(end - _RIGHT_OVERLAP, focus=current, background=True)
 
@@ -352,13 +355,17 @@ class GuideRuntime:
         if self._request is None and w._metadata_loader.work_quiet and tick >= self._next_edge_attempt:
             self._next_edge_attempt = tick + 15
             viewport = w.guide.viewport + SLOT
-            self.request(viewport, focus=max(viewport, w.guide.selection.anchor), background=True,
-                         **({'prefer_cache': True} if self._archive_source(getattr(w, '_development_config', None)) else {}))
+            focus = max(viewport, w.guide.selection.anchor)
+            if self.standard_cache:
+                guide_cache_policy.request_page(self,viewport,focus)
+            else:
+                self.request(viewport,focus=focus,background=True)
 
     def cross_edge(self, left: bool) -> None:
         w = self.window
-        archive = self._archive_source(getattr(w, '_development_config', None))
-        start, end = w.guide.repository.horizon if archive is not None else w.repository.horizon
+        if self.standard_cache and self._request is not None:
+            return
+        start, end = w.guide.repository.horizon if self.standard_cache else w.repository.horizon
         if not left:
             if self.window.guide.continues_right():
                 self._pan_at_edge()
@@ -367,8 +374,8 @@ class GuideRuntime:
             # rapid Right repeats. Moving forward works after its bounded swap.
             context = self.context
             if context is None or context.staged_focus is None:
-                if archive is not None:
-                    self.request(end, focus=end, background=True, prefer_cache=True)
+                if self.standard_cache:
+                    guide_cache_policy.request_page(self,end,end)
                 else:
                     w._request_live(end)
             elif context.right_boundary == end and context.queued_right_from is None:
@@ -379,7 +386,10 @@ class GuideRuntime:
             now = self.window.utc_now()
             current_window = now - now % SLOT
             if start > current_window:
-                self.request(max(current_window, start - (end - start)), focus=max(now, start - SLOT))
+                if self.standard_cache:
+                    guide_cache_policy.request_page(self,max(current_window,start-(end-start)),max(now,start-SLOT))
+                else:
+                    self.request(max(current_window, start - (end - start)), focus=max(now, start - SLOT))
 
     def note_input(self) -> None:
         self._last_input = monotonic()
@@ -387,7 +397,7 @@ class GuideRuntime:
 
     def automatic_refresh(self) -> None:
         """Refresh once due while Hub is open; no timer or background service."""
-        self.warm_disk_cache()
+        guide_cache_policy.warm(self,monotonic())
         tick = monotonic()
         if tick < self._next_auto_check:
             return
@@ -406,7 +416,7 @@ class GuideRuntime:
         product = w.guide.current_product
         now = w.utc_now()
         start, end = product.source.horizon
-        warming = self._prefer_day and end - start < DAY_SECONDS
+        warming = not self.standard_cache and self._prefer_day and end - start < DAY_SECONDS
         if not warming and (not interval or now - product.source.fetched_at < interval
                             or tick - self._last_input < 3):
             return
@@ -416,36 +426,6 @@ class GuideRuntime:
         # Day rollover opens at Now unless there's a newer visible selection.
         focus = selection if now <= selection < now + DAY_SECONDS else now
         self.request(start if warming else now, focus=focus, background=True)
-
-    def warm_disk_cache(self) -> None:
-        """Opt-in preview only; never changes the currently displayed Guide."""
-        w = self.window
-        tick = monotonic()
-        if tick < self._next_disk_check:
-            return
-        self._next_disk_check = tick+1
-        if (getattr(w, '_closed', False) or w._live_session is None
-                or w.get_setting('experimental_guide_disk_cache') is not True):
-            self._disk_cache.tick(tick, None, None, 0, 0)
-            return
-        config = w._recording_ui._current_config()
-        if config is None:
-            self._disk_cache.tick(tick, None, None, 0, 0)
-            return
-        if self._disk_profile is None:
-            try:
-                self._disk_profile = w._recording_ui._programme_profile()
-            except (RuntimeError, ValueError):
-                self._next_disk_check = tick+300
-                return
-        if (not self.ready or self.context is not None or not w._metadata_loader.work_quiet
-                or w.view not in ('Guide', 'Dashboard') or not w._owns_input()
-                or w._route.parent is not None or tick-self._last_input < 3
-                or (w.view == 'Guide' and w._chrome.guide_region != 'grid')):
-            self._disk_cache.cancel()
-            return
-        self._disk_cache.tick(tick, config, self._disk_profile, w.utc_now(),
-                              refresh_interval(w.get_setting('guide_refresh_hours')))
 
     def fixture(self, mode: FixtureMode) -> None:
         self.latest_status = None

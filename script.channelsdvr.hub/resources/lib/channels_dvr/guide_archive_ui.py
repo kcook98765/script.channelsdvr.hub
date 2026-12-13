@@ -2,7 +2,7 @@
 from threading import Event, Thread
 from time import monotonic
 
-from .guide_disk_cache import GuideDiskCache, cache_scope
+from .guide_disk_cache import BLOCK, GuideDiskCache, cache_scope, cache_window
 from .pass_browser import display_text
 from .ui_modal import dialog_for, modal_input
 
@@ -22,7 +22,7 @@ def _same_binding(w, capture, view, route, selected):
         return False
     (config, source), (live, live_source) = capture, current
     return (live == config and source.profile == live_source.profile and source.version == live_source.version
-            and source.channels is live_source.channels
+            and source.channels is live_source.channels and source.days == live_source.days
             and (selected is None or w.selected_indexed_event() is selected))
 
 
@@ -56,7 +56,7 @@ def show_saved_guide(w, gui, selected=None):
         try:
             scope=cache_scope(config,{'identity_verified':True,'version':source.version},
                               (c.key for c in source.channels))
-            store=GuideDiskCache(source.profile)
+            store=GuideDiskCache(source.profile,source.days)
             result=store.search_with_coverage(scope,text,source.now,32,same=only,interrupted=stop.is_set)
             if not stop.is_set():
                 outputs.append(result)
@@ -91,7 +91,8 @@ def show_saved_guide(w, gui, selected=None):
         return
     rows, more, count=outputs[0]
     names={(c.key.source_id,c.key.channel_id):c.number+' '+c.name for c in source.channels}
-    lines=[w.t('guide_archive_coverage',count=count)]
+    first,last=cache_window(source.now,source.days)
+    lines=[w.t('guide_archive_coverage',count=count,total=(last-first)//BLOCK)]
     if selected is not None:
         lines.append(w.t('guide_archive_exact'))
     if more:

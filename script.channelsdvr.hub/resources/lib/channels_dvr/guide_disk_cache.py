@@ -8,7 +8,19 @@ from unicodedata import normalize
 from .guide_limits import DAY_BATCH as BLOCK, DAY_SECONDS, SLOT
 from .operation_storage import normalize_profile, sqlite3
 
-HORIZON = 14 * DAY_SECONDS
+DEFAULT_DAYS = 3
+MAX_DAYS = 14
+HORIZON = MAX_DAYS * DAY_SECONDS
+
+
+def guide_days(value):
+    if isinstance(value,str) and value in {str(i) for i in range(2, MAX_DAYS+1)}:
+        return int(value)
+    return value if type(value) is int and 2 <= value <= MAX_DAYS else DEFAULT_DAYS
+
+
+def browse_until(now, days):
+    return now - now % SLOT + guide_days(days) * DAY_SECONDS
 MAX_ROWS = 8_000
 MAX_BYTES = 128 * 1024 * 1024
 SCHEMA = """
@@ -40,11 +52,12 @@ def cache_scope(config, status, channel_keys):
     return sha256(json.dumps(parts, separators=(',', ':')).encode()).hexdigest()
 
 
-def cache_window(now):
+def cache_window(now, days=MAX_DAYS):
     if type(now) is not int or now < 0:
         raise ValueError('invalid guide clock')
     start = now - now % BLOCK
-    return start, start + HORIZON
+    cap = browse_until(now, days)
+    return start, cap + (-cap % BLOCK)
 
 
 def _scope(scope):
@@ -54,7 +67,8 @@ def _scope(scope):
 
 class GuideDiskCache:
     """Worker-only. One short transaction per complete, verified block."""
-    def __init__(self, profile):
+    def __init__(self, profile, days=MAX_DAYS):
+        self.days = guide_days(days)
         self.path = Path(normalize_profile(profile)) / 'guide-preview-v1.sqlite3'
 
     @contextmanager
@@ -84,28 +98,32 @@ class GuideDiskCache:
 
     def prune_expired(self, now, check=lambda: None):
         """Retire expired rows even if the next provider refresh fails."""
-        first, _ = cache_window(now)
+        first, last = cache_window(now,self.days)
         check()
         # Nothing to prune must not create an empty cache on cold launch.
         with self._open() as db:
-            if db is None or not (db.execute('SELECT 1 FROM blocks WHERE start<? LIMIT 1',(first,)).fetchone()
+            if db is None or not (db.execute('SELECT 1 FROM blocks WHERE start<? OR start>=? LIMIT 1',(first,last)).fetchone()
                     or db.execute('SELECT 1 FROM airings WHERE block=? AND stop<=? LIMIT 1',(first,now)).fetchone()):
                 return
         with self._open(write=True) as db, db:
             db.execute('BEGIN IMMEDIATE')
             check()
-            db.execute('DELETE FROM blocks WHERE start<?',(first,))
+            db.execute('DELETE FROM blocks WHERE start<? OR start>=?',(first,last))
             db.execute('DELETE FROM airings WHERE block=? AND stop<=?',(first,now))
             check()
 
-    def next_block(self, scope, now, interval=DAY_SECONDS):
+    def next_block(self, scope, now, interval=DAY_SECONDS, *, preferred=None):
         """Near-term holes first; then the oldest observation due for refresh."""
         _scope(scope)
-        first, last = cache_window(now)
+        first, last = cache_window(now,self.days)
         with self._open() as db:
             have = {} if db is None else dict(db.execute(
                 'SELECT start,observed FROM blocks WHERE scope=? AND start>=? AND start<?',
                 (scope, first, last)))
+        if preferred is not None:
+            if type(preferred) is not int or not first <= preferred < last or preferred%BLOCK:
+                return None
+            return preferred if not have.get(preferred) or have[preferred] < now-2*DAY_SECONDS else None
         for b in range(first, last, BLOCK):
             if b not in have:
                 return b
@@ -115,7 +133,7 @@ class GuideDiskCache:
     def publish_block(self, scope, block, events, now, check=lambda: None):
         """Incomplete input, cancellation and a stale writer leave old data intact."""
         _scope(scope)
-        first, last = cache_window(now)
+        first, last = cache_window(now,self.days)
         if type(block) is not int or block % BLOCK or not first <= block < last:
             raise ValueError('out-of-window guide block')
         rows = {}
@@ -149,7 +167,7 @@ class GuideDiskCache:
 
     def coverage(self, scope, now):
         _scope(scope)
-        first,last=cache_window(now)
+        first,last=cache_window(now,self.days)
         with self._open() as db:
             return () if db is None else tuple(row[0] for row in db.execute(
                 'SELECT start FROM blocks WHERE scope=? AND start>=? AND start<? ORDER BY start',
@@ -181,8 +199,11 @@ class GuideDiskCache:
     def page(self, scope, start, end, now, check=lambda: None):
         """Load at most two adjacent blocks, deduped, within the rolling window."""
         _scope(scope)
-        first,last=cache_window(now)
+        first,last=cache_window(now,self.days)
         if type(start) is not int or type(end) is not int or not first <= start < end <= last:
+            return None
+        end=min(end,browse_until(now,self.days))
+        if start >= end:
             return None
         if end-start > BLOCK:
             raise ValueError('guide page too wide')
@@ -215,13 +236,13 @@ class GuideDiskCache:
                              interrupted=lambda: False):
         """Atomic result/coverage report from the same bounded read transaction."""
         _scope(scope)
-        first,last=cache_window(now)
+        first,last=cache_window(now,self.days)
         if type(text) is not str or not 1 <= len(text) <= 128 or type(limit) is not int or not 1 <= limit <= 200:
             raise ValueError('invalid guide cache search')
         term=_fold(text)
         if not term:
             return (), False, 0
-        args = [scope,first,last,now,now+HORIZON,max(0,now-2*DAY_SECONDS),now,term]
+        args = [scope,first,last,now,browse_until(now,self.days),max(0,now-2*DAY_SECONDS),now,term]
         where = ''
         if same is not None:
             source,channel,program,start=same
