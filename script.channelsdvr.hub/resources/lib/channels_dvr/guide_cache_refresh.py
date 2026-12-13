@@ -11,6 +11,7 @@ _OK = (DataState.READY, DataState.EMPTY)
 def refresh_one(cache, config, client, now, *, interval=DAY_SECONDS, check=lambda: None):
     """One cancellable unit, at most 16 reads; no timer or UI ownership."""
     check()
+    cache.prune_expired(now, check)
     status = client.verify_status()
     if not isinstance(status, dict) or status.get('identity_verified') is not True:
         raise ValueError('guide identity not verified')

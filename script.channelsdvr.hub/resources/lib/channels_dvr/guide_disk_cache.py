@@ -82,6 +82,22 @@ class GuideDiskCache:
                 db.execute('BEGIN')
             yield db
 
+    def prune_expired(self, now, check=lambda: None):
+        """Retire expired rows even if the next provider refresh fails."""
+        first, _ = cache_window(now)
+        check()
+        # Nothing to prune must not create an empty cache on cold launch.
+        with self._open() as db:
+            if db is None or not (db.execute('SELECT 1 FROM blocks WHERE start<? LIMIT 1',(first,)).fetchone()
+                    or db.execute('SELECT 1 FROM airings WHERE block=? AND stop<=? LIMIT 1',(first,now)).fetchone()):
+                return
+        with self._open(write=True) as db, db:
+            db.execute('BEGIN IMMEDIATE')
+            check()
+            db.execute('DELETE FROM blocks WHERE start<?',(first,))
+            db.execute('DELETE FROM airings WHERE block=? AND stop<=?',(first,now))
+            check()
+
     def next_block(self, scope, now, interval=DAY_SECONDS):
         """Near-term holes first; then the oldest observation due for refresh."""
         _scope(scope)
@@ -111,6 +127,8 @@ class GuideDiskCache:
             end = e.end if e.end is not None else e.start + SLOT
             if e.start >= block+BLOCK or end <= block:
                 raise ValueError('guide row outside block')
+            if end <= now:
+                continue
             key = (e.channel.source_id, e.channel.channel_id, e.id, e.start)
             description = e.description[:3000]
             data = (block,*key,end,e.title,description,_fold(e.title+' '+description))

@@ -168,3 +168,48 @@ class RollingCacheTests(unittest.TestCase):
             self.assertIn(('guide',START,1800),client.calls)
         finally:
             loader.close()
+
+    def test_profile_reopen_reuses_same_schedule_and_pending_fill(self):
+        db_path=self.store.path
+        b=START+BLOCK
+        first=Event('p',LANE,b,b+1800,'Persistent listing')
+        for a,events in ((START,[]),(b,[first])):
+            self.store.publish_block(self.scope,a,events,START)
+        reopened=GuideDiskCache(str(db_path.parent))
+        self.assertEqual(reopened.page(self.scope,b,b+BLOCK,START)[0][5],first.title)
+        client=FakeClient()
+        client.windows=[[guide(start=b+BLOCK,title='Only next block')]]
+        self.assertEqual(refresh_one(reopened,CFG,client,START)[1],b+BLOCK)
+        self.assertEqual([c for c in client.calls if c[0]=='guide'],[('guide',b+BLOCK,BLOCK)])
+        self.assertEqual(self.store.coverage(self.scope,START),(START,b,b+BLOCK))
+
+    def test_prune_happens_even_on_outage_and_does_not_remove_current_airing(self):
+        import sqlite3
+        b=START+BLOCK
+        self.store.publish_block(self.scope,START,[Event('before',LANE,START,START+1800,'Old block')],START)
+        items=[Event('old',LANE,b,b+1800,'Just finished'),Event('on',LANE,b+1800,b+5400,'On now')]
+        self.store.publish_block(self.scope,b,items,START)
+        bad=FakeClient()
+        bad.status=MetadataError('outage')
+        with self.assertRaises(MetadataError):
+            refresh_one(self.store,CFG,bad,b+1800)
+        with sqlite3.connect(self.store.path) as db:
+            self.assertEqual(db.execute('SELECT start FROM blocks').fetchall(),[(b,)])
+            self.assertEqual(db.execute('SELECT program FROM airings').fetchall(),[('on',)])
+        self.assertEqual(self.store.next_block(self.scope,b+1800),b+BLOCK)
+
+    def test_daily_refresh_updates_due_block_and_preserves_rest(self):
+        for dt in range(0,HORIZON,BLOCK):
+            t=START+dt
+            self.store.publish_block(self.scope,t,[Event('original',LANE,t,t+5400,'Original')],START)
+        self.assertIsNone(self.store.next_block(self.scope,START+30))
+        # First append fresh tail blocks at the next day boundary.
+        now=START+86400
+        for dt in range(0,86400,BLOCK):
+            self.store.publish_block(self.scope,START+HORIZON+dt,[],now)
+        client=FakeClient()
+        client.windows=[[guide(start=now,duration=5400,title='Revised by DVR')]]
+        self.assertEqual(refresh_one(self.store,CFG,client,now)[1],now)
+        self.assertEqual(self.store.page(self.scope,now,now+BLOCK,now)[0][5],'Revised by DVR')
+        self.assertEqual(len(self.store.coverage(self.scope,now)),56)
+        self.assertEqual(self.store.next_block(self.scope,now),now+BLOCK)

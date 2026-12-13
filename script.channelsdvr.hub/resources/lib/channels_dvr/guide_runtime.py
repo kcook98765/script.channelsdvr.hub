@@ -432,18 +432,18 @@ class GuideRuntime:
         if config is None:
             self._disk_cache.tick(tick, None, None, 0, 0)
             return
-        if (not self.ready or self.context is not None or not w._metadata_loader.work_quiet
-                or w.view not in ('Guide', 'Dashboard') or not w._owns_input()
-                or w._route.parent is not None or tick-self._last_input < 3
-                or (w.view == 'Guide' and w._chrome.guide_region != 'grid')):
-            self._disk_cache.cancel()
-            return
         if self._disk_profile is None:
             try:
                 self._disk_profile = w._recording_ui._programme_profile()
             except (RuntimeError, ValueError):
                 self._next_disk_check = tick+300
                 return
+        if (not self.ready or self.context is not None or not w._metadata_loader.work_quiet
+                or w.view not in ('Guide', 'Dashboard') or not w._owns_input()
+                or w._route.parent is not None or tick-self._last_input < 3
+                or (w.view == 'Guide' and w._chrome.guide_region != 'grid')):
+            self._disk_cache.cancel()
+            return
         self._disk_cache.tick(tick, config, self._disk_profile, w.utc_now(),
                               refresh_interval(w.get_setting('guide_refresh_hours')))
 
