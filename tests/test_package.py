@@ -634,7 +634,8 @@ class PackageTests(unittest.TestCase):
                 # Full-HD gallery captures are bounded separately; no broader asset exception.
                 screenshots = {ADDON / 'resources/screenshots' / (name + '.png')
                                for name in ('guide', 'dashboard', 'theme-preview', 'passes')}
-                special = {ADDON / 'resources/language/resource.language.en_gb/strings.po': 78 * 1024,
+                # A 1 KiB localization allowance covers the numeric Guide picker only.
+                special = {ADDON / 'resources/language/resource.language.en_gb/strings.po': 79 * 1024,
                            LIB / 'kodi_ui.py': 49 * 1024,
                            **dict.fromkeys(screenshots, 256 * 1024),
                            **dict.fromkeys(THEME_STILLS, 80 * 1024)}

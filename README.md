@@ -109,6 +109,8 @@ Passes. No personal DVR or library data is shown.
 
 **Guide:** High contrast theme with the info pane focused.
 
+While browsing TV Listings, type up to three remote digits to narrow the channel list. Use Up/Down and OK to jump within the current lineup without tuning; Back leaves the listing unchanged.
+
 ![Channels DVR Hub Guide with programme details](script.channelsdvr.hub/resources/screenshots/guide.png)
 
 **Theme preview:** Move the highlight to see an actual Kodi Guide screenshot with

@@ -2,6 +2,7 @@
 
 from time import monotonic
 
+from .guide_channel_picker import ChannelPickerFlow
 from .guide_library_match import GUIDE_QUIET_SECONDS
 from .guide_local_facts import LocalFacts
 from .guide_screen import clear_preview, paint_match_badge, paint_preview
@@ -14,6 +15,7 @@ class GuideInteraction:
         self.gui = gui
         self.match = library_match
         self.clock = clock
+        self.picker = ChannelPickerFlow(window, gui)
         self.grid_dirty = False
         self.selection = None
         self.preview_at = None

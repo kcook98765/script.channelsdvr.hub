@@ -355,6 +355,14 @@ class GuideController:
         if index >= self.top + self.rows:
             self.top = index - self.rows + 1
 
+    def focus_channel(self, key: ChannelKey) -> bool:
+        # Keep the visible time window and pivot; do not tune or fetch.
+        index = self._rows.get(key)
+        if index is None:
+            return False
+        self.vertical(index - self._rows.get(self.selection.channel, 0))
+        return self.selection.channel == key
+
     def page(self, direction: int) -> None:
         """Move the viewport a page, keeping the UTC anchor and screen row."""
         top = self.top

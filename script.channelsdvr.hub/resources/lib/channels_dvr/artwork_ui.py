@@ -118,6 +118,14 @@ class ArtworkUI:
             candidates = (primary,) if primary else ()
         return first_reference(config.origin, candidates)
 
+    def guide_channel_logo_resolver(self):
+        # The picker owns an immutable artwork snapshot, never live window state.
+        source = self._source()
+        if source is None or source[-1] != 'Guide':
+            return lambda key: None
+        _, inventory, config, _ = source
+        return lambda key: self._reference(inventory, config, channel_key(key))
+
     def recording_refs(self, rows):
         """Admitted artwork for visible Library rows; folders may use a member cover."""
         source = self._source()
