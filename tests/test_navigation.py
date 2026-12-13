@@ -1769,7 +1769,7 @@ class NavigationTests(unittest.TestCase):
     def test_settings_grid_groups_follow_use_order_and_restore_tile_focus(self):
         w = self.w
         self.enter('Settings')
-        ordered = ['settings.sources', 'settings.appearance', 'settings.connection', 'settings.maintenance']
+        ordered = ['settings.sources', 'settings.appearance', 'settings.preferences', 'settings.connection', 'settings.maintenance']
         self.assertEqual([row.id for row in w._rows()], ordered)
         self.assertEqual(set(self.hits('row')), {(code,) for code in ordered})
         self.assertTrue(all(icon.properties['setVisible'] == (True,) for icon in w._settings_icons.values()))
@@ -1778,6 +1778,8 @@ class NavigationTests(unittest.TestCase):
         for _ in range(4):
             self.action(RIGHT)
         self.assertEqual(w._selected_position(w._rows()), 3)
+        self.action(DOWN)
+        self.assertEqual(w._selected_position(w._rows()), 4)
         self.click(CONTENT)
         self.assertEqual(w._route, Route('Settings', settings_group='settings.maintenance'))
         self.assertEqual(w._rows()[0].id, 'connection.refresh')
@@ -4099,7 +4101,7 @@ class NavigationTests(unittest.TestCase):
         self.settings_group('connection')
         self.assertEqual([row.id for row in w._rows()], [
             'connection.configure', 'connection.connect', 'connection.status',
-            'connection.disconnect', 'connection.settings',
+            'connection.disconnect',
         ])
         self.assertEqual(w.controls[113].properties['setLabel'], (w.t('connection_prompt'),))
         for ident in (*DVR_TABS, *RECORDINGS_TABS):
@@ -4116,11 +4118,12 @@ class NavigationTests(unittest.TestCase):
             self.post_action(NAV_BACK)  # Native modal input cannot replay in the parent.
 
         w._addon.openSettings.side_effect = native_preferences
-        if ('connection.settings',) not in self.hits('row'):
-            self.action(PAGE_DOWN)
-        self.click(self.hits('row')[('connection.settings',)])
+        self.assertIsNone(command_label(w, 'settings.preferences'))
+        self.action(NAV_BACK)
+        self.click(self.hits('row')[('settings.preferences',)])
         w._addon.openSettings.assert_called_once()
-        self.assertEqual((w.view, w.getFocusId()), ('Settings', CONTENT))
+        self.assertEqual((w._route, w.getFocusId()), (Route('Settings'), CONTENT))
+        self.assertEqual(w._rows()[w._selected_position(w._rows())].id, 'settings.preferences')
         w._addon.setSettingString.assert_not_called()
         w._addon.setSettingBool.assert_not_called()
 
@@ -4178,9 +4181,8 @@ class NavigationTests(unittest.TestCase):
         self.click(230)
         self.assertEqual(w._dvr_selected, 'job-2')
         self.click(231)
-        self.settings_group('connection')
-        self.click(self.hits('row')[('connection.settings',)])
-        self.action(NAV_BACK)
+        self.enter('Settings')
+        self.click(self.hits('row')[('settings.preferences',)])
         self.assertEqual(w._route, Route('Settings'))
         self.action(NAV_BACK)
         self.assertEqual(w.view, 'Dashboard')

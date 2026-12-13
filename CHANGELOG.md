@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.24 Alpha (private candidate)
+
+- Move Add-on preferences to the main Settings grid and restore focus to that tile when closing Kodi’s native settings.
+
 ## 0.3.23 Alpha (private candidate)
 
 - Remove the DVR-wide busy veto from Watch. Channels DVR decides whether to start the requested live stream, after explicit confirmation and channel revalidation. Hub does not evict other activity or automatically retry.

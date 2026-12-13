@@ -33,7 +33,7 @@ LABELS = MappingProxyType({
     'playback.play': 'play_short', 'recording.schedule': 'schedule', 'recording.status': 'recording_status',
     'programme.tools': 'programme_tools',
     'guide.context': 'guide_programme_actions', 'guide.archive_search': 'guide_archive_search',
-    **SETTINGS, **SETTINGS_TOOLS,
+    **SETTINGS, **SETTINGS_TOOLS, 'settings.preferences': 'settings_tile_addon',
     'dashboard.refresh': 'dashboard_refresh',
     'window.actions': 'more', 'window.back': 'back', 'window.exit': 'exit',
     **DVR_LABELS, 'dvr.new_pass': 'series_new_short', 'dvr.edit_pass': 'pass_studio_edit',
@@ -71,7 +71,7 @@ def command_label(w, code):
     view = w.view
     if code == 'guide.archive_search':
         return label if view in ('Guide','Search') and archive_binding(w) is not None else None
-    if code in SETTINGS:
+    if code == 'settings.preferences' or code in SETTINGS:
         return label if view == 'Settings' and w._route.settings_group is None else None
     if code in SETTINGS_TOOLS:
         if view == 'Settings':
@@ -371,6 +371,8 @@ def _execute_workflow(w, gui, selected, origin):
         from .build_status_ui import status_text
         body = '\n\n'.join((status_text(w), w._artwork_ui.diagnostic_text(), w._playback_ui.diagnostic_text()))
         dialog_for(w, gui).textviewer(w.t('connection_diagnostics'), body)
+    elif selected == 'settings.preferences':
+        settings(w)
     elif selected in CONNECTION_ACTIONS:
         execute_connection(w, gui, selected)
     elif selected in ('appearance.library', 'appearance.scheduled', 'appearance.passes'):
@@ -528,8 +530,6 @@ def execute_connection(w, gui, selected):
         if w._addon is not None and not w._save_development(enabled=False):
             return
         w._close_demo()
-    elif selected == 'connection.settings':
-        settings(w)
     elif selected == 'connection.storage':
         w._storage_ui.request()  # No settings/configuration lookup or DVR connection required.
 
