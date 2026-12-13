@@ -29,6 +29,34 @@ class ManualTimerTests(TestCase):
     def test_relative_preview_fixed_utc_has_no_false_fold(self):
         _assert_fixed_utc_parity()
 
+    def test_exact_build_gate_uses_live_status_not_configured_version(self):
+        import io
+        import json
+        from email.message import Message
+
+        from channels_dvr.recording_http import ChannelsRecordingClient
+
+        for build, allowed in (("2026.10.24.0621", True), ("2026.12.10.1340", True),
+                               ("2026.12.10.1341", False), ("2026.12.10.1340-rc1", False)):
+            with self.subTest(build=build):
+                headers = Message()
+                headers["Content-Type"] = "application/json"
+                reply = io.BytesIO(json.dumps({"version": build}).encode("ascii"))
+                reply.headers, reply.status = headers, 200
+                opener = Mock()
+                opener.open.return_value = reply
+                client = ChannelsRecordingClient("http://192.0.2.10:8089",
+                    namespace="test", expected_version="2026.10.24.0621", opener=opener)
+                with self.assertRaisesRegex(RecordingError, "schema_unqualified"):
+                    client.require_manual_build()
+                self.assertEqual(client.verify_status()["version"], build)
+                if allowed:
+                    client.require_manual_build()
+                else:
+                    with self.assertRaisesRegex(RecordingError, "schema_unqualified"):
+                        client.create_manual_job(self.timer(), confirmed=True)
+                self.assertEqual([call.args[0].get_method() for call in opener.open.call_args_list], ["GET"])
+
     def test_gap_and_fold(self):
         zone = ZoneInfo("America/Los_Angeles")
         with self.assertRaisesRegex(ValueError, "skipped"):

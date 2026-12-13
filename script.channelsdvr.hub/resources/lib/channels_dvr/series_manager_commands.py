@@ -32,7 +32,7 @@ class Review:
     teams: tuple[tuple[str, str], ...] = field(default=(), repr=False)
 
 
-SCOPE_BUILD = '2026.10.24.0621'
+SCOPE_BUILDS = frozenset({'2026.10.24.0621', '2026.12.10.1340'})
 
 
 class SeriesManagerCommands:
@@ -124,7 +124,7 @@ class SeriesManagerCommands:
                     if not activity_blocked:
                         if family == 'series':
                             actions = ('rename', 'padding', 'resume' if raw['Paused'] else 'pause', 'remove')
-                            if actual == SCOPE_BUILD:
+                            if actual in SCOPE_BUILDS:
                                 actions += ('scope',)
                         else:
                             actions = ('scope',)
@@ -159,7 +159,7 @@ class SeriesManagerCommands:
                            matches=tuple(EpisodePreview(i, canonical(row)) for i, row in enumerate(preview)), observed_at=int(self._clock()))
 
     def _family_available(self, family, raw, actual):
-        return family == 'series' or (family in {'team','advanced'} and actual == SCOPE_BUILD
+        return family == 'series' or (family in {'team','advanced'} and actual in SCOPE_BUILDS
                                       and raw['KeepOnly'] == '' and raw['KeepNum'] == 0)
 
     def _scope_channel(self, client, number):
@@ -176,7 +176,7 @@ class SeriesManagerCommands:
         need(0 <= self._clock() - previous.at <= TTL, 'expired')
         self._mutable()
         client, actual = self._client()
-        need(actual == previous.actual == SCOPE_BUILD, 'source')
+        need(actual == previous.actual and actual in SCOPE_BUILDS, 'source')
         identifier = previous.snapshot.payload()['ID']
         row = self._fresh(client, identifier)
         record = self.store.record(identifier)
@@ -214,7 +214,7 @@ class SeriesManagerCommands:
     def team_search(self, *, query):
         self._review = None
         client, actual = self._client()
-        need(actual == SCOPE_BUILD, 'source')
+        need(actual in SCOPE_BUILDS, 'source')
         teams = self._teams(client, query)
         need(self._status(client) == actual, 'source')
         token = secrets.token_hex(32)
@@ -227,7 +227,7 @@ class SeriesManagerCommands:
         self.store.reserve('create')
         plan = ScopedCreatePlan(family, name, match, new_only, channel)
         client, actual = self._client()
-        need(actual == SCOPE_BUILD, 'source')
+        need(actual in SCOPE_BUILDS, 'source')
         query, selection = None, ()
         if team_token is not None:
             need(family == 'team' and prior is not None and prior.operation == 'team_search'
@@ -281,7 +281,7 @@ class SeriesManagerCommands:
         body = None
         if operation == 'create':
             if type(review.plan) is ScopedCreatePlan:
-                need(review.operation == 'create_scoped' and actual == SCOPE_BUILD, 'source')
+                need(review.operation == 'create_scoped' and actual in SCOPE_BUILDS, 'source')
                 if review.team_query is not None:
                     need(len(review.teams) == 1 and review.teams[0] in self._teams(client, review.team_query), 'stale')
                 self._scope_channel(client, review.plan.channel)
@@ -328,7 +328,7 @@ class SeriesManagerCommands:
                     need(any(before.payload()[k] != v for k, v in padding.items()), 'unchanged')
                     body = contracts.padding_payload(before, padding)
                 elif operation == 'scope':
-                    need(actual == SCOPE_BUILD and review.proposed is not None, 'source')
+                    need(actual in SCOPE_BUILDS and review.proposed is not None, 'source')
                     body = contracts.validate_scope_payload(before, json.loads(review.proposed))
                     self._scope_channel(client, body['EQ'].get('Channel', ''))
                 elif operation in {'pause', 'resume'}:

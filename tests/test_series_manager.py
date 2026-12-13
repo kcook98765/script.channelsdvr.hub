@@ -326,6 +326,40 @@ class ManagerTests(unittest.TestCase):
         self.assertEqual(self.backend.writes, [])
         self.assertEqual(self.backend.scopes, [])
 
+    def test_december_build_scoped_create_and_edit(self):
+        self.backend.actual = '2026.12.10.1340'
+        self.backend.teams = [{'ID': 'TEAM-58', 'Name': 'Seattle Seahawks'}]
+        self.backend.lineup = [{'number': '28.1'}]
+        team = self.commands.team_search(query='Seattle')
+        team_draft = self.commands.prepare_scoped(family='team', name='Team test', match='58',
+                             new_only=False, channel='', team_token=team.token)
+        self.commands.execute('create', token=team_draft.token, confirmed=True)
+        team_rule = self.backend.rows[-1]
+        details = self.commands.details(team_rule['ID'])
+        team_edit = self.commands.scope_preview(token=details.token, new_only=True, channel='28.1')
+        self.commands.execute('scope', token=team_edit.token, confirmed=True)
+        self.assertEqual(self.backend.rows[-1]['EQ'], {'TeamIDs': '58', 'Tags': 'New', 'Channel': '28.1'})
+
+        draft = self.commands.prepare_scoped(family='advanced', name='Test', match='Fixture A',
+                            new_only=True, channel='28.1')
+        self.commands.execute('create', token=draft.token, confirmed=True)
+        rule = self.backend.rows[-1]
+        details = self.commands.details(rule['ID'])
+        edit = self.commands.scope_preview(token=details.token, title='Fixture B')
+        self.commands.execute('scope', token=edit.token, confirmed=True)
+        self.assertEqual(self.backend.rows[-1]['EQ'], {'Title': 'Fixture B', 'Tags': 'New', 'Channel': '28.1'})
+        self.assertEqual(self.backend.writes, ['create', 'scope', 'create', 'scope'])
+
+    def test_scoped_review_cannot_cross_even_two_admitted_builds(self):
+        for changed in ('2026.10.24.0621', '2026.12.10.1341'):
+            self.backend.actual = '2026.12.10.1340'
+            draft = self.commands.prepare_scoped(family='advanced', name='Test', match='Exact title',
+                                 new_only=False, channel='')
+            self.backend.actual = changed
+            with self.assertRaisesRegex(ManagerError, 'source'):
+                self.commands.execute('create', token=draft.token, confirmed=True)
+            self.assertEqual(self.backend.writes, [])
+
     def test_team_scope_preserves_team_identity_and_does_not_offer_other_writes(self):
         self.backend.rows[0]['EQ'] = {'TeamIDs': 'team-123', 'Tags':'New'}
         self.backend.lineup = [{'number': '28.1'}]

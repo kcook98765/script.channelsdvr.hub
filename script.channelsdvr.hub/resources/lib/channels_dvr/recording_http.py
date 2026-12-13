@@ -23,7 +23,7 @@ from .manual_timer import ManualTimer
 from .newbuild_compatibility import profile_binding, version_admitted
 
 
-MANUAL_TIMER_BUILDS = frozenset({"2026.10.24.0621"})
+MANUAL_TIMER_BUILDS = frozenset({"2026.10.24.0621", "2026.12.10.1340"})
 
 
 class ChannelsRecordingClient:
