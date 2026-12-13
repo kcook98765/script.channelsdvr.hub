@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.3.27 Alpha (private candidate)
+## 0.4.0 Alpha
 
 - Each Left or Right press in the live Guide advances the timeline by one 30-minute slot, stopping at Now or the configured end. The timeline moves without waiting for uncached listings, which are filled in the background without replaying input.
 - Start nearby cache work before the edge and keep the existing preview while the same airing remains focused.
