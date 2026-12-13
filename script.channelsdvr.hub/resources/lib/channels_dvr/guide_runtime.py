@@ -64,6 +64,7 @@ class TicketContext:
     saved_connect: object = None
     saved_developer: object = None
     archive: ArchiveSource | None = None
+    viewport_scroll: bool = False
 
 
 def display_repository(repository: MockRepository) -> DevelopmentRepository:
@@ -100,6 +101,9 @@ class GuideRuntime:
         self._disk_cache = IdleGuideCache()
         self._disk_profile = None
         self._cache_intent = None
+        self._scroll_intent = None
+        self._scroll_direction = 0
+        self._scroll_attempt = None
         self._next_disk_check = 0.0
 
     def _session(self) -> LiveDataSession | OfflineDataSession:
@@ -145,7 +149,8 @@ class GuideRuntime:
                     and w._recording_ui._current_config() == w._development_config)
         if (w._closed or (w._live_session is None and not w.demo_allowed())
                 or self.error is not None or self._fixture is not None or self._mode is not None
-                or self._request is not None or not w.guide.prepared_ready
+                or (self._request is not None and self._request is not self._scroll_intent)
+                or not w.guide.prepared_ready
                 or product is None or self.result is not None
                 or product.events is not w.repository.events
                 or product.channels is not w.repository.channels
@@ -197,6 +202,8 @@ class GuideRuntime:
         return selected if index is not None and schedule.events[index] is selected else None
 
     def invalidate_view(self) -> None:
+        self._scroll_direction = 0
+        self._scroll_attempt = None
         self.latest_status = None
         # Installed all-T indices remain valid for O(C) local collection changes.
         # A pending old-view preparation is cancelled without cancelling HTTP.
@@ -206,7 +213,7 @@ class GuideRuntime:
         self._needs_prepare = True
 
     def request(self, anchor: int, *, focus: int | None = None, background: bool = False,
-                prefer_cache: bool = False) -> None:
+                prefer_cache: bool = False, scroll: bool = False) -> None:
         mode = self._mode
         config = self.window._development_config if mode is None else mode[1] if mode[0] == 'live' else None
         if config is None:
@@ -215,6 +222,9 @@ class GuideRuntime:
         self._request = (self._source_epoch, config, max(0, anchor),
                          max(0, anchor if focus is None else focus), background)
         self._cache_intent = self._request if prefer_cache else None
+        self._scroll_intent = self._request if scroll else None
+        if not scroll:
+            self._scroll_direction = 0
         self.error = None
         self._needs_prepare = False
         self._start_request()
@@ -286,6 +296,7 @@ class GuideRuntime:
             self.context.staged_focus = focus
             self.context.staged_bookmark = w.guide.bookmark()
             self.context.archive = archive
+            self.context.viewport_scroll = request is self._scroll_intent
             previous_start, previous_end = w.guide.repository.horizon
             if ((previous_end - previous_start == DAY_SECONDS and start == previous_end - _RIGHT_OVERLAP
                  or archive is not None and 0 < previous_end-start <= 3*3600)
@@ -312,6 +323,17 @@ class GuideRuntime:
             return False
         now = w.utc_now()
         return w.guide.viewport <= now - now % SLOT and w.guide.selection.anchor <= now
+
+    def scroll_slot(self, direction: int) -> bool | None:
+        """Move the visible time first; coverage is acquired independently."""
+        bounds = guide_cache_policy.time_range(self)
+        if bounds is None:
+            return None
+        moved = self.window.guide.shift_slot(direction, *bounds)
+        if moved:
+            self._scroll_direction = direction
+            guide_cache_policy.cover_scroll(self)
+        return moved
 
     def extend_right(self) -> None:
         """Stage the next window ahead of an actual Right move, with overlap."""
@@ -536,6 +558,7 @@ class GuideRuntime:
                 self._start_fixture()
         else:
             self.prepare()
+        guide_cache_policy.cover_scroll(self)
         return changed
 
     def _staged_anchor(self, context: TicketContext, horizon: tuple[int, int]) -> int | None:
@@ -750,6 +773,9 @@ class GuideRuntime:
         if not controller.adopt_prepared(product, source):
             self.error = "index_unavailable"
             return False
+        if self.context is not None and self.context.viewport_scroll:
+            controller.timeline_limit = w.guide.timeline_limit
+            controller.restore_slot(w.guide.viewport, w.guide.selection.anchor)
         if (self.context is not None and self.context.queued_right_pan == w.guide.bookmark()
                 and controller.selection == w.guide.selection and controller.viewport == w.guide.viewport):
             controller.pan_right_continuation()
@@ -817,6 +843,8 @@ class GuideRuntime:
         self._mode = (kind, config)
         self._prefer_day = kind == "live"
         self._next_auto_check = self._next_auto_attempt = self._next_edge_attempt = 0.0
+        self._scroll_direction = 0
+        self._scroll_attempt = None
         # Invalidate only scalar return intent at the switch boundary. Large
         # search/index references still follow the worker retirement handoff.
         self.window._guide_return = None

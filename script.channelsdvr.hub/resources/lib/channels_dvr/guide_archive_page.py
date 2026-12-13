@@ -54,10 +54,15 @@ def adopt_archive(self, result, context):
             and w._live_session.actual_version == result.archive.version
             and current is not None and current.days == result.archive.days
             and matches_input(page, src)):
-        anchor = self._staged_anchor(context, src.horizon)
-        if anchor is not None:
-            w._intended_anchor = anchor
-            return self._adopt(result, page, src)
+        if context.viewport_scroll:
+            # A rapid reversal or burst may already have passed this result.
+            if src.horizon[0] <= w.guide.viewport < src.horizon[1]:
+                return self._adopt(result, page, src)
+        else:
+            anchor = self._staged_anchor(context, src.horizon)
+            if anchor is not None:
+                w._intended_anchor = anchor
+                return self._adopt(result, page, src)
     token = w._metadata_loader.offer_retirement(RetirementBundle(result=result))
     if token is not None:
         self.result = self.context = None

@@ -980,23 +980,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
                 self.render()
                 return
             if self.view == "Guide":
-                before = self.guide.bookmark()
-                if action_id in (LEFT, RIGHT):
-                    edge = self.guide.horizontal(-1 if action_id == LEFT else 1)
-                    if live_guide and (edge or before == self.guide.bookmark()):
-                        self._guide_input.flush_grid()
-                        self._guide_runtime.cross_edge(action_id == LEFT)
-                elif page:
-                    self.guide.page(-1 if action_id == UP else 1)
-                else:
-                    self.guide.vertical(-1 if action_id == UP else 1)
-                moved = before != self.guide.bookmark()
-                if moved:
-                    self._guide_input.hold_preview()
-                    if live_guide and action_id == RIGHT:
-                        self._guide_runtime.extend_right()
-                if defer_guide and self._guide_runtime.ready:
-                    self._guide_input.grid_dirty |= moved
+                if self._guide_input.navigate(action_id, page, defer_guide, live_guide):
                     return
             elif action_id in (UP, DOWN):
                 rows = self._rows()

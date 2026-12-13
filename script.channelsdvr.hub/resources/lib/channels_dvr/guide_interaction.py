@@ -6,7 +6,7 @@ from .guide_channel_picker import ChannelPickerFlow
 from .guide_library_match import GUIDE_QUIET_SECONDS
 from .guide_local_facts import LocalFacts
 from .guide_screen import clear_preview, paint_match_badge, paint_preview
-from .ui_chrome import CONTENT, GUIDE_EPISODES, GUIDE_LIBRARY
+from .ui_chrome import CONTENT, GUIDE_EPISODES, GUIDE_LIBRARY, LEFT, RIGHT, UP
 
 
 class GuideInteraction:
@@ -44,6 +44,37 @@ class GuideInteraction:
             w._dispatcher.set_guide_grid(None)
         else:
             w._navigate(action, defer_guide=True)
+
+    def navigate(self, action, page, defer, live):
+        w = self.w
+        guide, runtime = w.guide, w._guide_runtime
+        before = guide.bookmark()
+        slotted = False
+        if action in (LEFT, RIGHT):
+            direction = -1 if action == LEFT else 1
+            if w._live_session is not None and runtime.standard_cache:
+                slotted = runtime.scroll_slot(direction) is not None
+            if not slotted:
+                edge = guide.horizontal(direction)
+                if live and (edge or before == guide.bookmark()):
+                    self.flush_grid()
+                    runtime.cross_edge(action == LEFT)
+        elif page:
+            guide.page(-1 if action == UP else 1)
+        else:
+            guide.vertical(-1 if action == UP else 1)
+        moved = before != guide.bookmark()
+        if moved:
+            old, new = before[1], guide.selection
+            if (not slotted or (old.channel, old.event_id, old.event_start)
+                    != (new.channel, new.event_id, new.event_start)):
+                self.hold_preview()
+            if live and action == RIGHT and not slotted:
+                runtime.extend_right()
+        if defer and runtime.ready:
+            self.grid_dirty |= moved
+            return True
+        return False
 
     def _set_match(self, label):
         if self.match_text != label:
@@ -93,7 +124,9 @@ class GuideInteraction:
 
     def _selection_identity(self):
         w = self.w
-        return (w._chrome.layout, id(w.guide), w.guide.selection, id(w.guide.selected_event()))
+        selected = w.guide.selection
+        return (w._chrome.layout, id(w.guide), selected.channel, selected.event_id,
+                selected.event_start, id(w.guide.selected_event()))
 
     def before_render(self):
         w = self.w

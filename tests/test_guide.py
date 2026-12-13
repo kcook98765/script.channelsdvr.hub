@@ -227,6 +227,26 @@ class GuideTests(unittest.TestCase):
         self.guide.vertical(-1)
         self.assertEqual(self.guide.selection, Selection(keys[0], "a", 3600, 1800))
 
+    def test_remote_slots_move_exactly_across_unloaded_data_and_back(self):
+        k = self.guide.selection.channel
+        start, end = self.guide.repository.horizon
+        limit = end + 7200
+        self.guide.jump(end - 1)
+        before = self.guide.viewport
+        for step in range(1, 7):
+            self.assertTrue(self.guide.shift_slot(1, start, limit))
+            self.assertEqual(self.guide.viewport, before + step * 1800)
+            self.assertEqual(self.guide.selection.channel, k)
+            self.assertIsNone(self.guide.selected_event())
+        self.assertEqual(self.guide.cells(), ())
+        for step in range(5, -1, -1):
+            self.assertTrue(self.guide.shift_slot(-1, start, limit))
+            self.assertEqual(self.guide.viewport, before + step * 1800)
+        self.guide.jump(start)
+        held = self.guide.bookmark()
+        self.assertFalse(self.guide.shift_slot(-1, start, limit))
+        self.assertEqual(self.guide.bookmark(), held)
+
     def test_horizontal_tracks_airings_and_reveals_viewport_both_directions(self):
         key = self.repo.channels[0].key
         self.repo.events = tuple(Event(str(i), key, i * 10800, i * 10800 + 1800, str(i))

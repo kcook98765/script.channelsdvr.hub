@@ -1,4 +1,6 @@
 """Owner-side policy for the standard cache. Neither SDK file I/O nor HTTP here."""
+from time import monotonic
+
 from .guide_archive_page import ArchiveSource
 from .guide_disk_cache import browse_until, guide_days
 from .guide_limits import SLOT, refresh_interval
@@ -7,7 +9,7 @@ from .guide_limits import SLOT, refresh_interval
 def archive_source(runtime, config):
     w=runtime.window
     session=getattr(w,'_live_session',None)
-    if not runtime.standard_cache or config is None or session is None or not session.actual_version:
+    if not runtime.standard_cache or config is None or session is None or not getattr(session,'actual_version',None):
         return None
     if runtime._disk_profile is None:
         try:
@@ -45,9 +47,49 @@ def time_range(runtime):
     return source.now-source.now%SLOT,browse_until(source.now,source.days)
 
 
-def request_page(runtime, start, focus):
+def request_page(runtime, start, focus, *, scroll=False):
     bounds=time_range(runtime)
     if bounds is None or not bounds[0]<=focus<bounds[1]:
         return False
-    runtime.request(max(bounds[0],start),focus=focus,background=True,prefer_cache=True)
+    options = {"scroll": True} if scroll else {}
+    runtime.request(max(bounds[0],start),focus=focus,background=True,prefer_cache=True,**options)
     return True
+
+
+def cover_scroll(runtime) -> None:
+    w = runtime.window
+    if (not runtime._scroll_direction or w.view != 'Guide' or runtime.context is not None
+            or runtime._request is not None or runtime.result is not None or not runtime.ready
+            or not w._metadata_loader.work_quiet or not w._owns_input()
+            or w._chrome.guide_region != 'grid'):
+        return
+    bounds = time_range(runtime)
+    if bounds is None:
+        return
+    first, limit = bounds
+    guide = w.guide
+    left, right = guide.repository.horizon
+    viewport = guide.viewport
+    visible_end = min(limit, viewport + guide.span)
+    # No blind wait for programme navigation to hit a data boundary.
+    missing = viewport < left or visible_end > right
+    ahead = runtime._scroll_direction > 0 and right < limit and visible_end + 2*SLOT >= right
+    behind = runtime._scroll_direction < 0 and left > first and viewport - 2*SLOT <= left
+    if not (missing or ahead or behind):
+        return
+    start = max(first, viewport - (6*SLOT if runtime._scroll_direction < 0 else 2*SLOT))
+    # One worker and one latest viewport. Do not queue or replay keypresses.
+    tick = monotonic()
+    if runtime._scroll_attempt is not None and runtime._scroll_attempt[0] == start and tick < runtime._scroll_attempt[1]:
+        return
+    runtime._scroll_attempt = (start, tick + 2)
+    request_page(runtime, start, guide.selection.anchor, scroll=True)
+
+
+def scroll_listings_pending(window) -> bool:
+    g = window.guide
+    end = getattr(g, 'timeline_limit', None)
+    if end is None:
+        return False
+    left, right = g.repository.horizon
+    return g.viewport < left or min(end, g.viewport+g.span) > right
