@@ -265,7 +265,7 @@ class ArtworkUI:
                 self._disable()
                 return
         ref = self.ready()
-        rect = (guide_poster(region) if guide else (96, 885, 222, 145)
+        rect = (guide_poster(region) if guide else (96, 831, 222, 199)
                 if self.window.view == 'Recordings' else (100, 874, 220, 80)
                 if self.window.view == 'DVR' else (1600, 870, 240, 80))
         if ref and self._preview is None:

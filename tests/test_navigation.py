@@ -2022,7 +2022,8 @@ class NavigationTests(unittest.TestCase):
         w.data_session.choose('partial')
         w.render()
         self.assertEqual(w.library.selected.id, row.id)  # Retained accepted snapshot, not the partial page.
-        self.assertIn(w.t('live_partial'), w.controls[114].properties['setLabel'][0])
+        self.assertIn(w.t('live_partial'), w._current_data().banner)
+        self.assertEqual(w.controls[114].properties['setLabel'], ('',))
         stale = self.hits('row')[(row.id,)]
         repo.recordings = tuple(r for r in repo.recordings if r != w.library.selected_recording())
         w.data_session = OfflineDataSession(repo, strings=w.strings)

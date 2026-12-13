@@ -238,7 +238,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
             if not self._closed and (changed or self._paint_pending):
                 self.render()
             self._guide_input.poll()
-        if not self._closed and self.initialized and self._live_session is not None and self.view not in ('Dashboard', 'Settings'):
+        if not self._closed and self.initialized and self._live_session is not None and self.view not in ('Dashboard', 'Settings', 'Recordings'):
             now = monotonic()
             if self._status_tick is None or now - self._status_tick >= 1:
                 if self.view == 'Search':
@@ -805,7 +805,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
             region = self._chrome.guide_region
             self._label(115, self.t(keys[region]))
         else:
-            self._label(114, data.banner)
+            self._label(114, '' if self.view == 'Recordings' else data.banner)
             self._label(115, self.t('demo_footer') if self.demo_allowed() else self.t('listings_footer'))
         if self.view == 'Settings':
             settings_grid.render(self, xbmcgui)

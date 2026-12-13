@@ -51,7 +51,7 @@ class PackageTests(unittest.TestCase):
         root = ET.parse(ADDON / "addon.xml").getroot()
         self.assertEqual(root.tag, "addon")
         self.assertEqual(root.get("id"), "script.channelsdvr.hub")
-        self.assertEqual(root.get("version"), "0.3.24")
+        self.assertEqual(root.get("version"), "0.3.25")
         self.assertEqual([(n.get("addon"), n.get("version")) for n in root.findall("requires/import")],
                          [("xbmc.python", "3.0.0")])
         entries = {n.get("point"): n for n in root.findall("extension")}
@@ -105,6 +105,21 @@ class PackageTests(unittest.TestCase):
             self.assertEqual(node.get('fallback'), 'settings-dvr.png')
             self.assert_exact_file('resources/skins/Default/media/' + node.get('fallback'))
         return expected
+
+    def test_recording_details_use_the_banner_space_in_all_themes(self):
+        for path in (SKIN / "1080i").glob('ChannelsDvr*.xml'):
+            with self.subTest(theme=path.name):
+                root = ET.parse(path)
+                def bounds(ident):
+                    node = root.find(f".//control[@id='{ident}']")
+                    top, height = (int(node.findtext(part)) for part in ('top', 'height'))
+                    return top, top + height
+                panel, title, details = (bounds(ident) for ident in (333, 331, 332))
+                self.assertEqual(panel, (821, 1040))
+                self.assertLessEqual(bounds(330)[1], panel[0])
+                self.assertLessEqual(bounds(350)[1], panel[0])
+                self.assertTrue(panel[0] < title[0] < details[0] < details[1] < panel[1])
+                self.assertGreaterEqual(details[1] - details[0], 150)
 
     def test_poster_selection_outlines_all_four_edges_in_all_themes(self):
         for path in (SKIN / "1080i").glob('ChannelsDvr*.xml'):

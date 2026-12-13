@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.25 Alpha (private candidate)
+
+- Remove the connection banner from Library recordings and give the selected recording more space for details. Connection status remains available in Settings.
+
 ## 0.3.24 Alpha (private candidate)
 
 - Move Add-on preferences to the main Settings grid and restore focus to that tile when closing Kodi’s native settings.

@@ -308,7 +308,8 @@ class GuideArtworkOwnerTests(unittest.TestCase):
         session.loading = False
         art.update()
         art.draw(gui)
-        self.assertEqual(preview.values['setPosition'], (96, 885))
+        self.assertEqual(preview.values['setPosition'], (96, 831))
+        self.assertEqual(preview.values['setHeight'], (199,))
         self.assertEqual(preview.values['setImage'], ('http://192.0.2.10:8089/recording-art',))
         self.assertEqual(controls[113].values['setWidth'], (1500,))
         window.view = 'Guide'
