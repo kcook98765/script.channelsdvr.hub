@@ -1096,8 +1096,7 @@ class UITests(unittest.TestCase):
     def test_advanced_edit_submits_only_new_title_then_exact_confirmed_scope(self):
         row = rule_rows([dict(full(), EQ={'Title': 'Old exact title', 'Tags': 'New', 'Channel': '28.1'})])[0]
         self.ui._write_allowed = lambda key: key == CHANGE
-        self.assertTrue(self.ui.request_dvr(row, lambda: True, lambda _: None, source_current=lambda: True))
-        self.answers = [0]
+        self.assertTrue(self.ui.request_dvr(row, lambda: True, lambda _: None, source_current=lambda: True, edit=True))
         self.ui._editor = lambda form: form.change('match', 'New exact title')
         self.results = [ManagerView('details', row=row, token='before', actions=('scope',))]
         self.ui.poll()
@@ -1124,8 +1123,7 @@ class UITests(unittest.TestCase):
                 self.ui.close()
                 self.calls.clear()
                 self.ui._write_allowed = lambda key: key in allowed
-                self.assertTrue(self.ui.request_dvr(row, lambda: True, lambda _: None, source_current=lambda: True))
-                self.answers = [0]
+                self.assertTrue(self.ui.request_dvr(row, lambda: True, lambda _: None, source_current=lambda: True, edit=True))
                 self.results = [ManagerView('details', row=row, token='before', actions=('scope',))]
 
                 def editor(form):
@@ -1333,7 +1331,8 @@ class UITests(unittest.TestCase):
         self.ui.poll()
         self.assertEqual(self.calls[-1], ('details', {'key': 'r-50'}))
     def test_hub_registry_keeps_explicit_localized_series_workflow(self):
-        self.assertEqual(LABELS['series.manager'], 'series_manager')
+        self.assertNotIn('series.manager', LABELS)
+        self.assertEqual(LABELS['dvr.edit_pass'], 'pass_studio_edit')
         self.assertTrue(all(key in IDS for key in LABELS.values()))
         self.assertNotIn('series.create', LABELS)
         self.assertNotIn('series.remove', LABELS)

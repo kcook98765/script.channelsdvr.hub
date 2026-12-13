@@ -7,6 +7,8 @@ from . import dvr_list_ui
 from .dvr_catalog import STATUS_MESSAGES
 from .normalization import DataState
 from .pass_browser import display_text
+from .pass_write_permissions import CHANGE
+from .series_models import pass_family
 from .series_http import segment
 from .series_manager_models import GeneralSeriesPlan, ManagerError, ManagerView, RuleRow, TTL, rule_rows
 from .series_manager_presentation import text_pages
@@ -25,10 +27,8 @@ _DEMO_RULES = rule_rows([
 ])
 
 TABS = {230: ('dvr.scheduled', 'scheduled'), 231: ('dvr.passes', 'dvr_passes')}
-DVR_MORE = ('dvr.advanced', 'dvr.status', 'connection.refresh')
 DVR_LABELS = dict((*TABS.values(), ('dvr.advanced', 'series_raw'),
-                  ('dvr.manage', 'dvr_manage'), ('dvr.status', 'dvr_series_status'),
-                  ('dvr.refresh', 'refresh')))
+                  ('dvr.manage', 'dvr_manage'), ('dvr.status', 'dvr_series_status')))
 
 
 class PassRows(Sequence[Row]):
@@ -311,6 +311,13 @@ class DvrUI:
             return None
         return row
 
+    def editable(self):
+        row = self.manageable()
+        if (row is not None and self.w.dvr_write_allowed(CHANGE)
+                and pass_family(row.payload()) in ('series', 'team', 'advanced')):
+            return row
+        return None
+
     def status_finished(self, result):
         """Apply an exact-source status result, independent of the current view."""
         if result.operation != 'status':
@@ -324,9 +331,14 @@ class DvrUI:
             return  # A failed read cannot release a pending source-wide notice.
         self.w._paint_pending = True
 
-    def request(self, manager, *, status=False):
-        row = None if status else self.manageable()
-        scope = self._scope()
+    def request(self, manager, *, status=False, edit=False):
+        if status:
+            source = self._source(self._read_config())
+            scope = (presentation_scope(self.w), *source) if source is not None else None
+            row = None
+        else:
+            scope = self._scope()
+            row = self.editable() if edit else self.manageable()
         if scope is None or (not status and row is None):
             return
         snapshot, selection = self._result, self._selection_epoch
@@ -339,8 +351,11 @@ class DvrUI:
                     and w._recording_ui._current_config() == config)
 
         def current():
-            return (scope == self._scope() and (status or (self._result is snapshot
-                    and self._selection_epoch == selection and self.selected() is row)))
+            if status:
+                return (scope[0] is presentation_scope(self.w)
+                        and scope[1:] == self._source(self._read_config()))
+            return (scope == self._scope() and self._result is snapshot
+                    and self._selection_epoch == selection and self.selected() is row)
 
         def finished(result):
             if result.operation == 'status':
@@ -357,7 +372,7 @@ class DvrUI:
                 self.refresh()
             self.w._paint_pending = True
 
-        if manager.request_dvr(row, current, finished, source_current=source_current):
+        if manager.request_dvr(row, current, finished, source_current=source_current, edit=edit):
             if self.notice in STATUS_MESSAGES.values():
                 self.notice = None  # An earlier success says nothing about this request.
 

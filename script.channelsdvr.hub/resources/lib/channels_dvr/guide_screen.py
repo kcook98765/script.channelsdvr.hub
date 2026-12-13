@@ -437,6 +437,7 @@ def _scope(w):
 
 
 def choose_group(w, gui):
+    route = w._route
     proof = _scope(w)
     groups = w.guide.groups
     if not groups:
@@ -445,7 +446,7 @@ def choose_group(w, gui):
     labels = [display_text(group_label(w.strings, key), 100, w.strings) or w.t('unknown') for key in groups]
     answer = dialog_for(w, gui).select(w.t('collection'), labels, preselect=current)
     chosen = command(tuple((group, '') for group in groups), answer)
-    if (chosen is not None and not w._closed and w.view == 'Guide' and w._guide_runtime.ready
+    if (chosen is not None and not w._closed and w._route is route and w._guide_runtime.ready
             and proof.matches(_scope(w)) and chosen != w.guide.group
             and chosen in w.guide.groups):
         w.guide.set_group(chosen)
@@ -466,9 +467,10 @@ def _source_label(w, source):
 def choose_source(w, gui):
     runtime, guide = w._guide_runtime, w.guide
     config = w._development_config
+    route = w._route
 
     def current():
-        return (not w._closed and w.view == 'Guide' and runtime.ready and w.guide is guide
+        return (not w._closed and w._route is route and runtime.ready and w.guide is guide
                 and w._owns_input() and w._development_blocked is None
                 and w.get_setting('development_metadata_enabled') is True and w._saved_config() == config)
 

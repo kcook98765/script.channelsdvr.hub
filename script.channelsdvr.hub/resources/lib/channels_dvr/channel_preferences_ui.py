@@ -17,7 +17,7 @@ def read(w, config, channels):
 
 
 def available(w):
-    return (w.view == 'Guide' and w._live_session is not None
+    return (w._route.settings_group == 'settings.sources' and w._live_session is not None
             and w._development_blocked is None and not w.transient_demo_mode
             and w._guide_runtime.ready)
 
@@ -43,8 +43,26 @@ def show(w, gui):
     if flags is None or guide.channel_preferences is None:
         dialog.ok(title, w.t('hub_channel_prefs_failed'))
         return
-    channel = guide.channel(guide.selection.channel)
-    key = prefs.key_for(config, channel.key) if channel else None
+    channels = tuple(channel for channel in guide.repository.channels if prefs.key_for(config, channel.key) is not None)
+    if not channels:
+        dialog.ok(title, w.t('guide_unavailable'))
+        return
+
+    def current():
+        new_scope = _scope(w)
+        return (new_scope is not None and new_scope[0] == config and new_scope[1] is session
+                and new_scope[2] is guide and anchor.matches(new_scope[3])
+                and w.get_setting(prefs.SETTING) == raw)
+
+    def channel_label(channel):
+        return display_text(f'{channel.number} {channel.name}', 70, w.strings) or title
+
+    selected = next((i for i, channel in enumerate(channels) if channel.key == guide.selection.channel), 0)
+    answer = dialog.select(title, [channel_label(channel) for channel in channels], preselect=selected)
+    if type(answer) is not int or not 0 <= answer < len(channels) or not current():
+        return
+    channel = channels[answer]
+    key = prefs.key_for(config, channel.key)
     entries = []
     if key is not None:
         state = flags.get(key, 0)
@@ -58,18 +76,11 @@ def show(w, gui):
         entries.append(('show_favourites', 'hub_channel_show_favourites'))
     if guide.group != 'All':
         entries.append(('show_all', 'hub_channel_show_all'))
-    if channel:
-        label = display_text(channel.number + ' ' + channel.name, 70, w.strings) or title
-        heading = w.t('hub_channel_prefs_for', channel=label)
-    else:
-        heading = title
+    heading = w.t('hub_channel_prefs_for', channel=channel_label(channel))
     choice = command(entries, dialog.select(heading, [w.t(label) for _, label in entries]))
     if choice is None:
         return
-    new_scope = _scope(w)
-    if (new_scope is None or new_scope[0] != config or new_scope[1] is not session
-            or new_scope[2] is not guide or not anchor.matches(new_scope[3])
-            or w.get_setting(prefs.SETTING) != raw):
+    if not current():
         return
     if choice in ('favourite', 'hide'):
         value = prefs.toggle(flags, key, prefs.FAVOURITE if choice == 'favourite' else prefs.HIDDEN)

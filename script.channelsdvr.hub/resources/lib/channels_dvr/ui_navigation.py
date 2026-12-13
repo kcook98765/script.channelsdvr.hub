@@ -2,11 +2,11 @@
 from types import MappingProxyType
 
 
-from .dvr_ui import DVR_LABELS, DVR_MORE
+from .dvr_ui import DVR_LABELS
 from .guide_screen import choose_group, choose_source, choose_time
 from .guide_episode_link import open_episodes, open_series_info
 from .guide_programme_ui import info_label, open_library, show_other_times
-from .ui_menu import CONNECTION, DEVELOPER, SETTINGS, command, select
+from .ui_menu import CONNECTION, DEVELOPER, SETTINGS, SETTINGS_GROUPS, SETTINGS_TOOLS, command, select
 from .dvr_write_controls import RECORD_CREATE
 from .ui_modal import ModalGui, dialog_for, modal_call
 from . import channel_preferences_ui, sources_ui, ui_recordings, ui_search
@@ -30,51 +30,34 @@ LABELS = MappingProxyType({
     'guide.now': 'now', 'guide.time': 'date_time', 'guide.previous': 'previous_hour', 'guide.next': 'next_hour',
     'playback.resume': 'resume_channels',
     'playback.play': 'play_short', 'recording.schedule': 'schedule', 'recording.status': 'recording_status',
-    'programme.tools': 'programme_tools', 'series.manager': 'series_manager',
-    'connection.menu': 'connection', 'addon.settings': 'connection_settings', **dict(SETTINGS),
-    'pass.rules_draft': 'pass_draft',
-    'dashboard.refresh': 'dashboard_refresh', 'developer.menu': 'developer',
-    'view.layout': 'list_layout_button',
+    'programme.tools': 'programme_tools',
+    'guide.context': 'guide_programme_actions',
+    **SETTINGS, **SETTINGS_TOOLS,
+    'dashboard.refresh': 'dashboard_refresh',
     'window.actions': 'more', 'window.back': 'back', 'window.exit': 'exit',
-    **DVR_LABELS, 'dvr.new_pass': 'series_new_short',
+    **DVR_LABELS, 'dvr.new_pass': 'series_new_short', 'dvr.edit_pass': 'pass_studio_edit',
+    'dvr.cancel_recording': 'guide_cancel_rec',
 })
 CONNECTION_ACTIONS = frozenset(code for code, _ in CONNECTION)
-MORE_COMMANDS = {
-    'Dashboard': ('connection.status', 'developer.menu'),
-    'Guide': ('selection.open', 'playback.play', 'recording.schedule', 'search.programmes',
-              'guide.top_navigation', 'guide.now', 'guide.time', 'guide.collection', 'guide.source', 'guide.origin_labels',
-              'view.search', 'recording.status', 'guide.manual_timer', 'programme.tools',
-              'guide.channel_preferences', 'sources.inspect', 'series.manager',
-              'guide.previous', 'guide.next', 'view.settings', 'developer.menu'),
-    'Recordings': ('playback.resume', 'search.context'),
-    'DVR': ('search.context', 'dvr.new_pass', *DVR_MORE),
-    'Search': (),
-    'Settings': ('sources.inspect', 'connection.storage', 'connection.health', 'connection.diagnostics',
-                 'developer.menu'),
-}
+GUIDE_MORE = ('guide.now', 'guide.time', 'guide.source', 'guide.collection',
+              'search.programmes', 'guide.top_navigation')
+GUIDE_CONTEXT = (*GUIDE_MORE, 'guide.manual_timer', 'programme.tools')
+GUIDE_SETTINGS = ('guide.source', 'guide.collection', 'guide.channel_preferences', 'guide.origin_labels')
 
 SELECTION_COMMANDS = frozenset(('selection.activate', 'selection.open', 'selection.info', 'window.actions',
                                 'playback.play', 'playback.resume', 'recording.schedule', 'recording.status', 'programme.tools',
-                                'search.reveal', 'series.manager', 'dvr.manage', 'dvr.advanced', 'dvr.status',
-                                'guide.info', 'guide.record', 'guide.pass_check', 'guide.other_times', 'guide.episodes', 'guide.library', 'guide.more'))
+                                'search.reveal', 'dvr.manage', 'dvr.advanced', 'dvr.edit_pass', 'dvr.cancel_recording',
+                                'guide.info', 'guide.record', 'guide.pass_check', 'guide.other_times', 'guide.episodes',
+                                'guide.library', 'guide.more', 'guide.context'))
 
 
-def more_entries(w):
-    direct = {intent.command for intent in w._chrome.presented.values()
-              if intent.context[0] is w._chrome.layout}
-    disconnected = w._live_session is None or w._development_blocked is not None
-    pane = w.view == 'Guide' and w._chrome.guide_region == 'pane'
-    codes = ('guide.pass_check', *MORE_COMMANDS[w.view], 'window.back') if pane else MORE_COMMANDS[w.view]
+def more_entries(w, *, context=False):
+    codes = {
+        'Guide': GUIDE_CONTEXT if context else GUIDE_MORE,
+        'Recordings': ('playback.resume',),
+        'DVR': ('dvr.cancel_recording', 'dvr.manage', 'dvr.advanced'),
+    }.get(w.view, ())
     for code in codes:
-        if pane and code in ('selection.open', 'playback.play', 'recording.schedule', 'recording.status'):
-            continue
-        # Guide's context shortcut also exposes controls from the grid.
-        if (w.view != 'Guide' and code in direct) or (code == 'view.settings' and not disconnected):
-            continue
-        if code == 'view.search' and command_label(w, 'search.programmes') is not None:
-            continue
-        if code == 'connection.refresh' and disconnected:
-            continue
         if (label := command_label(w, code)) is not None:
             yield code, label
 
@@ -85,53 +68,42 @@ def command_label(w, code):
     if label is None or w._closed:
         return None
     view = w.view
-    if code == 'pass.rules_draft':
-        return label if view == 'Settings' else None
+    if code in SETTINGS:
+        return label if view == 'Settings' and w._route.settings_group is None else None
+    if code in SETTINGS_TOOLS:
+        if view == 'Settings':
+            group = w._route.settings_group
+            if group is None or code not in dict(SETTINGS_GROUPS[group][1]):
+                return None
+            return label if code != 'developer.menu' or w.developer_enabled() else None
+        if not (view == 'Guide' and code in ('guide.source', 'guide.collection')
+                or view == 'Dashboard' and code in ('connection.configure', 'connection.connect')):
+            return None
     if code in ('dvr.scheduled', 'dvr.passes'):
         return label if view == 'DVR' and not w._dvr.child else None
+    if code == 'dvr.cancel_recording':
+        return label if view == 'DVR' and w._recording_ui.scheduled_cancel_job() is not None else None
     if code == 'dvr.new_pass':
         from .pass_write_permissions import CREATE
         return label if (view == 'DVR' and w._dvr.passes and not w._dvr.child
                          and w._dvr.config() is not None and w.dvr_write_allowed(CREATE)) else None
-    if code in ('dvr.manage', 'dvr.advanced', 'dvr.refresh', 'dvr.status'):
+    if code in ('dvr.manage', 'dvr.advanced', 'dvr.edit_pass'):
         if view != 'DVR' or not w._dvr.passes or w._dvr.child:
             return None
+        if code == 'dvr.edit_pass':
+            return label if w._dvr.editable() is not None else None
+        manageable = w._dvr.manageable() is not None
         if code == 'dvr.advanced':
-            return label if w._dvr.selected() is not None else None
-        if code == 'dvr.manage':
-            return label if w._dvr.manageable() is not None else None
-        return label if w._dvr.config() is not None else None
-    if code == 'connection.refresh' and view == 'DVR' and (w._dvr.passes or w._dvr.child):
-        return None
-    if code == 'guide.channel_preferences':
-        return label if channel_preferences_ui.available(w) else None
-    if code == 'sources.inspect':
-        return label if view == 'Settings' or (view == 'Guide' and w._live_session is not None
-                                               and w._development_blocked is None) else None
-    if code == 'series.manager' and view != 'Guide':
-        return None
-    if code == 'view.layout':
-        from .list_layouts import current
-        return label if current(w) is not None else None
+            return label if not manageable and w._dvr.selected() is not None else None
+        return label if manageable else None
     if code == 'window.actions':
-        if view == 'Guide':
-            return 'guide_actions_button'  # Go to top tabs is always available in Guide.
-        return label if next(more_entries(w), None) is not None else None
-    if code == 'developer.menu':
-        return label if view in ('Dashboard', 'Guide', 'Settings') and w.developer_enabled() else None
-    if code == 'connection.menu' and view != 'Settings':
-        return None
-    if code in ('connection.diagnostics', 'connection.health', 'kodi.favourites') and view != 'Settings':
-        return None
-    if code == 'series.manager':
-        return label if w._guide_runtime._mode is None and w._recording_ui._current_config() is not None else None
-    if code in ('recording.status', 'programme.tools'):
-        session = w._live_session
-        if (view != 'Guide' or session is None or w._recording_ui._current_config() is None):
+        first = next(more_entries(w), None)
+        return (first[1] if view == 'DVR' else label) if first is not None else None
+    if code in ('programme.tools', 'guide.manual_timer'):
+        if view != 'Guide' or w._recording_ui._current_config() is None:
             return None
-        if code == 'recording.status' and (session.loading or not w._current_data().can_browse
-                                           or w.selected_indexed_event() is None):
-            return None
+    if code == 'guide.context':
+        return label if view == 'Guide' else None
     if code in ui_search.LABELS:
         if code == 'search.programmes':
             return label if view == 'Guide' and w._route.parent is None else None
@@ -145,9 +117,11 @@ def command_label(w, code):
     if code == 'playback.resume':
         return label if view == 'Recordings' and w._playback_ui.selection(rebind=False) is not None else None
     if code == 'dashboard.refresh':
-        return label if view == 'Dashboard' else None
+        return label if view == 'Dashboard' and w._live_session is not None else None
     if code == 'connection.configure' and view == 'Dashboard':
-        return 'dashboard_configure'
+        return 'dashboard_configure' if w._saved_config() is None else None
+    if code == 'connection.connect' and view == 'Dashboard':
+        return label if w._live_session is None and w._saved_config() is not None else None
     if code == 'guide.top_navigation':
         return label if view == 'Guide' else None
     if code == 'guide.library':
@@ -239,19 +213,23 @@ def command_label(w, code):
     return label
 
 
-def main_menu(w, gui, origin):
+def main_menu(w, gui, origin, *, context=False):
     guide = w.view == 'Guide'
     anchor = w._chrome.selection if guide else None
-    captured = tuple((code, label, w._chrome.command_activation(code, label)) for code, label in more_entries(w))
+    captured = tuple((code, label, w._chrome.command_activation(code, label))
+                     for code, label in more_entries(w, context=context))
     if not captured:
         return
-    heading = 'guide_programme_actions' if guide else 'more'
+    if w.view == 'DVR' and len(captured) == 1:
+        execute_command(w, gui, captured[0][0], origin=origin)
+        return
+    heading = 'guide_programme_actions' if context else 'more'
     selected = select(dialog_for(w, gui), w.strings, heading, ((code, label) for code, label, _ in captured))
     if selected is not None:
         if guide and (not w._owns_input() or not w._chrome.selection_current(anchor)):
             return
         intent = next(intent for code, _, intent in captured if code == selected)
-        if selected in dict(more_entries(w)) and w._chrome.command_current(intent):
+        if selected in dict(more_entries(w, context=context)) and w._chrome.command_current(intent):
             execute_command(w, gui, selected, origin=origin)
 
 
@@ -274,6 +252,9 @@ def execute_command(w, gui, selected, *, origin=100, via_button=False):
         # can discard a contextual Search parent or a result's Back bookmark.
         if w.view != destination or w._route.parent is None:
             enter(w, destination)
+        return True
+    if selected in SETTINGS:
+        enter(w, 'Settings', settings_group=selected)
         return True
     if selected in ('dvr.scheduled', 'dvr.passes'):
         hub = getattr(w, '_hub_session', None)
@@ -302,8 +283,8 @@ def execute_command(w, gui, selected, *, origin=100, via_button=False):
             and ui_recordings.open_folder(w)):
         return True
     w._playback_ui.cancel()
-    if selected in ('window.actions', 'guide.more'):
-        main_menu(w, gui, origin)
+    if selected in ('window.actions', 'guide.more', 'guide.context'):
+        main_menu(w, gui, origin, context=selected == 'guide.context')
         return True
     if selected == 'guide.top_navigation':
         w._chrome.show_guide_region('tabs', 201)
@@ -329,11 +310,16 @@ def execute_command(w, gui, selected, *, origin=100, via_button=False):
     elif not w._closed and route is w._route:
         # Child paths and collection changes can invalidate without painting.
         w.render()
-        w._chrome.initialize_focus(origin if selected == 'guide.source' else None)
+        w._chrome.initialize_focus(origin if selected == 'guide.source' or w.view == 'Settings' else None)
     return True
 
 
 def _execute_workflow(w, gui, selected, origin):
+    if (w.view == 'Settings' and selected in GUIDE_SETTINGS
+            and (not w._guide_runtime.ready or (selected != 'guide.collection'
+                 and w._recording_ui._current_config() is None))):
+        dialog_for(w, gui).ok(w.t('settings_group_sources'), w.t('guide_unavailable'))
+        return
     if selected == 'guide.info' and w._guide_input.series_proof() is not None:
         if not open_series_info(w, gui) and w._owns_input():
             w._details(allow_search_action=True, origin=origin)
@@ -367,9 +353,6 @@ def _execute_workflow(w, gui, selected, origin):
     elif selected == 'pass.draft':
         from .pass_studio_ui import open_trial
         open_trial(w, gui)
-    elif selected == 'pass.rules_draft':
-        from .pass_studio_ui import open_trial
-        open_trial(w, gui)
     elif selected == 'connection.health':
         from .dvr_health import show
         show(w, gui)
@@ -379,29 +362,28 @@ def _execute_workflow(w, gui, selected, origin):
         dialog_for(w, gui).textviewer(w.t('connection_diagnostics'), body)
     elif selected in CONNECTION_ACTIONS:
         execute_connection(w, gui, selected)
-    elif selected == 'connection.menu':
-        connection_menu(w, gui)
-    elif selected == 'view.layout':
+    elif selected in ('appearance.library', 'appearance.scheduled', 'appearance.passes'):
         from .list_layouts import show
-        show(w, gui, origin)
+        show(w, gui, origin, selected.partition('.')[2])
     elif selected == 'appearance.theme':
         from .theme_picker import show_picker
         show_picker(w, gui)
-    elif selected == 'addon.settings':
-        settings(w)
+    elif selected == 'appearance.startup':
+        choose_startup(w, gui)
     elif selected == 'developer.menu':
         developer_menu(w, gui)
-    elif selected == 'series.manager':
-        w._series_manager_request(gui)
     elif selected == 'dvr.new_pass':
         if command_label(w, selected) is not None:
             w._series_manager(gui).new_scoped()
-    elif selected == 'dvr.refresh':
-        w._dvr.request_refresh()
     elif selected == 'dvr.advanced':
         w._dvr.show(dialog_for(w, gui), advanced=True)
-    elif selected in ('dvr.manage', 'dvr.status'):
-        w._dvr.request(w._series_manager(gui), status=selected == 'dvr.status')
+    elif selected == 'dvr.cancel_recording':
+        w._recording_ui.request_scheduled_cancel()
+    elif selected in ('dvr.manage', 'dvr.edit_pass', 'dvr.status'):
+        if selected == 'dvr.status' and w._recording_ui._current_config() is None:
+            dialog_for(w, gui).ok(w.t('dvr_series_status'), w.t('connect_first'))
+        else:
+            w._dvr.request(w._series_manager(gui), status=selected == 'dvr.status', edit=selected == 'dvr.edit_pass')
     elif selected == 'playback.resume':
         w._playback_ui.request(ModalGui(w, gui), resume=True)
     elif selected == 'playback.play':
@@ -435,6 +417,30 @@ def _execute_workflow(w, gui, selected, origin):
         w._recording_ui.request(schedule=True)
 
 
+def choose_startup(w, gui):
+    addon, route, layout = w._addon, w._route, w._chrome.layout
+    if addon is None or not w._owns_input():
+        return
+    key = 'hub_startup_view'
+    entries = (('Dashboard', 'dashboard'), ('Guide', 'guide'), ('Recordings', 'nav_library'),
+               ('DVR', 'dvr_view'), ('Last', 'startup_last'))
+    dialog = dialog_for(w, gui)
+    try:
+        saved = addon.getSettingString(key)
+        answer = dialog.select(w.t('startup_view'), [w.t(label) for _, label in entries],
+                               preselect=next((i for i, (value, _) in enumerate(entries) if value == saved), 0))
+        chosen = command(entries, answer)
+        if (chosen is None or chosen == saved or w._route is not route or w._chrome.layout is not layout
+                or w._addon is not addon or not w._owns_input() or addon.getSettingString(key) != saved):
+            return
+        if w.save_startup_view(chosen):
+            return
+    except (AttributeError, RuntimeError, TypeError, ValueError):
+        pass
+    if w._route is route and w._owns_input():
+        dialog.ok(w.t('startup_view'), w.t('settings_save_failed'))
+
+
 def settings(w):
     if w._addon is None:
         return
@@ -455,11 +461,6 @@ def settings(w):
             w._suspend_development()
         elif w._development_blocked is None:
             w._activate(config)
-
-
-def connection_menu(w, gui):
-    selected = select(dialog_for(w, gui), w.strings, 'connection', CONNECTION)
-    execute_connection(w, gui, selected)
 
 
 def execute_connection(w, gui, selected):
@@ -483,6 +484,7 @@ def execute_connection(w, gui, selected):
             return
         same_scope = config == w._development_config
         w._activate(config)
+        w._dvr.request_refresh()
         if same_scope:
             w._refresh_live()
         else:
@@ -524,13 +526,14 @@ def execute_connection(w, gui, selected):
 def developer_menu(w, gui):
     if not w.developer_enabled():
         return
-    selected = select(dialog_for(w, gui), w.strings, 'developer', DEVELOPER)
+    entries = tuple((code, 'settings_enable_demo' if code == 'demo.open' else label) for code, label in DEVELOPER)
+    selected = select(dialog_for(w, gui), w.strings, 'developer', entries)
     # Recheck after modal: a hidden tool is not an admission boundary.
     if not w.developer_enabled():
         w._revoke_demo()
         return
     if selected == 'demo.open':
-        w._open_demo()
+        w._open_demo(navigate=False)
     elif selected == 'demo.close':
         w._close_demo()
     elif selected == 'diagnostic.index':

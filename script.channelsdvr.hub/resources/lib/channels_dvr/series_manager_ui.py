@@ -28,6 +28,7 @@ class DvrReview:
     current: Callable[[], bool]
     finished: Callable[[ManagerView], None]
     source_current: Callable[[], bool]
+    edit: bool = False
 
 
 class SeriesManagerUI:
@@ -296,14 +297,14 @@ class SeriesManagerUI:
             return None
         return proposed
 
-    def request_dvr(self, row, current, finished, *, source_current):
+    def request_dvr(self, row, current, finished, *, source_current, edit=False):
         self._owner()
         if not current() or (row is not None and not row.supported):
             return False
         generation = self._begin()
         if generation is None:
             return False
-        self._dvr = DvrReview(row, current, finished, source_current)
+        self._dvr = DvrReview(row, current, finished, source_current, edit)
         if row is None:
             return self._queue(generation, 'status')
         return self._queue(generation, 'details', key=row.key)
@@ -553,9 +554,18 @@ class SeriesManagerUI:
         if family == 'series':
             body = self.t('series_scope', title='', details=body)
         editable_scope = 'scope' in actions and family in ('series', 'team', 'advanced') and type(result.token) is str
+        if self._dvr is not None and self._dvr.edit:
+            if editable_scope:
+                self._edit_scope(generation, result, family, raw)
+            else:
+                self._show(generation, body)
+                self._queue(generation, 'abort')
+            return
         if not editable_scope and not self._show(generation, body):
             return
-        entries = (('scope', 'pass_studio_edit'), ('details', 'saved_details_title')) if editable_scope else ()
+        entries = (('details', 'saved_details_title'),) if editable_scope else ()
+        if editable_scope and self._dvr is None:
+            entries = (('scope', 'pass_studio_edit'), *entries)
         entries += tuple((action, ACTION_KEYS[action]) for action in actions
                          if action in ACTION_KEYS and action not in ('create', 'scope') and type(result.token) is str)
         entries += (('raw', 'series_raw'), ('draft', 'pass_draft'))
@@ -583,14 +593,7 @@ class SeriesManagerUI:
             return
         values = dict(token=result.token, confirmed=True)
         if action == 'scope':
-            form = self._edit_form(generation, PassForm.scope(family, raw), SERIES_WRITES['scope'])
-            if form is None:
-                if self._review_current(generation):
-                    self._queue(generation, 'abort')
-            elif family == 'advanced':
-                self._queue(generation, 'scope_preview', token=result.token, title=form.match)
-            else:
-                self._queue(generation, 'scope_preview', token=result.token, new_only=form.new_only, channel=form.channel)
+            self._edit_scope(generation, result, family, raw)
             return
         if action == 'padding':
             snapshot = result.row.payload()
@@ -633,3 +636,13 @@ class SeriesManagerUI:
                 return
         answer = self._modal(generation, 'yesno', self.t(ACTION_KEYS[action]), self.t('series_consent'), defaultbutton=self._default_no)
         self._queue(generation, action if answer is True else 'abort', **values if answer is True else {})
+
+    def _edit_scope(self, generation, result, family, raw):
+        form = self._edit_form(generation, PassForm.scope(family, raw), SERIES_WRITES['scope'])
+        if form is None:
+            if self._review_current(generation):
+                self._queue(generation, 'abort')
+        elif family == 'advanced':
+            self._queue(generation, 'scope_preview', token=result.token, title=form.match)
+        else:
+            self._queue(generation, 'scope_preview', token=result.token, new_only=form.new_only, channel=form.channel)

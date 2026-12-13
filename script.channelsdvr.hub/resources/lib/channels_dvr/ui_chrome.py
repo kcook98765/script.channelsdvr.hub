@@ -15,7 +15,7 @@ from .ui_recordings import ACTION_SLOTS as RECORDINGS_ACTIONS, SOURCE, TABS as R
 from .ui_recordings import active_tab as recordings_active_tab
 from .ui_search import TABS as SEARCH_TABS
 
-DVR_ACTIONS = (300, 308, 303, 306, 304, 307)
+DVR_ACTIONS = (300, 308, 303, 304, 306)
 CONTENT = 100
 DETAILS = 300
 GUIDE_WATCH, GUIDE_RECORD, GUIDE_OTHER_TIMES, GUIDE_MORE = 301, 302, 311, 304
@@ -25,7 +25,7 @@ NAV = dict(zip(range(200, 206), DESTINATIONS))
 TABS = {**RECORDINGS_TABS, **{ident: code for ident, (code, _) in DVR_TABS.items()}}
 ACTIONS = {
     DETAILS: ('selection.open',), 301: ('playback.play',),
-    302: ('recording.schedule', 'search.reveal'), 303: ('series.manager',),
+    302: ('search.reveal',), 303: (),
     304: ('window.actions',), 305: ('window.back',),
     306: ('search.query',), 307: ('search.clear',),
     308: ('connection.configure',), 309: ('connection.connect',), 310: ('dashboard.refresh',),
@@ -33,10 +33,10 @@ ACTIONS = {
     **TOOLS,
 }
 VIEW_ACTIONS = {
-    ('Guide', GUIDE_WATCH): ('playback.play',), ('Guide', GUIDE_RECORD): ('guide.record',),
+    ('Guide', GUIDE_WATCH): ('playback.play',), ('Guide', GUIDE_RECORD): ('guide.record', 'guide.pass_check'),
     ('Guide', DETAILS): ('guide.info',), ('Guide', GUIDE_MORE): ('guide.more',),
-    ('Recordings', 303): ('view.layout',), ('DVR', 307): ('view.layout',),
-    ('DVR', 303): ('dvr.manage',), ('DVR', 306): ('dvr.refresh',), ('DVR', 308): ('dvr.new_pass',), ('Search', 304): ('search.coverage',),
+    ('Recordings', 303): ('search.context',), ('DVR', 306): ('search.context',),
+    ('DVR', 303): ('dvr.edit_pass',), ('DVR', 308): ('dvr.new_pass',), ('Search', 304): ('search.coverage',),
 }
 # Kodi Omega ActionIDs; Select is delivered by native onClick (including mouse).
 LEFT, RIGHT, UP, DOWN, PAGE_UP, PAGE_DOWN = 1, 2, 3, 4, 5, 6
@@ -147,7 +147,7 @@ class WindowChrome:
         if w.view in ('Dashboard', 'Settings') or (code not in SELECTION_COMMANDS and target is None
                                                    and code != 'selection.anchor'):
             if w.view == 'Settings' and (code in SELECTION_COMMANDS or code == 'selection.anchor'):
-                scope += (w.positions.get('Settings', 0),)
+                scope += (w.positions.get(w._position_key(), 0),)
             return ButtonActivation(ident, code, label, scope, target=target)
         if w.view == 'Search':
             w._search_ui.page()
@@ -278,12 +278,12 @@ class WindowChrome:
         visible.update({ident: (code, label) for ident, code in tabs.items()
                         if (label := command_label(w, code)) is not None})
         slots = {
-            'Dashboard': (308, 309, 310, 304, 305),
+            'Dashboard': (308, 309, 310, 305),
             'Guide': GUIDE_ACTIONS if self.guide_region == 'pane' else (),
             'Recordings': RECORDINGS_ACTIONS,
             'DVR': DVR_ACTIONS,
             'Search': (306, 307, 300, 302, 301, 304, 305),
-            'Settings': (300, 304, 305),
+            'Settings': (305,),
         }[w.view]
         for ident in slots:
             for code in VIEW_ACTIONS.get((w.view, ident), ACTIONS[ident]):
@@ -297,10 +297,11 @@ class WindowChrome:
         if self.guide_region != 'pane' or not self.w._owns_input():
             return False
         current = self.presented.get(GUIDE_RECORD)
-        label = command_label(self.w, 'guide.record')
+        code = next((code for code in VIEW_ACTIONS['Guide', GUIDE_RECORD] if command_label(self.w, code)), None)
+        label = command_label(self.w, code)
         if current is None or label is None:
             return current is not None or label is not None
-        return not current.matches(self._activation(GUIDE_RECORD, 'guide.record', label))
+        return not current.matches(self._activation(GUIDE_RECORD, code, label))
 
     def render(self, gui=None, plan=()):
         w = self.w
@@ -318,7 +319,7 @@ class WindowChrome:
             spacing = (GUIDE_ACTION_RIGHT - GUIDE_ACTION_LEFT - more_width) // max(1, len(rail) - 1)
             width = spacing - 8
         active_tab = self._active_tab()
-        for ident in (*NAV, *TABS, *ACTIONS):
+        for ident in (*NAV, *dict.fromkeys((*TABS, *SEARCH_TABS)), *ACTIONS):
             control = self.control(ident)
             if control is None:
                 self._withdraw(ident)
@@ -340,7 +341,7 @@ class WindowChrome:
                     required.extend((('setPosition', (x, top)),
                                      ('setWidth', (more_width if pane and ident == GUIDE_MORE else width,)),
                                      ('setHeight', (height,))))
-                if ident in RECORDINGS_TABS:
+                if ident in SEARCH_TABS:
                     # Search shares these IDs; restore its original full-width tabs.
                     tab_spacing, tab_width = (196, 188) if library else (356, 336)
                     required.extend((('setPosition', (80 + (ident - 220) * tab_spacing, 242)),
@@ -436,7 +437,7 @@ class WindowChrome:
             guide = self.w.guide
             return bool(guide.channels) and guide.selection.channel == guide.channels[0].key
         if self.w.view == 'Settings':
-            return self.w.positions.get('Settings', 0) < SETTINGS_COLUMNS
+            return self.w.positions.get(self.w._position_key(), 0) < SETTINGS_COLUMNS
         return self.w._content_edge(UP)
 
     def action(self, activation, gui=None):
@@ -471,7 +472,8 @@ class WindowChrome:
             if (action not in (PAGE_UP, PAGE_DOWN)
                     or (focus == CONTENT and (self.w.view != 'Guide' or self.guide_region == 'grid'))):
                 code = ('guide.info' if action == INFO and self.w.view == 'Guide'
-                        and self.guide_region == 'pane' else SHORTCUTS[action])
+                        and self.guide_region == 'pane' else 'guide.context'
+                        if action == CONTEXT and self.w.view == 'Guide' else SHORTCUTS[action])
                 execute_command(self.w, gui, code, origin=focus)
             return True
         if action not in (LEFT, RIGHT, UP, DOWN):
@@ -482,7 +484,8 @@ class WindowChrome:
             self._travel_focus(self.entry_target())
             return True
         nav = tuple(i for i in self.presented if i in NAV)
-        tabs = tuple(i for i in self.presented if i in TABS)
+        tab_ids = SEARCH_TABS if self.w.view == 'Search' else TABS
+        tabs = tuple(i for i in self.presented if i in tab_ids)
         rail = tuple(i for i in self.presented if i in ACTIONS)
         if self.w.view == 'Recordings':
             tabs += tuple(i for i in RECORDINGS_ACTIONS if i in rail)

@@ -7,7 +7,7 @@ distinction between published releases and development candidates.
 ## Configuration and entry
 
 The DVR address starts **blank**. In **Settings > DVR IP address** or
-**Connection > Configure DVR address**, enter the approved DVR's numeric IP address
+**Hub Settings → Connection → DVR address**, enter the approved DVR's numeric IP address
 (for example `192.0.2.10`). Both accept the same formats: a bare IP,
 `192.0.2.10:8089`, `http://192.0.2.10`, or `http://192.0.2.10:8089`, with an
 optional trailing `/` on the HTTP address. HTTP port **8089** is used when omitted.
@@ -15,7 +15,7 @@ IPv6 literals are accepted; use brackets in HTTP addresses, for example
 `http://[2001:db8::10]:8089`. Hostnames, HTTPS, other ports, credentials and paths
 are not supported. The project supplies no default server address.
 
-Save the address, then choose **Connection > Connect**. This also turns on
+Save the address, then choose **Hub Settings → Connection → Connect**. This also turns on
 **Connect automatically when Hub opens** for future opens. Saving an address
 alone does not enable a disconnected Hub. Turning the automatic connection
 setting off disconnects Hub. Reading a saved address normalizes it in memory
@@ -40,6 +40,7 @@ actions, and **Up** moves back toward the top. Pressing Up at the top or Down
 at the bottom stays at that edge. In the Guide grid, Left and Right move in time
 and Up and Down move between stations. **Back** from a top-level screen returns
 to its Dashboard shortcut; Back from an item or dialog returns to its parent.
+See [Hub navigation](NAVIGATION-CLEANUP.md) for the Settings tile order and Back landings.
 
 ### Dashboard statistics
 
@@ -133,10 +134,11 @@ presentation; the client does not provide a separate image-processing pipeline.
 ### Search local listings
 
 Use the Hub's **Search** destination for **All**, **Guide programmes**,
-**Recordings**, **Scheduled recordings** or **Passes**. From Guide, Recordings or
-DVR, the Search command under **More** opens that category and Back returns to
-the invoking view. The Recordings tab named Search is still the local recording
-filter. On a blank Search screen, **OK** opens the keyboard directly if there
+**Recordings**, **Scheduled recordings** or **Passes**. In Guide, choose
+**… → Search programmes**. In **Library** or **DVR**, use the **Search** button
+above the list. Each opens the same Search screen in the corresponding category.
+Back restores the invoking airing or the selected row, page and tab. On a blank
+Search screen, **OK** opens the keyboard directly if there
 are no recent terms or presets. Entering a term moves focus to its results
 when available; cancelling or finding no results keeps focus on Search.
 In unified Search, enter up to 128 characters. All groups results by
@@ -152,14 +154,15 @@ visible with a warning and do not guarantee that a result can be opened.
 
 Use **Info** for details, **Open recording** for recording details, or **Show
 in Guide / DVR** to reveal the selected listing. Back from a reveal returns to
-the Search result if it is still present. These actions do not start playback
+the original query and category, with focus and selection restored if the
+result is still present. These actions do not start playback
 or schedule, cancel or change anything on the DVR.
 When an eligible programme result offers **Watch**, it is a separate live
 channel action, not playback of the selected airing. Confirmation defaults to No.
 
 ## DVR health checks
 
-Open **Settings → Run DVR health checks** on a connected DVR to check the
+Open **Settings → Maintenance → DVR health check** on a connected DVR to check the
 server and build, reported storage, activity, sources, passes, lineup, a
 current Guide sample and calendar. The checks run in order and report
 **PASS**, **FAIL** or **NOT TESTED**. An empty Guide sample or missing
@@ -168,7 +171,7 @@ tunes, schedules, uploads logs or tests remote access/provider sign-in.
 
 ## Scheduling and passes
 
-**DVR writes are off by default.** Open **Settings → Kodi add-on preferences →
+**DVR writes are off by default.** Open **Settings → Connection → Add-on preferences →
 DVR permissions** and enable only what you want Hub to do:
 
 - **Allow scheduling recordings** and **Allow cancelling scheduled recordings**
@@ -179,14 +182,16 @@ DVR permissions** and enable only what you want Hub to do:
 
 Calendar, pass status and preview remain available with every permission off.
 Enabling a permission does not waive review, confirmation or ownership checks.
-Hub schedules Guide airings. **Guide → Programme actions → Set up a timed
-recording** also lets you schedule a channel and duration independently of an
+Hub schedules Guide airings. In Guide, open Kodi’s **Context menu** and choose
+**Set up a timed recording** to schedule a channel and duration independently of an
 airing on qualified Channels DVR builds. Pick a start delay and duration, then
 review the exact start and end times. The default answer is **No**. With
 scheduling disabled it is review-only. On confirmation Hub checks both DVR
-calendar lists. Eligible timers created by Hub can be cancelled with the
-separate cancellation permission. **Draft pass options** in Settings or
-within Series details previews web-style conditions without saving them.
+calendar lists. For an eligible Hub-owned job, use **Settings → Maintenance →
+Recording status** to verify ownership, then select the matching row in
+**DVR → Scheduled** and choose **Cancel Rec.**. Hub rechecks the exact job
+before asking for confirmation. **Settings → Maintenance → Try pass editor**
+previews web-style conditions without saving them.
 Arbitrary recording edits and media-file deletion are not offered.
 
 
@@ -200,21 +205,19 @@ item in a list does not itself establish authority to change it. Existing Series
 passes require **explicit adoption** before supported management; matching names
 or similar conditions do not establish ownership. Series management implements
 create, adoption, Name editing, signed padding, pause/resume and removal.
-For padding, open **DVR → Passes → Series actions → Padding (seconds)** on a
+For padding, open **DVR → Passes → Pass actions → Padding (seconds)** on a
 managed Series pass. Select Start or End, enter a whole number from −18000 to 18000,
 and confirm the old and new value. This can change future recording times.
 Negative start values start later; negative end values stop earlier.
 
-On the qualified Channels DVR build, choose **Edit pass** under **Series
-actions**. Managed Series and simple Team passes offer a one-press toggle
+On the qualified Channels DVR build, choose **Edit pass** directly above the selected row in **DVR → Passes**. Managed Series and simple Team passes offer a one-press toggle
 between **New episodes only** and **All episodes**, plus a picker for **Any
 channel** or a single unambiguous channel number. For a managed Advanced pass
 with an exact title rule, the editable field is the title. Simple Team and
 Advanced edits require **Keep all**.
 
 To create a simple Team or exact-title Advanced pass on a qualified DVR, enable
-**Allow creating passes** and open **DVR → Passes → More → Create Team or
-Advanced Pass**. For Team, search by name and select a team from the DVR guide, or enter the
+**Allow creating passes** and open **DVR → Passes → Create pass**. For Team, search by name and select a team from the DVR guide, or enter the
 Channels team ID manually. The team selection supplies the suggested name.
 For Advanced, the exact title supplies the default pass name. Creation starts
 with **Keep all**, zero padding, and no limit.
@@ -224,7 +227,7 @@ reach it and Left to return to the rules. Press Up from the first rule to reach
 **Review save**. The DVR checks the exact proposal before the separate
 confirmation, which defaults to **No**. Saving can add or remove future
 scheduled jobs. Back or **Cancel** offers to discard only if the draft changed.
-**Settings → Try pass editor** is a local trial. [Pass editor fixture and coverage notes](PASS-EDITOR.md)
+**Settings → Maintenance → Try pass editor** is a local trial. [Pass editor fixture and coverage notes](PASS-EDITOR.md)
 
 Keep confirmations and ownership checks intact. If a write has an uncertain
 outcome, do not repeat it blindly or use a new profile to bypass the barrier.
@@ -245,15 +248,15 @@ gaps, especially Series CRUD/adoption, audio, seeking and broader platforms.
 
 ### Hub-only channel favourites and hiding
 
-In the **Guide**, focus a channel's programme or time slot and open **Actions →
-Hub channel preferences**. Add or remove that channel from **Hub Favourites**,
+Open **Settings → Sources & Channels → Channel preferences** and select a
+channel. Add or remove it from **Hub Favourites**,
 or hide it from normal Hub Guide collections. **Hub Favourites** is separate
 from any favourites reported by Channels. These preferences are stored in the
 current Kodi profile for the configured DVR address and exact source/channel
 pair. They do not change Channels or what any other client sees.
 
-To undo a hide, open the same menu, choose **Show channels hidden in Hub**,
-focus the channel again and choose **Unhide this channel in Hub**. Choose
+To undo a hide, open the same tool, select the channel, then choose
+**Unhide this channel in Hub**. Choose
 **Show all non-hidden channels** to return to the regular Guide. You can also
 select **Hub Favourites** or **Hidden in Hub** from **Channel collection**.
 This only applies to channels already listed by Channels; it cannot unhide
@@ -262,7 +265,7 @@ a channel the DVR itself omits.
 
 ### Appearance
 
-Inside Hub, open **Settings → Hub theme**. Move **Up/Down** to see each
+Inside Hub, open **Settings → Appearance & Defaults → Hub theme**. Move **Up/Down** to see each
 theme in the Guide preview pane. Press **OK** to save the highlighted theme
 for the next time Hub opens, or **Back** to keep the current choice.
 Kodi's add-on settings still offer a simple theme spinner under **Appearance**.
@@ -275,7 +278,7 @@ change Kodi's own menus or dialogs.
 
 ### Date and time display
 
-Under **Settings → Kodi add-on preferences → Appearance**, choose
+Under **Settings → Connection → Add-on preferences → Appearance**, choose
 **Time format**: **Kodi regional settings**, **12-hour (AM/PM)**, or
 **24-hour**. Dates follow Kodi's regional date format. Under **UTC offset**,
 choose whether to show the offset always or only when local clock times repeat
@@ -323,12 +326,12 @@ A title match is a hint, not proof of the exact edition or episode.
 Hub checks only the video library configured in the current Kodi profile.
 It does not send titles to Channels or a web service, change your library,
 or open media. The hint clears when you move away from the programme.
-To turn it off, use **Settings → Kodi add-on preferences → Appearance →
+To turn it off, use **Settings → Connection → Add-on preferences → Appearance →
 Guide: check Kodi library**.
 
 ### Show original providers in a custom Guide lineup
 
-In the listings select a programme, open **… → Original source labels**,
+Open **Settings → Sources & Channels → Source labels**,
 then choose **Import original source labels…** and select a JSON map.
 Rows with exact lineup, channel ID and number matches show the imported
 display name. Other rows still show the normal DVR source. The active Guide

@@ -44,7 +44,8 @@ class OriginsTest(unittest.TestCase):
     def owner(self):
         return SimpleNamespace(_guide_runtime=SimpleNamespace(ready=True),
               guide=SimpleNamespace(repository=SimpleNamespace(channels=[self.row])),
-              _development_config=self.server,_closed=False,view="Guide",_development_blocked=None,
+              _development_config=self.server,_closed=False,_development_blocked=None,
+              _route=object(),_chrome=SimpleNamespace(layout=object(),focus=lambda:None),
               _owns_input=lambda:True,_saved_config=lambda:self.server,
               get_setting=lambda key:True if key=="development_metadata_enabled" else "",
               t=lambda key,**kw:key,save_guide_origin_labels=Mock(return_value=True))

@@ -85,7 +85,7 @@ def render(w, gui, rows):
         w._render_rows(rows)
     status = rows_status(w, rows, selected)
     if rows and hasattr(gui, 'ListItem'):
-        limited = w.t('results_limited') if w.library.truncated or w.library.coverage_limited else ''
+        limited = w.t('results_limited') if w.library.coverage_limited else ''
         w._label(112, f'{selected + 1}/{len(rows)}  ·  ' + w.library.breadcrumb + limited)
         w._label(113, '')
         w._label(115, '')

@@ -77,6 +77,7 @@ class RecordingResult:
     cancel_ineligible_reason: str | None = None
     owned_job_id: str | None = field(default=None, repr=False)
     owned_airing: tuple[str, int] | None = field(default=None, repr=False)
+    owned_start: int | None = None
 
 
 def _numbered_history(history):
@@ -159,13 +160,13 @@ class RecordingWorker:
 
     def submit(self, operation: str, *, event: Event | None = None, token: int = 0,
                confirmed: bool = False, timer: ManualTimer | None = None,
-               channel: ChannelKey | None = None, job_id: str | None = None) -> bool:
+               channel: ChannelKey | None = None, job_id: str | None = None, job_start: int | None = None) -> bool:
         if operation not in {"prepare", "abort", "schedule", "status", "cancel", "rollover", "manual_schedule"}:
             raise ValueError("unknown_recording_operation")
         with self._condition:
             if self._closed or self._busy or self._intent is not None or self._result is not None:
                 return False
-            self._intent = (operation, event, token, confirmed, timer, channel, job_id)
+            self._intent = (operation, event, token, confirmed, timer, channel, job_id, job_start)
             self._busy = True
             if self._thread is None:
                 self._thread = Thread(target=self._run, name="channels-recording", daemon=True)
@@ -319,7 +320,8 @@ class RecordingWorker:
             if self._command.state == "ready":
                 self._command = self._plan = None  # no POST attempted or durable reservation
 
-    def _execute(self, operation, event, token, confirmed, timer=None, channel=None, job_id=None) -> RecordingResult:
+    def _execute(self, operation, event, token, confirmed, timer=None, channel=None,
+                 job_id=None, job_start=None) -> RecordingResult:
         self._check_open()
         if operation in ('schedule', 'manual_schedule', 'cancel'):
             self._require_write(RECORD_CANCEL if operation == 'cancel' else RECORD_CREATE)
@@ -384,11 +386,15 @@ class RecordingWorker:
                     self._client.client.require_manual_build()
                 if confirmed is not True or token != self._token:
                     raise RecordingError("confirmation_required")
-                if job_id is not None:
-                    saved_id = self._command.private_checkpoint()['returned_id']
+                if job_id is not None or job_start is not None:
+                    if job_id != self._command.private_checkpoint()['returned_id'] or job_id is None:
+                        raise RecordingError("ownership_unverified")
                     body = self._plan.body()
-                    if (type(event) is not Event or type(self._plan) is not RecordingPlan
-                            or saved_id != job_id or event.channel.namespace != self.config.namespace
+                    if job_start is not None:
+                        if event is not None or type(job_start) is not int or body['Time'] != job_start:
+                            raise RecordingError("ownership_unverified")
+                    elif (type(event) is not Event or type(self._plan) is not RecordingPlan
+                            or event.channel.namespace != self.config.namespace
                             or (body['Airing'].get('ProgramID'), body['Airing'].get('Time')) != (event.id, event.start)
                             or (self._event is not None and self._event != event)):
                         raise RecordingError("ownership_unverified")
@@ -441,7 +447,8 @@ class RecordingWorker:
             owned_airing = (body['Airing']['ProgramID'], body['Airing']['Time'])
         return RecordingResult(operation, state, self._token, self._event, can_cancel,
                                history_count=len(self._history), cancel_ineligible_reason=reason,
-                               owned_job_id=job_id if owned_airing else None, owned_airing=owned_airing)
+                               owned_job_id=job_id, owned_airing=owned_airing,
+                               owned_start=self._plan.body()['Time'] if job_id is not None else None)
 
     def _storage_reconciled(self):
         assert self._journal is not None

@@ -47,10 +47,9 @@ from .session import OfflineDataSession, Presentation
 from .series_manager_models import RuleRow
 from .ui_dispatch import UiDispatcher
 from .ui_text import capture, text
-from .ui_menu import SETTINGS
 from .kodi_favourites import add_shortcut
 from .ui_navigation import execute_command
-from .ui_routes import Route, SearchReturn, VIEW_KEYS, enter, launch_view, presentation_scope
+from .ui_routes import Route, SearchOrigin, SearchReturn, VIEW_KEYS, enter, launch_view, presentation_scope
 from .ui_hits import Hit
 from .ui_modal import ModalGui, dialog_for, modal_input
 from . import dvr_list_ui, library_list_ui, list_layouts, settings_grid
@@ -105,7 +104,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
         self._hub_session = HubSessionUI(self)
         self._guide_return: tuple[str, Selection, int, int] | None = None
         self._search_return: SearchReturn | None = None
-        self._search_origin: tuple[str, int] | None = None
+        self._search_origin: SearchOrigin | None = None
         self._dvr_return: tuple | None = None
         self._native_window: int | None = None
         self.positions: dict[str, int] = {}
@@ -314,9 +313,6 @@ class ChannelsWindow(xbmcgui.WindowXML):
                 timestamp=lambda stamp: self.time_display.stamp(stamp, seconds=True))
         return self._series_ui
 
-    def _series_manager_request(self, gui):
-        self._series_manager(gui).request()
-
     def _series_selection(self):
         self._dispatcher.assert_owner()
         if (self.view != 'Guide' or self._live_session is None or self._live_session.loading
@@ -392,6 +388,12 @@ class ChannelsWindow(xbmcgui.WindowXML):
         return (not self._closed and self._addon is not None and type(value) is str
                 and value in THEME_CHOICES and self._addon.setSettingString('hub_theme', value) is True)
 
+    def save_startup_view(self, value):
+        self._dispatcher.assert_owner()
+        return (not self._closed and self._addon is not None
+                and value in ('Dashboard', 'Guide', 'Recordings', 'DVR', 'Last')
+                and self._addon.setSettingString('hub_startup_view', value) is True)
+
     def save_channel_preferences(self, value):
         self._dispatcher.assert_owner()
         return (not self._closed and self._addon is not None
@@ -427,7 +429,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
         return (self.transient_demo_mode is True and self.developer_enabled()
                 and not self._closed and self._live_session is None)
 
-    def _open_demo(self) -> None:
+    def _open_demo(self, *, navigate=True) -> None:
         self._dispatcher.assert_owner()
         if not self.developer_enabled() or self._closed:
             return
@@ -437,7 +439,8 @@ class ChannelsWindow(xbmcgui.WindowXML):
         self._development_blocked = None
         cancel_large(self, 'demo opened')
         self._guide_runtime.mode('normal')
-        enter(self, 'Guide')
+        if navigate:
+            enter(self, 'Guide')
 
     def _close_demo(self) -> None:
         self._dispatcher.assert_owner()
@@ -539,6 +542,9 @@ class ChannelsWindow(xbmcgui.WindowXML):
     def _reset_search(self) -> None:
         self._search_return = None
         self._dvr_return = None
+        if self._search_origin is not None:
+            origin = self._search_origin
+            self._search_origin = SearchOrigin(origin.view, origin.focus, None)
         self.positions.pop('Search', None)
         self.search_query = ""
         self.search_selection = None
@@ -633,7 +639,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
         if self.view in ('Dashboard', 'Guide'):
             return ()
         if self.view == 'Settings':
-            return tuple(Row(code, self.t(label), '') for code, label in SETTINGS)
+            return tuple(Row(code, self.t(label), '') for code, label in settings_grid.entries(self))
         if self.view == 'Search':
             return self._search_ui.rows()
         if self._dvr.passes:
@@ -666,7 +672,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
         return text
 
     def _position_key(self) -> str:
-        return self.view
+        return self._route.settings_group or self.view
 
     def _selected_position(self, rows):
         if isinstance(rows, PassRows):
@@ -805,16 +811,6 @@ class ChannelsWindow(xbmcgui.WindowXML):
             self._label(114, data.banner)
             self._label(115, self.t('demo_footer') if self.demo_allowed() else self.t('listings_footer'))
         if self.view == 'Settings':
-            self._label(112, self.t('connection'))
-            session = self._live_session
-            if isinstance(session, LiveDataSession) and self._development_blocked is None:
-                connection_presentation = session.guide()
-                self._label(114, connection_presentation.banner)
-                self._label(113, connection_presentation.message)
-            else:
-                self._label(114, self.t('not_connected'))
-                self._label(113, self.t('connection_prompt'))
-            self._label(115, '')
             settings_grid.render(self, xbmcgui)
             return
         if self.view == 'DVR':
@@ -877,7 +873,8 @@ class ChannelsWindow(xbmcgui.WindowXML):
             return
         if self.view == 'Settings':
             rows = self._rows()
-            execute_command(self, xbmcgui, rows[self._selected_position(rows)].id)
+            if rows:
+                execute_command(self, xbmcgui, rows[self._selected_position(rows)].id, origin=origin)
             return
         if self.view == 'Search':
             self._search_ui.details(xbmcgui, allow_search_action, origin)

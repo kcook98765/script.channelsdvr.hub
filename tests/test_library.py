@@ -37,9 +37,9 @@ class LibraryTests(unittest.TestCase):
 
     def test_defaults_and_fixture_true_hierarchy(self):
         b = self.browser
-        self.assertEqual((b.mode, b.query, b.provenance_filter, b.position, b.depth),
-                         ("Shows", "", "all", 0, 0))
-        self.assertFalse(b.truncated or b.coverage_limited)
+        self.assertEqual((b.mode, b.provenance_filter, b.position, b.depth),
+                         ("Shows", "all", 0, 0))
+        self.assertFalse(b.coverage_limited)
         self.assertIsInstance(b.rows(), tuple)
         self.assertEqual([r.label for r in b.rows()], [
             'Synthetic Atlas | DVR | Library source: synthetic',
@@ -137,140 +137,6 @@ class LibraryTests(unittest.TestCase):
         self.assertEqual((b.depth, b.selected.id), (2, imported_id))
         self.assertNotEqual(all_id, imported_id)
 
-    def test_equivalent_queries_keep_original_text_cursor_and_cached_view(self):
-        b = self.browser
-        b.set_query(" atlas ")
-        b.move(2)
-        identity, rows = b.selected.id, b.rows()
-        b.set_query("  ＡＴＬＡＳ  ")
-        self.assertEqual(b.query, "  ＡＴＬＡＳ  ")
-        self.assertEqual(b.selected.id, identity)
-        self.assertIs(b.rows(), rows)
-        b.set_mode("Recent")
-        b.set_mode("Search")
-        self.assertEqual(b.selected.id, identity)
-
-    def test_changed_queries_reset_and_invalid_queries_are_atomic(self):
-        b = self.browser
-        b.set_query("atlas")
-        b.move(2)
-        b.set_query("chapter")
-        self.assertEqual((b.mode, b.position), ("Search", 0))
-        b.move(1)
-        before = b.query, b.selected, b.breadcrumb
-        for invalid in (None, 123, "x" * 129, "ﬃ" * 129):
-            with self.assertRaises(ValueError):
-                b.set_query(invalid)
-            self.assertEqual((b.query, b.selected, b.breadcrumb), before)
-        b.set_query("ﬃ" * 128)  # Limit applies before NFKC expands ligatures.
-        self.assertEqual(len(b.query), 128)
-
-    def test_many_queries_bound_search_contexts_and_retain_nonsearch_bookmarks(self):
-        b = self.browser
-        b.open_selected()
-        b.open_selected()
-        b.move(1)
-        episode = b.selected
-        for mode in ("Recent", "Movies"):
-            for origin in ("all", "dvr", "import", "unknown"):
-                b.set_mode(mode)
-                b.set_provenance_filter(origin)
-                b.move(1)
-        views = dict(b._views)
-        paths = dict(b._paths)
-        bookmarks = dict(b._bookmarks)
-        for i in range(200):
-            query = f"unique query {i}"
-            b.set_query(query)
-            self.assertEqual(b.position, 0)
-            for origin in ("all", "dvr", "import", "unknown"):
-                b.set_provenance_filter(origin)
-            expected = {("Search", origin, query)
-                        for origin in ("all", "dvr", "import", "unknown")}
-            self.assertEqual({c for c in b._views if c[0] == "Search"}, expected)
-            self.assertEqual({c for c in b._paths if c[0] == "Search"}, expected)
-            self.assertEqual({c for c, _ in b._bookmarks if c[0] == "Search"}, expected)
-            self.assertEqual(sum(c[0] == "Search" for c, _ in b._bookmarks), 4)
-            self.assertEqual({c: p for c, p in b._paths.items() if c[0] != "Search"}, paths)
-            self.assertEqual({k: v for k, v in b._bookmarks.items() if k[0][0] != "Search"},
-                             bookmarks)
-            for context, view in views.items():
-                self.assertIs(b._views[context], view)
-        b.set_provenance_filter("all")
-        b.set_mode("Shows")
-        self.assertEqual((b.depth, b.selected), (2, episode))
-
-    def test_current_query_keeps_four_origin_cursors_but_revisiting_query_resets(self):
-        b = self.browser
-        b.set_query("a")
-        for origin in ("all", "dvr", "import", "unknown"):
-            b.set_provenance_filter(origin)
-            b.move(1)
-        cursors = dict(b._bookmarks)
-        views = dict(b._views)
-        b.set_query("  Ａ  ")
-        self.assertEqual(b.query, "  Ａ  ")
-        for origin in ("all", "dvr", "import", "unknown"):
-            b.set_provenance_filter(origin)
-            key = (("Search", origin, "a"), ())
-            self.assertEqual(b._bookmarks[key], cursors[key])
-            self.assertIs(b._views[key[0]], views[key[0]])
-        b.set_query("chapter")
-        b.set_query("a")
-        for origin in ("all", "dvr", "import", "unknown"):
-            b.set_provenance_filter(origin)
-            self.assertEqual(b.position, 0)
-
-    def test_search_is_literal_token_and_casefold_nfkc_title_plus_show(self):
-        b = LibraryBrowser((record("hit", title="Straße [x].*", show="ＣＡＦÉ"),
-                            record("miss", title="STRASSE", show="Elsewhere")))
-        b.set_query("café STRASSE")
-        self.assertEqual([r.id for r in b.rows()], [repr(("synthetic", "dvr", "hit"))])
-        b.set_query("[x].*")
-        self.assertEqual(len(b.rows()), 1)
-        b.set_query("^.*$")
-        self.assertEqual(b.rows(), ())
-        b.set_query("STRASSE missing")
-        self.assertEqual(b.rows(), ())
-
-    def test_blank_prompt_no_match_and_search_origin_contexts(self):
-        b = self.browser
-        b.set_mode("Search")
-        self.assertEqual(b.rows(), ())
-        self.assertIsNone(b.selected)
-        self.assertIn('Enter search text', b.breadcrumb)
-        b.set_query("  \t ")
-        self.assertEqual(b.rows(), ())
-        b.set_query("atlas")
-        b.move(2)
-        identity = b.selected.id
-        b.set_provenance_filter("import")
-        self.assertEqual(len(b.rows()), 1)
-        self.assertIn("Imported", b.selected.label)
-        b.set_provenance_filter("all")
-        self.assertEqual(b.selected.id, identity)
-        b.set_query("not-in-the-synthetic-library")
-        self.assertIsNone(b.selected)
-        self.assertFalse(b.truncated)
-
-    def test_search_exact_cap_lookahead_and_flag_reset(self):
-        records = tuple(record(str(i)) for i in range(100))
-        b = LibraryBrowser(records)
-        b.set_query("episode")
-        self.assertEqual(len(b.rows()), 100)
-        self.assertFalse(b.truncated)
-        b.update(records + (record("extra"),))
-        self.assertEqual(len(b.rows()), 100)
-        self.assertTrue(b.truncated)
-        self.assertFalse(b.coverage_limited)
-        b.set_mode("Recent")
-        self.assertEqual(len(b.rows()), 101)
-        self.assertFalse(b.truncated)
-        b.set_mode("Search")
-        self.assertTrue(b.truncated)
-        b.set_query("no match")
-        self.assertFalse(b.truncated)
-
     def test_backend_id_collisions_remain_distinct_opaque_row_ids(self):
         b = self.browser
         b.set_mode("Recent")
@@ -301,11 +167,9 @@ class LibraryTests(unittest.TestCase):
     def test_unknown_origin_is_explicit_and_filters_apply_to_every_mode(self):
         self.assertEqual([provenance_label(c) for c in ("dvr", "import", "unknown")],
                          ["DVR", "Imported", "Unknown"])
-        for mode in ("Shows", "Recent", "Movies", "All", "Search"):
+        for mode in ("Shows", "Recent", "Movies", "All"):
             b = LibraryBrowser(self.records)
             b.set_mode(mode)
-            if mode == "Search":
-                b.set_query("sample")
             b.set_provenance_filter("unknown")
             self.assertEqual(len(b.rows()), 0 if mode == "Movies" else 1)
             self.assertTrue(all("Unknown" in row.label for row in b.rows()))
@@ -346,23 +210,18 @@ class LibraryTests(unittest.TestCase):
             b.set_sort('duration')
         self.assertEqual(order(), ids((blank, dvr, imported, episode)))
 
-    def test_sort_keeps_selection_and_reports_search_cap_and_input_limit(self):
+    def test_sort_keeps_selection_and_reports_input_limit(self):
         records = tuple(record(str(i), title=f'Episode {i:03}', created=i) for i in range(122))
         b = LibraryBrowser(records, max_records=121)
-        b.set_query('episode')
-        self.assertEqual((len(b.rows()), b.truncated, b.coverage_limited), (100, True, True))
+        b.set_mode('Recent')
+        self.assertEqual((len(b.rows()), b.coverage_limited), (121, True))
         b.move(14)
-        chosen = b.selected.id
-        b.set_sort('title')  # The former row was outside the new sorted top 100.
-        self.assertNotEqual(b.selected.id, chosen)
-        self.assertEqual((b.position, b.top, len(b.rows()), b.truncated), (14, 12, 100, True))
-        b.move(30)
         selected = b.selected.id
-        b.set_sort('newest')
+        b.set_sort('title')
         self.assertEqual(b.selected.id, selected)
         self.assertEqual(b.position - b.top, 2)
         b.set_mode('All')
-        self.assertEqual((len(b.rows()), b.truncated, b.coverage_limited), (121, False, True))
+        self.assertEqual((len(b.rows()), b.coverage_limited), (121, True))
 
     def test_show_date_sort_uses_latest_member_with_deterministic_folder_ties(self):
         first = record('earliest', show='A', show_id='a', created=1)
@@ -398,10 +257,10 @@ class LibraryTests(unittest.TestCase):
         b.set_mode('All')
         b.move(11)
         all_row = b.selected.id
-        b.set_mode('Search')
-        b.set_query('episode')
+        bookmark = b.bookmark()
+        b.set_mode('Movies')
         b.set_provenance_filter('import')
-        self.assertTrue(b.leave_search())
+        b.restore_bookmark(bookmark)
         self.assertEqual((b.mode, b.provenance_filter, b.position, b.top, b.selected.id), ('All', 'all', 11, 6, all_row))
         b.set_mode('Shows')
         self.assertEqual((b.depth, b.position, b.top, b.selected.id), (2, 8, 6, episode))
@@ -587,11 +446,8 @@ class LibraryTests(unittest.TestCase):
                     removed_paths.add(key)
                 else:
                     kept_bookmarks[key] = bookmark
-            for mode in ("Recent", "Movies", "Search"):
-                if mode == "Search":
-                    b.set_query("atlas")
-                else:
-                    b.set_mode(mode)
+            for mode in ("Recent", "Movies", "All"):
+                b.set_mode(mode)
                 b.move(1)
         flat_bookmarks = {k: v for k, v in b._bookmarks.items() if k[0][0] != "Shows"}
         # Leave the active cursor inside the folder about to disappear.
@@ -613,7 +469,7 @@ class LibraryTests(unittest.TestCase):
             self.assertEqual(b._bookmarks[key], bookmark)
         for key, bookmark in flat_bookmarks.items():
             self.assertEqual(b._bookmarks[key], bookmark)
-        self.assertEqual(sum(c[0] == "Search" for c in b._views), 4)
+        self.assertEqual(sum(c[0] == "All" for c in b._views), 4)
         b.move(-b.position)  # Unrelated, still-existing Atlas folder.
         b.open_selected()
         b.open_selected()
@@ -637,9 +493,6 @@ class LibraryTests(unittest.TestCase):
         b.set_mode("Recent")
         self.assertEqual(len(b.rows()), 2)
         self.assertTrue(b.coverage_limited)
-        b.set_query("episode")
-        self.assertTrue(b.coverage_limited)
-        self.assertFalse(b.truncated)  # Input coverage is distinct from match-page omission.
         consumed.clear()
         b.update(endless())
         self.assertEqual(consumed, [0, 1, 2, 3])

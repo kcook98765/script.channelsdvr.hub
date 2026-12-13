@@ -21,6 +21,17 @@ from .dvr_catalog import ROWS as DVR_ROWS
 from .recordings_catalog import ROWS as RECORDINGS_ROWS
 
 _ROWS = (
+    ('settings_group_sources', 31500, 'Sources & Channels'),
+    ('settings_group_appearance', 31501, 'Appearance & Defaults'),
+    ('settings_group_maintenance', 31502, 'Maintenance'),
+    ('settings_layout_library', 31503, 'Library layout'),
+    ('settings_layout_scheduled', 31504, 'Scheduled layout'),
+    ('settings_layout_passes', 31505, 'Passes layout'),
+    ('settings_channel_preferences', 31506, 'Channel preferences'),
+    ('settings_source_labels', 31507, 'Source labels'),
+    ('settings_source_details', 31508, 'Source details'),
+    ('settings_save_failed', 31509, 'Could not save the preference.'),
+    ('settings_enable_demo', 31510, 'Enable demo listings'),
     ('pass_studio_create', 31400, 'Create pass'),
     ('pass_studio_edit', 31401, 'Edit pass'),
     ('pass_studio_trial', 31402, 'Try pass editor'),
@@ -330,7 +341,7 @@ _ROWS = (
     ('guide_unavailable', 30139, 'Guide unavailable'),
     ('empty_update', 30140, 'No listings in the last successful update'),
     ('empty_view', 30141, '{view}: {status}'),
-    ('refresh_hint', 30142, 'Settings > Refresh listings.'),
+    ('refresh_hint', 30142, 'Settings > Maintenance > Refresh listings.'),
     ('demo_hint', 30143, 'Developer tools > Demo data status > Recover. OK explains this Demo state.'),
     ('search', 30144, 'Search'),
     ('recent', 30145, 'Recent recordings'),

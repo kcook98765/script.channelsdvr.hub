@@ -1,18 +1,15 @@
 # Pass editor fixture
 
 **DVR → Passes → Create pass** opens the editor after
-the existing type and team selection. **DVR → Passes → Series actions → Edit
-pass** opens it for managed Series and Team episode/channel scope, or a managed
-Advanced exact title. The existing worker verifies the build, permissions,
+the existing type and team selection. **DVR → Passes → Edit pass** opens it directly after
+checking the selected Series, Team or Advanced pass. Editability depends on the
+verified rule and profile ownership. The existing worker verifies the build, permissions,
 ownership and fresh rule, then seals the proposal for a separate default-No
 confirmation. It owns dispatch, readback and receipts.
 
-**Settings → Try pass editor** runs the same controls as a local exact-title
-draft against the loaded Guide. **Settings → More → Draft pass options (no DVR
-changes)** opens the arbitrary draft. Guide
-based Series creation and signed Series padding use their existing actions.
-The exact-title trial edits title and scope. The arbitrary draft can stage
-recording options locally.
+**Settings → Maintenance → Try pass editor** opens the local advanced
+workspace. Guide-based Series creation still starts from the Guide Record
+button. Use **Pass actions** on the selected pass to review signed padding.
 
 ## Read-only run in disposable Kodi
 
@@ -20,7 +17,7 @@ Point `server_origin` at your disposable DVR fixture, set
 `development_metadata_enabled=true` and `server_expected_version=2026.10.24.0621`.
 Leave both `dvr_allow_pass_create` and `dvr_allow_pass_changes` off for the local
 trial. In Estuary at 720p, choose **High Contrast** under Hub appearance and
-reopen Hub. Connect, open **Guide**, wait for the listings, then open **Settings
+reopen Hub. Connect, open **Guide**, wait for the listings, then open **Settings → Maintenance
 → Try pass editor**. For a loading or unavailable sample, enter the trial
 before a Guide snapshot is accepted or with the fixture's Guide read failing.
 
@@ -60,7 +57,7 @@ profile. A fixture can allow the existing read-only **POST** `/dvr/rules/test`
 with an array of matching airing objects or `[]` after **Review save**, then
 reject mutation routes to exercise preparation and default No safely. Use a
 disposable backend that implements those mutations and readback to qualify Save.
-A rule needs profile ownership or explicit adoption before **Edit pass** appears.
+Opening the editor requires a supported rule and verified profile ownership or explicit adoption.
 For adoption, return a rule like this from **GET** `/dvr/rules/fixture-rule` and
 include it in the list from **GET** `/dvr/rules`.
 
@@ -101,7 +98,7 @@ In Settings, Save is disabled for the entire draft.
 ## DVR match preview for arbitrary drafts
 
 With a simulated, connected DVR and all pass write permissions disabled, open
-**Settings → More → Draft pass options (no DVR changes)**. Choose **Advanced
+**Settings → Maintenance → Try pass editor**. Choose **Advanced
 pass**, add one or more filters under **Edit condition**, then choose **Preview
 matches on DVR**. The draft is bound to the connection active when it opens.
 After a connection change, reopen the draft to preview against the new DVR.

@@ -135,9 +135,9 @@ class PackageTests(unittest.TestCase):
 
     def test_settings_grid_glyphs_cover_exact_commands(self):
         from channels_dvr.settings_grid import ICONS
-        from channels_dvr.ui_menu import SETTINGS
-        self.assertEqual(set(ICONS), {code for code, _ in SETTINGS})
-        self.assertEqual(len(set(ICONS.values())), len(SETTINGS))
+        from channels_dvr.ui_menu import SETTINGS, SETTINGS_TOOLS
+        self.assertEqual(set(ICONS), SETTINGS.keys() | SETTINGS_TOOLS.keys())
+        self.assertEqual(len({ICONS[group] for group in SETTINGS}), len(SETTINGS))
         for name in ICONS.values():
             self.assert_exact_file(f'resources/skins/Default/media/settings-{name}.png')
 
@@ -268,10 +268,10 @@ class PackageTests(unittest.TestCase):
         self.assertEqual(len(ids), len(set(ids)))
         self.assertEqual(set(ids), {100, 109, 110, 112, 113, 114, 115, 116, 117, 118, *range(120, 132), *range(140, 144),
                                     *range(150, 165), *range(200, 212), *range(220, 225), 230, 231,
-                                    *range(300, 314), *range(320, 323), *range(330, 334), *range(340, 345), 350, *range(400, 406), 420,
+                                    *range(300, 314), *range(320, 322), *range(330, 334), *range(340, 345), 350, *range(400, 406), 420,
                                     *range(450, 456), *range(460, 472)})
         self.assertTrue(all(n.get('type') == 'button' for n in controls
-                            if 200 <= int(n.get('id')) <= 322 and not 206 <= int(n.get('id')) <= 211))
+                            if 200 <= int(n.get('id')) <= 321 and not 206 <= int(n.get('id')) <= 211))
         self.assertTrue(all(n.get('type') == 'textbox' for n in controls
                             if 400 <= int(n.get('id')) <= 405))
         for nav_id in range(200, 206):
@@ -602,7 +602,7 @@ class PackageTests(unittest.TestCase):
                         self.assertTrue(node.args)
                         self.assertIsInstance(node.args[0], ast.Constant)
                         allowed = ({"server_origin", "server_expected_version", "hub_channel_preferences",
-                                    "hub_theme", "hub_guide_source", "hub_guide_origin_labels"}
+                                    "hub_theme", "hub_guide_source", "hub_guide_origin_labels", "hub_startup_view"}
                                    if leaf == "setSettingString" else {"development_metadata_enabled"})
                         self.assertIn(node.args[0].value, allowed)
                     elif path == LIB / 'list_layouts.py' and qualified == 'addon.setSettingString':

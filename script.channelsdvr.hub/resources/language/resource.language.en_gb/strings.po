@@ -187,7 +187,7 @@ msgid "{view}: {status}"
 msgstr ""
 
 msgctxt "#30142"
-msgid "Settings > Refresh listings."
+msgid "Settings > Maintenance > Refresh listings."
 msgstr ""
 
 msgctxt "#30143"
@@ -1363,7 +1363,7 @@ msgid "Choose Search recordings to enter text"
 msgstr ""
 
 msgctxt "#30467"
-msgid "Read only; scheduled matches are unverified."
+msgid "Scheduled listing matches may be ambiguous."
 msgstr ""
 
 msgctxt "#30468"
@@ -2140,11 +2140,11 @@ msgid "Passes"
 msgstr ""
 
 msgctxt "#30961"
-msgid "Series actions"
+msgid "Pass actions"
 msgstr ""
 
 msgctxt "#30962"
-msgid "Series status"
+msgid "Pass status"
 msgstr ""
 
 msgctxt "#30963"
@@ -2156,7 +2156,7 @@ msgid "Snapshot grants no control."
 msgstr ""
 
 msgctxt "#30965"
-msgid "Stale: refresh before Series actions."
+msgid "Stale: refresh DVR data in Settings before editing."
 msgstr ""
 
 msgctxt "#30966"
@@ -2172,7 +2172,7 @@ msgid "Series rule: recheck to manage."
 msgstr ""
 
 msgctxt "#30969"
-msgid "Outcome unknown. Check Series status; do not retry."
+msgid "Outcome unknown. Check Pass status in Settings. Do not retry."
 msgstr ""
 
 msgctxt "#30970"
@@ -3713,4 +3713,48 @@ msgstr ""
 
 msgctxt "#31495"
 msgid "Existing recording options are not changed by this edit."
+msgstr ""
+
+msgctxt "#31500"
+msgid "Sources & Channels"
+msgstr ""
+
+msgctxt "#31501"
+msgid "Appearance & Defaults"
+msgstr ""
+
+msgctxt "#31502"
+msgid "Maintenance"
+msgstr ""
+
+msgctxt "#31503"
+msgid "Library layout"
+msgstr ""
+
+msgctxt "#31504"
+msgid "Scheduled layout"
+msgstr ""
+
+msgctxt "#31505"
+msgid "Passes layout"
+msgstr ""
+
+msgctxt "#31506"
+msgid "Channel preferences"
+msgstr ""
+
+msgctxt "#31507"
+msgid "Source labels"
+msgstr ""
+
+msgctxt "#31508"
+msgid "Source details"
+msgstr ""
+
+msgctxt "#31509"
+msgid "Could not save the preference."
+msgstr ""
+
+msgctxt "#31510"
+msgid "Enable demo listings"
 msgstr ""
