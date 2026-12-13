@@ -123,7 +123,7 @@ class LoadedGuide:
                 numbers[channel.number] = channel if channel.number not in numbers else None
         return MappingProxyType({number: channel for number, channel in numbers.items() if channel is not None})
 
-    def preview(self, form, picker):
+    def preview(self, form, picker, *, title_contains=False):
         if not form.match:
             return MatchPreview('needs_match')
         if self.state in ('unavailable', 'loading'):
@@ -138,7 +138,7 @@ class LoadedGuide:
             if selected is not None and row.channel.key != selected.key:
                 continue
             covered = True
-            answer = _matches(form, row.event)
+            answer = _matches(form, row.event, title_contains=title_contains)
             unknown |= answer is None
             if answer is True:
                 rows.append(row)
@@ -152,10 +152,10 @@ class LoadedGuide:
         return MatchPreview(state, tuple(first), len(rows))
 
 
-def _matches(form, event):
+def _matches(form, event, *, title_contains=False):
     facts = event.facts.pass_match
     if form.family == 'advanced':
-        exact = form.match == event.title
+        exact = (form.match.casefold() in event.title.casefold() if title_contains else form.match == event.title)
     elif form.family == 'series':
         exact = None if facts.series_id is None else form.match == facts.series_id
     else:

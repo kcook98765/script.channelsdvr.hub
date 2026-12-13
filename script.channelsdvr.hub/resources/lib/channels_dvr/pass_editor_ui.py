@@ -169,6 +169,8 @@ def _show_preview(w, gui, dialog, draft, valid, source_current, config):
             while source_current() and not progress.iscanceled():
                 if monotonic() >= deadline:
                     return 'pass_draft_preview_timeout'
+                if run.status_verified.is_set() and not run.stop.is_set() and source_current():
+                    run.match_permitted.set()
                 if run.done.wait(0.1):
                     if progress.iscanceled():
                         return 'cancelled'

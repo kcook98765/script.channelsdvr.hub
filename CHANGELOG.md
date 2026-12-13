@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.14 ALPHA for Kodi 21 Omega
+
+- Advanced Pass Preview now uses loaded Guide data only and sends no draft criteria to the DVR. Clear old results on connection change and keep the draft open if Apply exceeds its limits.
+
 ## 0.3.13 ALPHA for Kodi 21 Omega
 
 - Simpler Dashboard and grouped Settings, one shared Search that starts in the appropriate category, and Back that restores the previous airing, row or tile.

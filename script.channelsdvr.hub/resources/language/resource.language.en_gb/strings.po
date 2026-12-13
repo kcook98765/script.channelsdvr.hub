@@ -3652,7 +3652,7 @@ msgid "Channels DVR returned no matches for these conditions."
 msgstr ""
 
 msgctxt "#31480"
-msgid "Rules, options and a DVR preview in one window"
+msgid "Rules, options and an upcoming preview in one window"
 msgstr ""
 
 msgctxt "#31481"
@@ -3664,11 +3664,11 @@ msgid "Recording options"
 msgstr ""
 
 msgctxt "#31483"
-msgid "Add a condition, then select Preview matches on DVR."
+msgid "Add a condition, then select Preview from loaded Guide."
 msgstr ""
 
 msgctxt "#31484"
-msgid "Conditions changed. Select Preview matches on DVR to refresh."
+msgid "Conditions changed. Preview from loaded Guide to refresh."
 msgstr ""
 
 msgctxt "#31485"
@@ -3757,4 +3757,16 @@ msgstr ""
 
 msgctxt "#31510"
 msgid "Enable demo listings"
+msgstr ""
+
+msgctxt "#31516"
+msgid "Preview from loaded Guide"
+msgstr ""
+
+msgctxt "#31517"
+msgid "Loaded Guide preview supports one title, optional channel and New only. Use the Channels web pass editor to preview other conditions."
+msgstr ""
+
+msgctxt "#31518"
+msgid "Estimate from loaded listings only. Nothing was sent to the DVR."
 msgstr ""

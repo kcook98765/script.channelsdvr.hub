@@ -95,7 +95,15 @@ default-No confirmation, and verified read-back. Additional comparisons and
 recording options remain draft-only; they do not expand the write contract.
 In Settings, Save is disabled for the entire draft.
 
-## DVR match preview for arbitrary drafts
+## Release preview scope
+
+The Advanced workspace in the 0.3.14 release candidate only estimates matches
+from already-loaded Guide data. One exact or literal-contains title, optional
+channel and New-only condition are supported. Other rules are not evaluated;
+use the Channels web editor to preview them. A stale connection drops local
+results. The workspace makes no DVR match request and does not claim parity.
+
+## DVR match preview for arbitrary drafts (development research only)
 
 With a simulated, connected DVR and all pass write permissions disabled, open
 **Settings → Maintenance → Try pass editor**. Choose **Advanced

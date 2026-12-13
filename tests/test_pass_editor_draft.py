@@ -1,6 +1,7 @@
 import json
 from unittest import TestCase
-from unittest.mock import patch
+from unittest.mock import Mock, patch
+from types import SimpleNamespace
 
 from channels_dvr.metadata_http import MetadataError
 from channels_dvr.pass_editor_draft import FIELDS, PassDraft, operator_label_key
@@ -10,6 +11,75 @@ from channels_dvr.series_models import SeriesContractError
 from channels_dvr.ui_text import FALLBACK
 from test_metadata_http import FakeClock, FakeOpener, FakeResponse, SlowResponse, status_response
 
+
+class DraftDispatchTests(TestCase):
+    def model(self, config, current):
+        from channels_dvr.pass_studio import LoadedGuide
+        from channels_dvr.pass_workspace_ui import PassWorkspace
+        from test_pass_studio import NOW, origin, snapshot
+        w = SimpleNamespace(t=lambda key, **kwargs: key, strings=FALLBACK,
+                            time_display=SimpleNamespace(stamp=str))
+        channels, events = snapshot()
+        guide = LoadedGuide.capture(origin(channels.items, events.items), NOW + 1)
+        model = PassWorkspace(Mock(), w, Mock(), config, current, guide=guide)
+        model.paint_preview = Mock()
+        model.draft = PassDraft.read({'EQ': {'Title': 'Fixture games'}})
+        return model
+
+    def test_stale_workspace_never_uses_the_prior_guide(self):
+        model = self.model(object(), lambda: False)
+        model.guide = Mock()
+        model.preview()
+        model.guide.preview.assert_not_called()
+        self.assertEqual(model.status, 'pass_draft_preview_stale')
+
+    def test_loaded_guide_estimates_exact_and_literal_title_with_scope(self):
+        model = self.model(object(), lambda: True)
+        model.preview()
+        self.assertEqual(len(model.matches), 4)
+        self.assertIn('pass_workspace_local_scope', model.status)
+        model.draft = PassDraft.read({'IN': {'Title': 'fixture'}, 'EQ': {'Tags': 'New', 'Channel': '28.1'}})
+        model.preview()
+        self.assertEqual(len(model.matches), 2)
+
+    def test_unsupported_conditions_do_not_silently_drop_prerequisites(self):
+        model = self.model(object(), lambda: True)
+        model.draft = PassDraft.read({'IN': {'Title': 'Fixture'}, 'NE': {'Title': 'Other show'}})
+        model.preview()
+        self.assertEqual(model.status, 'pass_workspace_local_unsupported')
+        self.assertFalse(model.matches)
+        model.draft = PassDraft.read({'IN': {'Title': ['Fixture', 'Other show']}})
+        model.preview()
+        self.assertEqual(model.status, 'pass_workspace_local_unsupported')
+        self.assertFalse(model.matches)
+
+    def test_connection_change_before_results_suppresses_local_matches(self):
+        replies = iter((True, False))
+        model = self.model(object(), lambda: next(replies))
+        model.preview()
+        self.assertEqual(model.status, 'pass_draft_preview_stale')
+        self.assertFalse(model.matches)
+
+    def test_connection_change_clears_previously_displayed_results_even_when_idle(self):
+        model = self.model(object(), lambda: False)
+        model.matches = (('Old source', 'Fixture'),)
+        model.tick()
+        self.assertFalse(model.matches)
+        self.assertEqual(model.status, 'pass_draft_preview_stale')
+        model.paint_preview.assert_called_once()
+
+    def test_apply_over_limit_keeps_workspace_and_previous_draft(self):
+        model = self.model(None, lambda: True)
+        model.initialized = True
+        model.section = 'rules'
+        before = model.draft
+        model.set_notice = Mock()
+        model.value = 'A valid input that would exceed remaining aggregate capacity'
+        with patch.object(PassDraft, 'condition', side_effect=SeriesContractError()):
+            model.click(104)
+        model.set_notice.assert_called_once_with('pass_draft_bad')
+        self.assertFalse(model.finished)
+        self.assertIs(model.draft, before)
 
 class PassDraftTests(TestCase):
     def test_one_mutation_preserves_every_other_field_and_value_shape(self):
