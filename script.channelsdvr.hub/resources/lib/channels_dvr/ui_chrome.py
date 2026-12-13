@@ -36,7 +36,7 @@ VIEW_ACTIONS = {
     ('Guide', GUIDE_WATCH): ('playback.play',), ('Guide', GUIDE_RECORD): ('guide.record', 'guide.pass_check'),
     ('Guide', DETAILS): ('guide.info',), ('Guide', GUIDE_MORE): ('guide.more',),
     ('Recordings', 303): ('search.context',), ('DVR', 306): ('search.context',),
-    ('DVR', 303): ('dvr.edit_pass',), ('DVR', 308): ('dvr.new_pass',), ('Search', 304): ('search.coverage',),
+    ('DVR', 303): ('dvr.edit_pass',), ('DVR', 308): ('dvr.new_pass',), ('Search', 304): ('search.coverage',), ('Search', 308): ('guide.archive_search',),
 }
 # Kodi Omega ActionIDs; Select is delivered by native onClick (including mouse).
 LEFT, RIGHT, UP, DOWN, PAGE_UP, PAGE_DOWN = 1, 2, 3, 4, 5, 6
@@ -282,7 +282,7 @@ class WindowChrome:
             'Guide': GUIDE_ACTIONS if self.guide_region == 'pane' else (),
             'Recordings': RECORDINGS_ACTIONS,
             'DVR': DVR_ACTIONS,
-            'Search': (306, 307, 300, 302, 301, 304, 305),
+            'Search': (306, 308, 307, 300, 302, 301, 304, 305),
             'Settings': (305,),
         }[w.view]
         for ident in slots:

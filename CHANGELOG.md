@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.21 Alpha (private candidate)
+
+- Add opt-in persistent Guide caching: the initial live listings load first, and Hub fills up to two weeks while open and idle.
+- Browse cached future listings without Guide requests. OK refreshes live metadata; cached rows cannot tune or schedule.
+- Preserve saved listings across Hub restarts, prune expired data and refresh schedules daily by default.
+- Search the saved Guide and find other times for the same programme ID and title. These results are browse-only and report cache coverage.
+
 ## 0.3.20 Alpha
 
 - Add the numeric Guide channel shortlist and preserve the time window without tuning.

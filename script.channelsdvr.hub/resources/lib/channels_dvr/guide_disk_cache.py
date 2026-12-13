@@ -206,22 +206,41 @@ class GuideDiskCache:
         check()
         return tuple(out.values())
 
-    def search(self, scope, text, now, limit=200):
+    def search(self, scope, text, now, limit=200, *, same=None, interrupted=lambda: False):
+        """Future visible metadata, optionally same title and exact provider ID."""
+        rows, more, _ = self.search_with_coverage(scope, text, now, limit, same=same, interrupted=interrupted)
+        return rows, more
+
+    def search_with_coverage(self, scope, text, now, limit=200, *, same=None,
+                             interrupted=lambda: False):
+        """Atomic result/coverage report from the same bounded read transaction."""
         _scope(scope)
         first,last=cache_window(now)
         if type(text) is not str or not 1 <= len(text) <= 128 or type(limit) is not int or not 1 <= limit <= 200:
             raise ValueError('invalid guide cache search')
         term=_fold(text)
         if not term:
-            return (), False
+            return (), False, 0
+        args = [scope,first,last,now,now+HORIZON,max(0,now-2*DAY_SECONDS),now,term]
+        where = ''
+        if same is not None:
+            source,channel,program,start=same
+            where = ' AND a.program=? AND NOT (a.source=? AND a.channel=? AND a.start=?)'
+            args.extend((program,source,channel,start))
         with self._open() as db:
             if db is None:
-                return (), False
+                return (), False, 0
+            db.set_progress_handler(lambda: int(interrupted()),1000)
+            coverage=db.execute(
+                'SELECT count(*) FROM blocks WHERE scope=? AND start>=? AND start<? AND observed BETWEEN ? AND ?',
+                (scope,first,last,max(0,now-2*DAY_SECONDS),now)).fetchone()[0]
             rows=db.execute(
                 'SELECT a.source,a.channel,a.program,a.start,max(a.stop),a.title FROM airings a '
                 'JOIN blocks b ON a.block=b.start WHERE b.scope=? AND b.start>=? AND b.start<? '
-                'AND a.stop>? AND a.start<? AND instr(a.search_key,?)>0 '
-                'GROUP BY a.source,a.channel,a.program,a.start '
+                'AND a.stop>? AND a.start<? AND b.observed BETWEEN ? AND ? AND instr(a.search_key,?)>0'
+                +where+' GROUP BY a.source,a.channel,a.program,a.start '
                 'ORDER BY a.start,a.source,a.channel,a.program LIMIT ?',
-                (scope,first,last,now,now+HORIZON,term,limit+1)).fetchall()
-        return tuple(rows[:limit]), len(rows)>limit
+                (*args,limit+1 if same is None else 201)).fetchall()
+        if same is not None:
+            rows=[row for row in rows if _fold(row[-1])==term]
+        return tuple(rows[:limit]), len(rows)>limit, coverage

@@ -5,6 +5,7 @@ from types import MappingProxyType
 from .dvr_ui import DVR_LABELS
 from .guide_screen import choose_group, choose_source, choose_time
 from .guide_episode_link import open_episodes, open_series_info
+from .guide_archive_ui import archive_binding, show_saved_guide
 from .guide_programme_ui import info_label, open_library, show_other_times
 from .ui_menu import CONNECTION, DEVELOPER, SETTINGS, SETTINGS_GROUPS, SETTINGS_TOOLS, command, select
 from .dvr_write_controls import RECORD_CREATE
@@ -31,7 +32,7 @@ LABELS = MappingProxyType({
     'playback.resume': 'resume_channels',
     'playback.play': 'play_short', 'recording.schedule': 'schedule', 'recording.status': 'recording_status',
     'programme.tools': 'programme_tools',
-    'guide.context': 'guide_programme_actions',
+    'guide.context': 'guide_programme_actions', 'guide.archive_search': 'guide_archive_search',
     **SETTINGS, **SETTINGS_TOOLS,
     'dashboard.refresh': 'dashboard_refresh',
     'window.actions': 'more', 'window.back': 'back', 'window.exit': 'exit',
@@ -40,7 +41,7 @@ LABELS = MappingProxyType({
 })
 CONNECTION_ACTIONS = frozenset(code for code, _ in CONNECTION)
 GUIDE_MORE = ('guide.now', 'guide.time', 'guide.source', 'guide.collection',
-              'search.programmes', 'guide.top_navigation')
+              'search.programmes', 'guide.archive_search', 'guide.top_navigation')
 GUIDE_CONTEXT = (*GUIDE_MORE, 'guide.manual_timer', 'programme.tools')
 GUIDE_SETTINGS = ('guide.source', 'guide.collection', 'guide.channel_preferences', 'guide.origin_labels')
 
@@ -68,6 +69,8 @@ def command_label(w, code):
     if label is None or w._closed:
         return None
     view = w.view
+    if code == 'guide.archive_search':
+        return label if view in ('Guide','Search') and archive_binding(w) is not None else None
     if code in SETTINGS:
         return label if view == 'Settings' and w._route.settings_group is None else None
     if code in SETTINGS_TOOLS:
@@ -335,6 +338,8 @@ def _execute_workflow(w, gui, selected, origin):
         w._recording_ui.request_pane()
     elif selected == 'guide.pass_check':
         w._recording_ui.request_pass_check()
+    elif selected == 'guide.archive_search':
+        show_saved_guide(w,gui)
     elif selected == 'guide.other_times':
         show_other_times(w, gui)
     elif selected == 'guide.episodes':

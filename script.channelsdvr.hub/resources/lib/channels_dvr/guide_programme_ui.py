@@ -1,6 +1,7 @@
 """The immersive Guide pane's read-only programme actions."""
 from .event_details_ui import event_text, show_scope
 from .guide_other_times import other_times
+from .guide_archive_ui import archive_binding, show_saved_guide
 from .guide_xmltv_ui import export_config, search_dvr_guide
 from .normalization import DataState
 from .pass_browser import display_text
@@ -38,7 +39,8 @@ def show_other_times(w, gui):
     dialog = dialog_for(w, gui)
     heading = w.t('guide_other_times')
     can_export = export_config(w) is not None
-    if not rows and not can_export:
+    can_cache = archive_binding(w) is not None
+    if not rows and not can_export and not can_cache:
         dialog.ok(heading, coverage + '\n\n' + w.t('guide_other_times_none'))
         return
 
@@ -53,10 +55,14 @@ def show_other_times(w, gui):
         source = display_text(projection.source_label(airing.channel), 100, w.strings) or w.t('unknown')
         entries.append((airing, w.t('guide_other_times_row', start=fmt(airing.start), station=station, source=source)))
     coverage_key = 'guide_other_times_partial_range' if partial else 'guide_other_times_coverage'
-    export = object()
+    export, cache = object(), object()
     coverage_option = (None, w.t(coverage_key, start=begin, end=finish))
-    wider = ((export, w.t('guide_export_title')), ) if can_export else ()
-    options = (*wider, coverage_option, *entries) if not entries else (coverage_option, *entries, *wider)
+    saved = ((cache, w.t('guide_archive_other')), ) if can_cache else ()
+    exported = ((export, w.t('guide_export_title')), ) if can_export else ()
+    if can_cache:
+        options = (*saved, coverage_option, *entries, *exported)
+    else:
+        options = (*exported, coverage_option) if not entries else (coverage_option, *entries, *exported)
     answer = dialog.select(heading, [label for _, label in options])
     if (not w._owns_input() or not w._chrome.selection_current(anchor)
             or w.guide.current_product is not product or w.selected_indexed_event() is not event):
@@ -66,6 +72,9 @@ def show_other_times(w, gui):
         dialog.ok(heading, coverage + '\n\n' + w.t(extra))
         return
     selected = command(options, answer)
+    if selected is cache:
+        show_saved_guide(w,gui,event)
+        return
     if selected is export:
         search_dvr_guide(w, gui, event)
         return

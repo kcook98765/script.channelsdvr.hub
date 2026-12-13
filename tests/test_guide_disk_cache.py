@@ -65,7 +65,7 @@ class RollingCacheTests(unittest.TestCase):
             self.store.publish_block(self.scope,START,[Event('new',LANE,START,START+1800,'Rollback')],START+2,check)
         with self.assertRaises(ValueError):
             self.store.publish_block(self.scope,START,[],START)
-        self.assertTrue(self.store.search(self.scope,'Last good',START)[0])
+        self.assertTrue(self.store.search(self.scope,'Last good',START+1)[0])
         self.assertFalse(self.store.search(self.scope,'Rollback',START)[0])
 
     def test_block_split_and_exact_search_overlap(self):
@@ -213,3 +213,26 @@ class RollingCacheTests(unittest.TestCase):
         self.assertEqual(self.store.page(self.scope,now,now+BLOCK,now)[0][5],'Revised by DVR')
         self.assertEqual(len(self.store.coverage(self.scope,now)),56)
         self.assertEqual(self.store.next_block(self.scope,now),now+BLOCK)
+
+    def test_saved_search_and_same_programme_are_future_scoped_and_bounded(self):
+        from channels_dvr.models import Event
+        now=START+1800
+        b=START+10*86400
+        self.store.publish_block(self.scope,START,[
+            Event('episode',LANE,now,now+3600,'Blue Harbor'),
+            Event('expired',LANE,START,now,'Blue Harbor')],now)
+        self.store.publish_block(self.scope,b,[
+            Event('episode',LANE,b,b+5400,'Blue Harbor'),
+            Event('episode',LANE,b+5400,b+7200,'Unrelated recycled programme ID'),
+            Event('different',LANE,b+7200,b+9000,'Blue Harbor')],now)
+        rows,more,blocks=self.store.search_with_coverage(self.scope,'harbor',now,2)
+        self.assertEqual(blocks,2)
+        self.assertEqual([row[3] for row in rows],[now,b])
+        self.assertTrue(more)
+        rows,more,blocks=self.store.search_with_coverage(self.scope,'BLUE HARBOR',now,2,
+            same=(LANE.source_id,LANE.channel_id,'episode',now))
+        self.assertEqual([row[3] for row in rows],[b])
+        self.assertEqual(blocks,2)
+        self.assertFalse(more)
+        stale=now+3*86400
+        self.assertEqual(self.store.search_with_coverage(self.scope,'harbor',stale),((),False,0))

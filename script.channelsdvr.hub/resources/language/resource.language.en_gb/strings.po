@@ -3818,3 +3818,35 @@ msgstr ""
 msgctxt "#31530"
 msgid "{group} · Cached listings (OK refreshes)"
 msgstr ""
+
+msgctxt "#31531"
+msgid "Search saved Guide"
+msgstr ""
+
+msgctxt "#31532"
+msgid "Other times in saved Guide"
+msgstr ""
+
+msgctxt "#31533"
+msgid "Searching saved Guide listings…"
+msgstr ""
+
+msgctxt "#31534"
+msgid "Saved coverage: {count} of 56 six-hour windows. Missing listings are possible. Browse only."
+msgstr ""
+
+msgctxt "#31535"
+msgid "Could not read the saved Guide. Try again or use the live Guide."
+msgstr ""
+
+msgctxt "#31536"
+msgid "Matches use the same programme ID and title."
+msgstr ""
+
+msgctxt "#31537"
+msgid "Showing {count} results. Narrow the search for other matches."
+msgstr ""
+
+msgctxt "#31538"
+msgid "No matching future listings in the saved cache."
+msgstr ""
