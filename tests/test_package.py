@@ -51,9 +51,9 @@ class PackageTests(unittest.TestCase):
         root = ET.parse(ADDON / "addon.xml").getroot()
         self.assertEqual(root.tag, "addon")
         self.assertEqual(root.get("id"), "script.channelsdvr.hub")
-        self.assertEqual(root.get("version"), "0.3.14")
+        self.assertEqual(root.get("version"), "0.3.18")
         self.assertEqual([(n.get("addon"), n.get("version")) for n in root.findall("requires/import")],
-                         [("xbmc.python", "3.0.1")])
+                         [("xbmc.python", "3.0.0")])
         entries = {n.get("point"): n for n in root.findall("extension")}
         self.assertEqual(set(entries), {"xbmc.python.script", "xbmc.addon.metadata"})
         for point, filename in (("xbmc.python.script", "default.py"),):
@@ -192,6 +192,27 @@ class PackageTests(unittest.TestCase):
         self.assertFalse(policy.allows('unknown'))
         policy.revoke()
         self.assertFalse(policy.allows(WRITE_KEYS[0]))
+
+    def test_matrix_review_is_confined_to_audited_owner_calls(self):
+        calls = []
+        for path, tree in self.python_sources():
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Call) and dotted(node.func) == 'guarded_confirmation':
+                    calls.append(path.name)
+                if isinstance(node, ast.Attribute) and node.attr == 'DLG_YESNO_NO_BTN':
+                    self.assertIsInstance(node.ctx, ast.Load, str(path))
+                if isinstance(node, ast.FunctionDef):
+                    self.assertNotEqual(node.name, 'DLG_YESNO_NO_BTN', str(path))
+        self.assertCountEqual(calls, ['manual_timer_ui.py', 'playback_ui.py', 'recording_ui.py'])
+        root = ET.parse(SKIN / '1080i' / 'MatrixConfirmation.xml')
+        self.assertEqual(root.findtext('defaultcontrol'), '100')
+        for button_id in ('100', '101'):
+            button = root.find(f".//control[@id='{button_id}']")
+            self.assertEqual(button.get('type'), 'button')
+            self.assertIsNone(button.find('onclick'))
+            self.assertEqual([button.findtext(tag) for tag in ('onleft', 'onright', 'onup', 'ondown')],
+                             [button_id] * 4)
+        self.assertEqual(root.findtext(".//control[@id='201']/pagecontrol"), '202')
 
     def test_recording_permission_stops_write_before_transport(self):
         from unittest.mock import Mock
@@ -529,7 +550,7 @@ class PackageTests(unittest.TestCase):
                                 self.assertIsInstance(node, ast.Import)
                                 self.assertIn(name, {'xbmc','xbmcgui'})
                                 continue
-                            if path in {LIB / "recording_ui.py", LIB / "storage_ui.py", LIB / "pass_ui.py", LIB / "programme_scope_ui.py", LIB / "theme_picker.py", LIB / "list_layout_picker.py", LIB / "pass_studio_ui.py"}:
+                            if path in {LIB / "recording_ui.py", LIB / "storage_ui.py", LIB / "pass_ui.py", LIB / "programme_scope_ui.py", LIB / "theme_picker.py", LIB / "list_layout_picker.py", LIB / "pass_studio_ui.py", LIB / "matrix_confirmation_ui.py"}:
                                 self.assertIsInstance(node, ast.Import)
                                 self.assertIn(name, {"xbmcgui", "xbmcvfs"} if path.name in {"recording_ui.py","storage_ui.py"} else {"xbmcgui"})
                                 continue

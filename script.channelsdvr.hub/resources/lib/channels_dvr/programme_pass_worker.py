@@ -3,6 +3,9 @@
 Exactly one pending/admitted operation/result. No latest-wins write replacement.
 An in-flight write may finish durable receipt storage; late UI results are dropped.
 """
+
+from __future__ import annotations
+
 from copy import deepcopy
 from functools import partial
 from dataclasses import dataclass, field

@@ -11,7 +11,7 @@ TABS = {220: 'recording.tab.recent', 221: 'recording.tab.shows', 222: 'recording
 SOURCE, SORT = 320, 321
 TOOLS = {SOURCE: ('recording.source',), SORT: ('recording.sort',)}
 ACTION_SLOTS = (301, *TOOLS, 303)  # Fixed coordinates even when some commands are unavailable.
-LABELS = {code: MODE_LABELS[mode] for code, mode in TAB_MODES.items()} | {
+LABELS = {**{code: MODE_LABELS[mode] for code, mode in TAB_MODES.items()},
     'recording.source': 'recording_source', 'recording.sort': 'recordings_sort',
 }
 SOURCES = {'all': 'all_sources', 'dvr': 'dvr_recordings', 'import': 'imported_media',

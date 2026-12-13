@@ -1,11 +1,14 @@
 """Immutable presentation-only references. No SDK, I/O or domain DTO changes."""
+
+from __future__ import annotations
+
 from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import Mapping
+from typing import Mapping, Tuple
 
 from .models import ChannelKey, Event, Job, Recording
 
-ArtKey = tuple[str, ...]
+ArtKey = Tuple[str, ...]
 MAX_REFERENCES = 8192
 
 

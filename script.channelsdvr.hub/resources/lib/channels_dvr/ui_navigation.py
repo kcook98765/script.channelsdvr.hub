@@ -137,12 +137,13 @@ def command_label(w, code):
             return label
         event = w.selected_indexed_event()
         if code in ('guide.record', 'guide.pass_check'):
-            from .dvr_write_controls import RECORD_CANCEL, PASS_REMOVE
+            from .dvr_write_controls import GUIDE_RECORD_CANCEL, RECORD_CANCEL, PASS_REMOVE
             action = w._recording_ui.pane_action(event)
             if not action.enabled:
                 return None
             is_series = event is not None and event.facts.kind == 'series'
-            can_cancel = w.dvr_write_allowed(RECORD_CANCEL)
+            matrix = getattr(w, '_matrix_confirmation', False) is True
+            can_cancel = w.dvr_write_allowed(GUIDE_RECORD_CANCEL if matrix and code == 'guide.record' else RECORD_CANCEL)
             scope_unknown = action.reason == 'guide_record_scope_unverified'
             if code == 'guide.pass_check':
                 # This deliberately advertises a lookup, not an operation.
@@ -155,7 +156,7 @@ def command_label(w, code):
             if action.job_id is not None:
                 if not can_cancel:
                     return None
-                return 'guide_recording_options' if is_series else action.label
+                return 'guide_recording_options' if is_series and not matrix else action.label
             return action.label
         if event is not None:
             return info_label(event) if code == 'guide.info' else label
@@ -199,7 +200,7 @@ def command_label(w, code):
                     or not w._dvr_write_policy.allows(RECORD_CREATE)):
                 return None
             data, event = w._current_data(), w.selected_indexed_event()
-            return 'schedule_short' if (data.can_browse and not data.loading and event is not None
+            return 'schedule_short' if (data.can_browse and not (data.loading or data.stale) and event is not None
                                         and event.start > w.utc_now()) else None
         data = w._current_data()
         if view == 'Recordings' and data.can_browse and w.library.selected is not None:

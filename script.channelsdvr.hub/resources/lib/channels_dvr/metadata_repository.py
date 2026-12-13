@@ -7,10 +7,12 @@ Identity verification belongs to load_metadata; standalone collectors require an
 already verified client. Sort/order and the raw request budget belong to client.
 """
 
-from dataclasses import dataclass, field
+from __future__ import annotations
+
 import time
 from typing import Protocol, TypeVar
 
+from .python_compat import dataclass, field
 from . import metadata_models as dto
 from .metadata_http import MetadataError
 from .metadata_models import MetadataBatch

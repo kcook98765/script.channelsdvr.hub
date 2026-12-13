@@ -1,5 +1,7 @@
 """Read-only match preparation for selected series and local Pass drafts."""
 
+from __future__ import annotations
+
 from dataclasses import dataclass, field
 from threading import Event as Signal, Lock, Thread
 import time

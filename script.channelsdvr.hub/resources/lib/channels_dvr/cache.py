@@ -5,6 +5,8 @@ Failed/partial scans never merge, erase, or extend the lifetime of old data.
 No persistence, clocks, callbacks, loading, or thread ownership are hidden here.
 """
 
+from __future__ import annotations
+
 from dataclasses import dataclass
 from typing import Generic, TypeVar
 

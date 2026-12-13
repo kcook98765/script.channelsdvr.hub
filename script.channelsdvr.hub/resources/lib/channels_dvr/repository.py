@@ -4,6 +4,8 @@ The half-open, three-day horizon includes the US fall-back transition. Channel
 and event IDs deliberately collide across sources; channel numbers are labels.
 """
 
+from __future__ import annotations
+
 from collections.abc import Iterable
 from datetime import datetime, timezone
 from itertools import groupby

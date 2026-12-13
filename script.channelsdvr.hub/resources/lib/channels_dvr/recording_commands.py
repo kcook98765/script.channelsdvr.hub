@@ -5,6 +5,8 @@ Ownership requires a new returned ID plus internal/public reads and bound detail
 A lost/malformed POST response never authorizes adopting a job by resemblance.
 """
 
+from __future__ import annotations
+
 from copy import deepcopy
 from dataclasses import dataclass, field
 from functools import wraps
@@ -49,7 +51,7 @@ def text(value: object, limit: int = 256) -> str:
 def seconds(value: object, low: int, high: int) -> int | float:
     if type(value) not in (int, float):
         raise RecordingError("invalid_argument") from None
-    numeric = cast(int | float, value)
+    numeric = cast("int | float", value)
     if not low <= numeric <= high or not math.isfinite(numeric):
         raise RecordingError("invalid_argument") from None
     return numeric

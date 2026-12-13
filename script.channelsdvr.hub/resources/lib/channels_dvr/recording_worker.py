@@ -5,28 +5,49 @@ may finish reconciliation/persistence, but no queued or later write is dispatche
 The blocking command close and journal release happen on this worker exclusively.
 """
 
+from __future__ import annotations
+
 from dataclasses import dataclass, field
 from threading import Condition, Thread
 import time
+from typing import Callable
 from uuid import uuid4
 
 from . import metadata_models as dto
 from .live_loader import DevelopmentConfig, _default_client
-from .models import ChannelKey, Event
+from .models import Channel, ChannelKey, Event
 from .manual_timer import ManualTimer
 from .normalization import DataState
 from .recording_commands import (
-    RecordingCommand, RecordingError, RecordingPlan, ensure_cancel_future,
+    MIN_LEAD, RecordingCommand, RecordingError, RecordingPlan, ensure_cancel_future,
     internal_jobs, public_jobs, require_server_binding,
 )
 from .recording_http import ChannelsRecordingClient
 from .recording_journal import MAX_HISTORY, PrivateJournal, active_plan, journal_state
 from .control_lifetime import ControlWorkerTicket
-from .dvr_write_controls import RECORD_CREATE, RECORD_CANCEL
+from .dvr_write_controls import GUIDE_RECORD_CANCEL, GUIDE_RECORD_CREATE, MANUAL_RECORD_CREATE, RECORD_CREATE, RECORD_CANCEL
+
+
+_GUIDE_PERMISSIONS = {'prepare': GUIDE_RECORD_CREATE, 'schedule': GUIDE_RECORD_CREATE,
+                      'status': GUIDE_RECORD_CANCEL, 'cancel': GUIDE_RECORD_CANCEL}
+
+
+def _verified_version(status):
+    if (type(status) is not dict or status.get('identity_verified') is not True
+            or type(status.get('version')) is not str or not status['version']):
+        raise RecordingError('schema_unqualified')
+    return status['version']
 
 
 def selected_plan(channels_payload, guide_payload, namespace: str, selected: Event,
-                  now: float) -> RecordingPlan:
+                  now: float, *, strict_source=False) -> RecordingPlan:
+    plan, _, _ = _selected_airing(channels_payload, guide_payload, namespace, selected, now,
+                                  strict_source=strict_source)
+    return plan
+
+
+def _selected_airing(channels_payload, guide_payload, namespace, selected, now, *, strict_source,
+                     compare_facts=False):
     """Exact full-key fresh join, station qualification, no raw-airing truncation."""
     if selected.channel.namespace != namespace:
         raise RecordingError("invalid_airing")
@@ -42,7 +63,8 @@ def selected_plan(channels_payload, guide_payload, namespace: str, selected: Eve
     visible_keys = {c.key for c in channels.items}
     matches = [e for e in events.items if e.channel in visible_keys and
                (e.channel, e.id, e.start) == (selected.channel, selected.id, selected.start)]
-    if len(matches) != 1 or matches[0] != selected:
+    if (len(matches) != 1 or matches[0] != selected
+            or (compare_facts and matches[0].facts != selected.facts)):
         raise RecordingError("invalid_airing")  # stale title/end/description is a conflict too
     candidates = []
     for row in guide_payload:
@@ -52,11 +74,23 @@ def selected_plan(channels_payload, guide_payload, namespace: str, selected: Eve
             continue
         for airing in row["Airings"]:
             if (airing.get("ProgramID"), airing.get("Time")) == (selected.id, selected.start):
-                candidates.append(RecordingPlan.from_airing(airing, now=now))
+                candidates.append((RecordingPlan.from_airing(airing, now=now), channel))
     # Even identical duplicate rows are ambiguous for writes; never first-wins.
-    if len(candidates) != 1 or len(candidates[0].body()["Channels"]) != 1:
+    if len(candidates) != 1:
         raise RecordingError("schema_unqualified")
-    return candidates[0]
+    plan, guide_channel = candidates[0]
+    body = plan.body()
+    if len(body["Channels"]) != 1:
+        raise RecordingError("schema_unqualified")
+    if strict_source:
+        selector, = body["Channels"]
+        # The wire selector is a number. Even a hidden alternate with that
+        # number removes authority to use it on this route.
+        if ([ch.key for ch in all_channels.items if ch.number == selector] != [selected.channel]
+                or body['Airing'].get('DeviceID', selected.channel.source_id) != selected.channel.source_id
+                or body['Airing'].get('ChannelID', selected.channel.channel_id) != selected.channel.channel_id):
+            raise RecordingError('invalid_airing')
+    return plan, guide_channel, channels.items
 
 
 def _recording_client(config):
@@ -78,6 +112,27 @@ class RecordingResult:
     owned_job_id: str | None = field(default=None, repr=False)
     owned_airing: tuple[str, int] | None = field(default=None, repr=False)
     owned_start: int | None = None
+    reviewed_channel: Channel | None = field(default=None, repr=False)
+
+
+@dataclass(frozen=True)
+class _GuideReview:
+    operation: str
+    token: int
+    event: Event
+    job_id: str | None
+    current: Callable[[], bool] = field(repr=False)
+    version: str
+
+
+@dataclass(frozen=True)
+class _StockGuideReview:
+    channel: Channel
+    source_name: str  # Channel equality intentionally omits this display field.
+    public_station: str | None
+    guide_station: str | None
+    guide_number: str | None
+    version: str
 
 
 def _numbered_history(history):
@@ -105,9 +160,10 @@ class _SessionClient:
 
     def create_job(self, plan, *, confirmed):
         self.worker._check_open()  # admission boundary, no condition held over I/O
-        self.worker._require_write(RECORD_CREATE)
         if type(plan) is ManualTimer:
+            self.worker._require_write(MANUAL_RECORD_CREATE)
             return self.client.create_manual_job(plan, confirmed=confirmed)
+        self.worker._require_dispatch(RECORD_CREATE)
         return self.client.create_job(plan, confirmed=confirmed)
 
     def cancel_job(self, job_id, *, expected_start, confirmed):
@@ -123,7 +179,7 @@ class _SessionClient:
                 or active["command"]["expected_start"] != expected_start
                 or job_id in active["command"]["baseline_ids"]):
             raise RecordingError("ownership_unverified")
-        self.worker._require_write(RECORD_CANCEL)
+        self.worker._require_dispatch(RECORD_CANCEL)
         if "manual_timer" in active:
             self.client.require_manual_build()
         return self.client.cancel_job(job_id, expected_start=expected_start, confirmed=confirmed)
@@ -157,16 +213,26 @@ class RecordingWorker:
         self._rollover_token: int | None = None
         self._epoch = 0
         self._lifetime = ControlWorkerTicket()
+        self._guide_review = self._guide_dispatch = None
+        self._stock_review = self._stock_dispatch_version = None
 
     def submit(self, operation: str, *, event: Event | None = None, token: int = 0,
                confirmed: bool = False, timer: ManualTimer | None = None,
-               channel: ChannelKey | None = None, job_id: str | None = None, job_start: int | None = None) -> bool:
+               channel: ChannelKey | None = None, job_id: str | None = None, job_start: int | None = None,
+               guide_current=None) -> bool:
         if operation not in {"prepare", "abort", "schedule", "status", "cancel", "rollover", "manual_schedule"}:
             raise ValueError("unknown_recording_operation")
+        try:
+            if guide_current is not None:
+                self._require_guide(operation, event, job_id, guide_current)
+            elif operation in ('prepare', 'schedule', 'cancel'):
+                self._require_write(RECORD_CANCEL if operation == 'cancel' else RECORD_CREATE)
+        except RecordingError:
+            return False
         with self._condition:
             if self._closed or self._busy or self._intent is not None or self._result is not None:
                 return False
-            self._intent = (operation, event, token, confirmed, timer, channel, job_id, job_start)
+            self._intent = (operation, event, token, confirmed, timer, channel, job_id, job_start, guide_current)
             self._busy = True
             if self._thread is None:
                 self._thread = Thread(target=self._run, name="channels-recording", daemon=True)
@@ -289,6 +355,71 @@ class RecordingWorker:
         if self._write_allowed(key) is not True:
             raise RecordingError('write_disabled')
 
+    def _require_guide(self, operation, event, job_id, current):
+        key = _GUIDE_PERMISSIONS.get(operation)
+        if key is None or type(event) is not Event or not callable(current):
+            raise RecordingError('confirmation_required')
+        if key == GUIDE_RECORD_CANCEL and (type(job_id) is not str or not job_id):
+            raise RecordingError('ownership_unverified')
+        self._require_write(key)
+        if current() is not True:
+            raise RecordingError('confirmation_required')
+
+    def _require_dispatch(self, key):
+        if self._guide_dispatch is None:
+            self._require_write(key)
+            if key == RECORD_CREATE and self._stock_dispatch_version is not None:
+                self._require_version(self._client.verify_status(), self._stock_dispatch_version)
+                self._check_open()
+                self._require_write(key)
+            return
+        review = self._guide_dispatch
+        if key != (RECORD_CREATE if review.operation == 'schedule' else RECORD_CANCEL):
+            raise RecordingError('write_disabled')
+        self._require_guide(review.operation, review.event, review.job_id, review.current)
+        if _verified_version(self._client.verify_status()) != review.version:
+            raise RecordingError('ownership_unverified')
+        self._check_open()
+        self._require_guide(review.operation, review.event, review.job_id, review.current)
+
+    @staticmethod
+    def _require_version(status, version):
+        if _verified_version(status) != version:
+            raise RecordingError('identity_mismatch')
+
+    def _read_guide(self, event, version):
+        metadata = self._metadata_factory(self.config)
+        status = metadata.verify_status()
+        if version is not None and _verified_version(status) != version:
+            raise RecordingError('ownership_unverified')
+        self._check_open()
+        channels = metadata.public_channels()
+        self._check_open()
+        guide = metadata.guide_window(event.start, duration=1800)
+        self._check_open()
+        return channels, guide
+
+    def _fresh_stock_plan(self, event, version):
+        channels, guide = self._read_guide(event, version)
+        plan, guide_channel, visible = _selected_airing(
+            channels, guide, self.config.namespace, event, self._clock(), strict_source=True, compare_facts=True)
+        channel = next(row for row in visible if row.key == event.channel)
+        raw = [row for row in channels if (row['source_id'], row['id']) == (channel.key.source_id, channel.key.channel_id)]
+        number = guide_channel.get('Number')
+        if len(raw) != 1 or (number is not None and number != channel.number):
+            raise RecordingError('invalid_airing')
+        return plan, _StockGuideReview(channel, channel.source_name, raw[0].get('station_id'),
+                                       guide_channel.get('Station'), number, version)
+
+    def _fresh_plan(self, event, *, version=None, cancelling=False):
+        channels, guide = self._read_guide(event, version)
+        now = self._clock()
+        if cancelling:
+            ensure_cancel_future(event.start, now, margin=35)
+            # Reconstruct the saved airing independently of the create lead.
+            now = event.start - MIN_LEAD
+        return selected_plan(channels, guide, self.config.namespace, event, now, strict_source=version is not None)
+
     def _manual_schedule(self, timer, channel, confirmed):
         if confirmed is not True or type(timer) is not ManualTimer or type(channel) is not ChannelKey:
             raise RecordingError("confirmation_required")
@@ -321,10 +452,28 @@ class RecordingWorker:
                 self._command = self._plan = None  # no POST attempted or durable reservation
 
     def _execute(self, operation, event, token, confirmed, timer=None, channel=None,
-                 job_id=None, job_start=None) -> RecordingResult:
+                 job_id=None, job_start=None, guide_current=None) -> RecordingResult:
         self._check_open()
-        if operation in ('schedule', 'manual_schedule', 'cancel'):
+        review, self._guide_review = self._guide_review, None
+        self._guide_dispatch = None
+        stock_review, self._stock_review = self._stock_review, None
+        self._stock_dispatch_version = None
+        if guide_current is not None:
+            self._require_guide(operation, event, job_id, guide_current)
+            if job_start is not None:
+                raise RecordingError('ownership_unverified')
+            if operation in ('schedule', 'cancel'):
+                if (confirmed is not True or review is None or review.token != token or token != self._token
+                        or review.operation != operation or review.job_id != job_id
+                        or review.event is not event or review.current is not guide_current):
+                    raise RecordingError('confirmation_required')
+        elif operation == 'manual_schedule':
+            self._require_write(MANUAL_RECORD_CREATE)
+        elif operation in ('prepare', 'schedule', 'cancel'):
             self._require_write(RECORD_CANCEL if operation == 'cancel' else RECORD_CREATE)
+            if operation == 'schedule' and (stock_review is None or confirmed is not True
+                    or token != self._token or event is not self._event):
+                raise RecordingError('confirmation_required')
         if operation == "rollover" and (confirmed is not True or self._rollover_token is None
                                         or token != self._rollover_token):
             raise RecordingError("confirmation_required")  # no disk/network I/O
@@ -343,16 +492,19 @@ class RecordingWorker:
             self._token += 1  # invalidate any earlier preparation even if this one fails
             if not isinstance(event, Event):
                 raise RecordingError("invalid_airing")
-            metadata = self._metadata_factory(self.config)
-            metadata.verify_status()
-            self._check_open()
-            channels = metadata.public_channels()
-            self._check_open()
-            guide = metadata.guide_window(event.start, duration=1800)
-            self._check_open()
-            self._plan = selected_plan(channels, guide, self.config.namespace, event, self._clock())
+            version = _verified_version(self._client.verify_status())
+            reviewed_channel = None
+            if guide_current is not None:
+                if set(internal_jobs(self._client.jobs())) != set(public_jobs(self._client.public_jobs())):
+                    raise RecordingError('schema_unqualified')
+                self._plan = self._fresh_plan(event, version=version)
+                self._require_guide(operation, event, job_id, guide_current)
+                self._guide_review = _GuideReview('schedule', self._token, event, None, guide_current, version)
+            else:
+                self._plan, self._stock_review = self._fresh_stock_plan(event, version)
+                reviewed_channel = self._stock_review.channel
             self._event = event
-            return RecordingResult(operation, "prepared", self._token, event)
+            return RecordingResult(operation, "prepared", self._token, event, reviewed_channel=reviewed_channel)
         if operation == "abort":
             if self._active is None:
                 self._plan = self._event = None
@@ -365,6 +517,15 @@ class RecordingWorker:
                 raise RecordingError("confirmation_required")
             if self._active is not None or self._command is not None:
                 raise RecordingError("duplicate_blocked")
+            if guide_current is not None:
+                self._validate_guide_commit(review)
+            else:
+                self._require_version(self._client.verify_status(), stock_review.version)
+                plan, fresh_review = self._fresh_stock_plan(event, stock_review.version)
+                if fresh_review != stock_review or plan.binding_sha256 != self._plan.binding_sha256:
+                    raise RecordingError('invalid_airing')
+                self._require_write(RECORD_CREATE)
+                self._stock_dispatch_version = stock_review.version
             self._command = RecordingCommand(self._client, self._plan, clock=self._clock,
                                              checkpoint=self._checkpoint())
             # Durable reservation before even baseline reads; retained on all failures.
@@ -380,7 +541,7 @@ class RecordingWorker:
                         raise RecordingError('schema_unqualified')
                     self._storage_reconciled()
                 return RecordingResult(operation, "none", self._token, history_count=len(self._history))
-            self._client.verify_status()
+            status = self._client.verify_status()
             if operation == "cancel":
                 if type(self._plan) is ManualTimer:
                     self._client.client.require_manual_build()
@@ -398,13 +559,15 @@ class RecordingWorker:
                             or (body['Airing'].get('ProgramID'), body['Airing'].get('Time')) != (event.id, event.start)
                             or (self._event is not None and self._event != event)):
                         raise RecordingError("ownership_unverified")
+                if guide_current is not None:
+                    self._validate_guide_commit(review)
                 state = self._command.cancel_owned(confirmed=True)
             else:
                 state = self._command.reconcile()
         assert self._command is not None and self._plan is not None
         can_cancel = state == "owned"
         reason = None
-        job_id = None
+        requested_id, job_id = job_id, None
         if can_cancel:
             try:
                 job_id = self._command.private_checkpoint()["returned_id"]
@@ -445,10 +608,29 @@ class RecordingWorker:
         if state == 'owned' and type(self._plan) is RecordingPlan:
             body = self._plan.body()
             owned_airing = (body['Airing']['ProgramID'], body['Airing']['Time'])
+        if (guide_current is not None and operation == 'status' and can_cancel
+                and job_id == requested_id and self._event == event and owned_airing == (event.id, event.start)):
+            version = _verified_version(status)
+            self._require_guide_plan(event, version, cancelling=True)
+            self._require_guide(operation, event, job_id, guide_current)
+            self._token += 1
+            self._guide_review = _GuideReview('cancel', self._token, event, job_id, guide_current, version)
         return RecordingResult(operation, state, self._token, self._event, can_cancel,
                                history_count=len(self._history), cancel_ineligible_reason=reason,
                                owned_job_id=job_id, owned_airing=owned_airing,
                                owned_start=self._plan.body()['Time'] if job_id is not None else None)
+
+    def _validate_guide_commit(self, review):
+        if self._event != review.event or _verified_version(self._client.verify_status()) != review.version:
+            raise RecordingError('ownership_unverified')
+        self._require_guide_plan(review.event, review.version, cancelling=review.operation == 'cancel')
+        self._require_guide(review.operation, review.event, review.job_id, review.current)
+        self._guide_dispatch = review
+
+    def _require_guide_plan(self, event, version, *, cancelling):
+        plan = self._fresh_plan(event, version=version, cancelling=cancelling)
+        if plan.binding_sha256 != self._plan.binding_sha256:
+            raise RecordingError('invalid_airing')
 
     def _storage_reconciled(self):
         assert self._journal is not None
@@ -512,6 +694,9 @@ class RecordingWorker:
                         state, code = "blocked", "checkpoint_failed"
                     result = RecordingResult(intent[0], state, self._token, error=code,
                                              history_count=len(self._history))
+                finally:
+                    self._guide_dispatch = None
+                    self._stock_dispatch_version = None
                 with self._condition:
                     if not self._closed:
                         self._result = result

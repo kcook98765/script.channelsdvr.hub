@@ -1,16 +1,21 @@
 """Bounded plain-command mailbox; only its creating thread may drain it."""
 
+from __future__ import annotations
+
 from collections import deque
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from threading import Lock, get_ident
 from time import monotonic
+from typing import Optional, Tuple, Union
+
 from .ui_activation import ButtonActivation, ShortcutActivation
 
-Command = tuple[str, int | ButtonActivation | ShortcutActivation | None]
+Command = Tuple[str, Optional[Union[int, ButtonActivation, ShortcutActivation]]]
 GUIDE_BURST_LIMIT = 4
 GUIDE_DIRECTION_MAX_AGE = 0.15
+CONFIRMATION_INPUT_QUIET = 0.6
 
 
 @dataclass(eq=False)
@@ -47,9 +52,13 @@ class UiDispatcher:
         self._active_revision: int | None = None
         self._dispatch_pending = 0
         self._playback_input: PlaybackInput | None = None
+        self._guide_recording_input = None
+        self._guide_recording_armed = False
         self._live_review_input: PlaybackInput | None = None
         self._input_epoch = 0
         self._modal_depth = 0
+        self._matrix_review_active = False
+        self._matrix_activation_until = None
 
     def assert_owner(self) -> None:
         if get_ident() != self._owner:
@@ -72,7 +81,8 @@ class UiDispatcher:
             # Even a full-mailbox input invalidates a pending playback intent.
             # No GUI, domain command cancellation or SDK work on posting threads.
             self._revision += 1
-            if self._closed or (self._modal_depth and command[0] != 'initialize'):
+            if (self._closed or (self._modal_depth and command[0] != 'initialize')
+                    or (command[0] in ('click', 'chrome') and self._fence_matrix_repeat())):
                 self._dropped += 1
                 return False
             kind, value = command
@@ -126,14 +136,83 @@ class UiDispatcher:
     def note_raw_activation(self) -> None:
         """Ignore a raw companion as a command but revoke an armed live review."""
         with self._lock:
-            if self._live_review_input is not None and self._playback_input is self._live_review_input:
+            self._fence_matrix_repeat()
+            if (self._matrix_review_active or self._guide_recording_armed or
+                    (self._live_review_input is not None and self._playback_input is self._live_review_input)):
                 self._revision += 1
+
+    def _fence_matrix_repeat(self):
+        if self._matrix_activation_until is None:
+            return False
+        now = self._clock()
+        if now >= self._matrix_activation_until:
+            self._matrix_activation_until = None
+            return False
+        self._matrix_activation_until = now + CONFIRMATION_INPUT_QUIET
+        return True
+
+    @contextmanager
+    def matrix_confirmation_input(self):
+        """Revoke consent on parent input and fence activation bursts after close."""
+        self.assert_owner()
+        with self._lock:
+            if not self._modal_depth or self._closed or self._matrix_review_active:
+                raise RuntimeError('Matrix input fence requires an active modal')
+            revision = self._revision
+            self._matrix_review_active = True
+
+        def current():
+            self.assert_owner()
+            with self._lock:
+                return not self._closed and revision == self._revision
+
+        try:
+            yield current
+        finally:
+            with self._lock:
+                self._matrix_review_active = False
+                self._matrix_activation_until = self._clock() + CONFIRMATION_INPUT_QUIET
 
     def fence_input(self):
         self.assert_owner()
         with self._lock:
             self._input_epoch += 1
             self._guide_burst = None
+            self._guide_recording_input = None
+            self._guide_recording_armed = False
+
+    def capture_guide_recording_input(self):
+        """Bind the Guide review to the activating input across worker and modal steps."""
+        self.assert_owner()
+        with self._lock:
+            active = self._active_revision
+            if (self._closed or self._commands or self._dispatch_pending > int(active is not None)
+                    or (active is not None and active != self._revision)):
+                return None
+            revision, lease = self._revision, object()
+            self._guide_recording_input = lease
+            self._guide_recording_armed = False
+
+        def current():
+            # Also checked on the serial worker. Never call Kodi under this lock.
+            with self._lock:
+                return (not self._closed and self._guide_recording_input is lease
+                        and self._revision == revision)
+
+        return current
+
+    def arm_guide_recording_input(self):
+        self.assert_owner()
+        with self._lock:
+            # The initiating click can have a native raw Select companion.
+            # Once the worker result is ready, raw activations also revoke.
+            self._guide_recording_armed = self._guide_recording_input is not None
+
+    def release_guide_recording_input(self):
+        self.assert_owner()
+        with self._lock:
+            self._guide_recording_input = None
+            self._guide_recording_armed = False
 
     def startup_idle(self) -> bool:
         """Already-posted input gets a turn before a delayed startup redirect."""

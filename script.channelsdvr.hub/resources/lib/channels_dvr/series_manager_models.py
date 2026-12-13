@@ -1,9 +1,12 @@
 """General Series plans and private frozen projections. No I/O or Kodi imports."""
-from dataclasses import dataclass, field
+
+from __future__ import annotations
+
 from typing import Literal
 import hashlib
 import json
 
+from .python_compat import dataclass, field
 from .series_models import RuleSnapshot, MAPS, Provenance, canonical, identity, text, pass_family
 from .pass_http import conditions, series_text
 from .programme_pass_commands import FLAGS, inactive, owner_reference

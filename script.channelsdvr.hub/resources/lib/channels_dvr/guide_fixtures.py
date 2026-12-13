@@ -5,6 +5,8 @@ Any input cancels it; replacing the guide/view/session or closing rejects late
 ticks. This is a fixed fixture exercise, not a caller-supplied command executor.
 """
 
+from __future__ import annotations
+
 from dataclasses import dataclass, replace
 
 from .guide import GuideController, Selection

@@ -4,6 +4,8 @@ No redirects, proxies, retries, media or rule/job mutations. Read deadlines are
 checked between read1 calls; a single DNS/socket operation can overrun wall time.
 """
 
+from __future__ import annotations
+
 import hashlib
 import json
 import re

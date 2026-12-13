@@ -5,6 +5,9 @@ Mutation wire is checkpointed before media/status/JSON/deadline refusal; decoded
 valid returned identity is checkpointed before DTO qualification. Invalid identity
 data remains losslessly in wire, never becomes a route or resemblance lookup.
 """
+
+from __future__ import annotations
+
 import base64
 import json
 import re

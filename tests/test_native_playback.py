@@ -221,7 +221,7 @@ class MetadataTransport(unittest.TestCase):
         responses = [status(), Response(FILE), Response(EPISODES), status()]
         opener = Opener(responses)
         descriptor = PlaybackMetadataClient(CONFIG, opener=opener).prepare(selection(), 'attempt')
-        self.assertEqual([r[0].removeprefix(ORIGIN) for r in opener.requests],
+        self.assertEqual([r[0][len(ORIGIN):] if r[0].startswith(ORIGIN) else r[0] for r in opener.requests],
             ['/status', '/dvr/files/file-A?raw=false', '/api/v1/episodes?source=recordings', '/status'])
         self.assertTrue(all(r[1] == 'GET' and 0 < r[2] <= 5 for r in opener.requests))
         self.assertTrue(all(r.closed for r in responses))

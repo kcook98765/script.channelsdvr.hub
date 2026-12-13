@@ -355,7 +355,7 @@ class ArchitectureTests(unittest.TestCase):
 
     def test_artwork_ast_has_no_runtime_io_platform_decoder_or_worker_imports(self):
         lib = ROOT / 'script.channelsdvr.hub/resources/lib/channels_dvr'
-        allowed = {'dataclasses', 'types', 'typing', 'models', 're', 'urllib.parse',
+        allowed = {'__future__', 'dataclasses', 'types', 'typing', 'models', 're', 'urllib.parse',
                    'artwork', 'artwork_refs', 'guide_render', 'ui_text', 'programme_scope_ui',
                    'recording_thumbnail'}
         for name in ('artwork.py', 'artwork_refs.py', 'artwork_ui.py'):
@@ -368,8 +368,8 @@ class ArchitectureTests(unittest.TestCase):
                 if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
                     self.assertNotIn(node.func.id, ('open', 'eval', 'exec', '__import__'))
 
-    def test_manifest_runtime_dependencies_unchanged(self):
+    def test_manifest_uses_only_the_matrix_compatible_kodi_dependency(self):
         import xml.etree.ElementTree as ET
         root = ET.parse(ROOT / 'script.channelsdvr.hub/addon.xml').getroot()
         self.assertEqual([(n.get('addon'), n.get('version')) for n in root.findall('requires/import')],
-                         [('xbmc.python', '3.0.1')])
+                         [('xbmc.python', '3.0.0')])

@@ -1,4 +1,7 @@
 """Display-only Other Times evidence from a single bounded XMLTV response."""
+
+from __future__ import annotations
+
 import calendar
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone

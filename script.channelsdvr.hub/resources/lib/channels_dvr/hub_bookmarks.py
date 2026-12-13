@@ -1,12 +1,15 @@
 """Pure Hub bookmark schema and startup policy. No settings, paths or I/O."""
 
+from __future__ import annotations
+
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import field
 from enum import Enum
 import json
 import re
 from typing import TYPE_CHECKING
 
+from .python_compat import dataclass
 from .library import MODE_LABELS, SORT_LABELS
 from .models import ChannelKey
 from .newbuild_compatibility import PROFILE_BINDING_ANCHOR_V1, profile_binding

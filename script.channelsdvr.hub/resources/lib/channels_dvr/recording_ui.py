@@ -1,11 +1,14 @@
 """Owner-only explicit DEV recording dialogs; worker owns HTTP and private I/O."""
 
-from dataclasses import dataclass
+from __future__ import annotations
+
+from dataclasses import dataclass, replace
+from typing import Callable
 
 import xbmcgui
 import xbmcvfs
 
-from .event_details_ui import event_start, frame_context, recording_scope
+from .event_details_ui import event_start, frame_context, recording_scope, selected_text
 from .guide_recording import RecordingAction, recording_action
 from .models import Event, Job
 from .pass_browser import display_text
@@ -13,12 +16,13 @@ from .pass_ui import PassPreviewUI, _programme_scope
 from .recording_worker import RecordingResult, RecordingWorker
 from .operation_storage import normalize_profile
 from .ui_text import FALLBACK, text
-from dataclasses import replace
-from .dvr_write_controls import RECORD_CREATE, RECORD_CANCEL, PASS_CREATE, PASS_REMOVE
+from .dvr_write_controls import (GUIDE_RECORD_CANCEL, GUIDE_RECORD_CREATE, MANUAL_RECORD_CREATE, RECORD_CREATE,
+                                 RECORD_CANCEL, PASS_CREATE, PASS_REMOVE)
+from .kodi_compat import default_no_button
 from .guide_pass_review import review_pass_cancellation
 from .ui_operation_errors import error_message, state_label, uncertainty
 from .ui_menu import command
-from .ui_modal import dialog_for
+from .ui_modal import dialog_for, guarded_confirmation
 from .ui_routes import presentation_scope
 
 
@@ -28,6 +32,7 @@ class PaneRequest:
     event: Event
     anchor: object
     action: RecordingAction
+    guide_current: Callable[[], bool] | None = None
 
 
 @dataclass(frozen=True)
@@ -51,6 +56,7 @@ class RecordingUI:
         self._pane_request = None
         self._owned_result = None
         self._scheduled_cancel: ScheduledCancel | None = None
+        self._guide_input_claimed = False
         self.preview = PassPreviewUI(self)
 
     def t(self, key, **values):
@@ -73,10 +79,31 @@ class RecordingUI:
         self._prepare_context = None
         self._pane_request = self._owned_result = None
         self._scheduled_cancel = None
+        self._release_guide_input()
         self.preview.close()
         if self.worker is not None:
             self.worker.close()  # signal only; never RecordingCommand.close()
             self.worker = None
+
+    def _release_guide_input(self):
+        if self._guide_input_claimed:
+            self.window._dispatcher.release_guide_recording_input()
+            self._guide_input_claimed = False
+
+    def _guide_key(self, key):
+        if getattr(self.window, '_matrix_confirmation', False) is True:
+            return GUIDE_RECORD_CREATE if key == RECORD_CREATE else GUIDE_RECORD_CANCEL
+        return key
+
+    def _claim_guide_input(self, key):
+        w = self.window
+        policy = w._dvr_write_policy
+        grant = policy.guide_grant(key)
+        input_current = w._dispatcher.capture_guide_recording_input() if grant is not None else None
+        if input_current is None:
+            return None
+        self._guide_input_claimed = True
+        return lambda: input_current() and policy.guide_grant(key) is grant
 
     def _current_config(self):
         w = self.window
@@ -128,13 +155,19 @@ class RecordingUI:
         if event.start <= now:
             return RecordingAction()
         config = self._current_config()
-        if config is None:
+        create_key, cancel_key = self._guide_key(RECORD_CREATE), self._guide_key(RECORD_CANCEL)
+        if config is None or (create_key == GUIDE_RECORD_CREATE
+                              and (w._route.parent is not None or w._guide_runtime._mode is not None)):
             return RecordingAction()
         data = w._current_data()
         jobs = None if data.loading or data.stale else session.jobs()
         owned = self._owned_result if self.worker is not None and self.worker.config == config else None
         action = recording_action(event, jobs, now,
-                                  create_allowed=w._dvr_write_policy.allows(RECORD_CREATE), owned=owned)
+                                  create_allowed=w._dvr_write_policy.allows(create_key), owned=owned)
+        if (cancel_key == GUIDE_RECORD_CANCEL and action.job_id is not None
+                and (owned is None or owned.event != event or owned.owned_job_id != action.job_id
+                     or not owned.can_cancel)):
+            return RecordingAction()
         if (allow_series and event is not None and event.facts.kind == 'series'
                 and action.job_id is None and not action.reason and w._dvr_write_policy.allows(PASS_CREATE)):
             return replace(action, enabled=True)
@@ -149,7 +182,9 @@ class RecordingUI:
         action = self.pane_action(event)
         if event is None or not action.enabled:
             return
-        if event.facts.kind == 'series' and action.job_id is None and not action.reason:
+        create_key, cancel_key = self._guide_key(RECORD_CREATE), self._guide_key(RECORD_CANCEL)
+        matrix = create_key == GUIDE_RECORD_CREATE
+        if not matrix and event.facts.kind == 'series' and action.job_id is None and not action.reason:
             episode = self.pane_action(event, allow_series=False)
             options = []
             if episode.enabled and w.dvr_write_allowed(RECORD_CREATE):
@@ -177,25 +212,41 @@ class RecordingUI:
         if action.reason and action.reason != 'guide_record_scope_unverified':
             dialog_for(w, xbmcgui).ok(self.t('recording'), self.t(action.reason))
             return
-        if review_pass_cancellation(w, xbmcgui, event, action, self._current_config()):
+        if not matrix and review_pass_cancellation(w, xbmcgui, event, action, self._current_config()):
             return
-        if action.job_id is not None and not w.dvr_write_allowed(RECORD_CANCEL):
+        if action.job_id is not None and not w.dvr_write_allowed(cancel_key):
             dialog_for(w, xbmcgui).ok(self.t('recording'), self.t('dvr_operation_disabled'))
             return
         operation = 'status' if action.job_id is not None or action.reason else 'prepare'
-        if operation == 'prepare' and not w.dvr_write_allowed(RECORD_CREATE):
+        if operation == 'prepare' and not w.dvr_write_allowed(create_key):
             dialog_for(w, xbmcgui).ok(self.t('recording'), self.t('dvr_operation_disabled'))
+            return
+        if matrix and (self._guide_input_claimed or (operation == 'status' and action.job_id is None)):
             return
         worker = self._get_worker()
         if worker is None:
             return
         anchor = w._chrome.selection
         context = frame_context(w) if operation == 'prepare' else None
-        if worker.submit(operation, event=event):
-            self._pane_request = PaneRequest(operation, event, anchor, action)
+        admission = None
+        options = {}
+        if matrix:
+            admission = self._claim_guide_input(create_key if operation == 'prepare' else cancel_key)
+            if admission is None:
+                return
+            options['guide_current'] = admission
+            if operation == 'status':
+                options['job_id'] = action.job_id
+        pane = PaneRequest(operation, event, anchor, action, admission)
+        if matrix and (not self._pane_current(pane, worker) or self.pane_action(event) != action):
+            self._release_guide_input()
+            return
+        if worker.submit(operation, event=event, **options):
+            self._pane_request = pane
             self._prepare_context = context
             self._presentation = presentation_scope(w)
         else:
+            self._release_guide_input()
             dialog_for(w, xbmcgui).ok(self.t('recording'), self.t('pending_operation'))
 
     def request_pass_check(self):
@@ -221,7 +272,17 @@ class RecordingUI:
         return (self.worker is worker and self._current_config() == worker.config
                 and w.view == 'Guide' and w._chrome.guide_region == 'pane' and w._owns_playback_foreground()
                 and w._chrome.selection_current(pane.anchor)
-                and w.selected_indexed_event() is pane.event)
+                and w.selected_indexed_event() is pane.event
+                and (pane.guide_current is None or (w._matrix_confirmation is True and pane.guide_current())))
+
+    def _confirm_pane(self, heading, message, current):
+        try:
+            if self._guide_input_claimed:
+                self.window._dispatcher.arm_guide_recording_input()
+            confirm = guarded_confirmation(xbmcgui, dialog_for(self.window, xbmcgui), matrix_deny_repeat=True)
+            return confirm is not None and current() and confirm(heading, message) is True and current()
+        except Exception:
+            return False
 
     def _pane_status(self, pane, worker, result):
         w = self.window
@@ -233,9 +294,11 @@ class RecordingUI:
                      else 'guide_record_scope_unverified')
             dialog.ok(self.t('recording'), self.t(label))
             return
-        if (self.pane_action(pane.event) != pane.action or result.state != 'owned'
+        matrix = pane.guide_current is not None
+        if (result.operation != 'status' or result.state != 'owned'
                 or result.owned_job_id != pane.action.job_id
-                or result.owned_airing != (pane.event.id, pane.event.start) or result.error):
+                or result.owned_airing != (pane.event.id, pane.event.start) or result.error
+                or (matrix and (result.event != pane.event or result.owned_start != pane.event.start))):
             dialog.ok(self.t('recording'), self.t('guide_record_ownership_unverified'))
             return
         if not result.can_cancel:
@@ -246,56 +309,77 @@ class RecordingUI:
                 body += '\n' + self.t('cancel_reason', reason=self.t('cancel_' + reason))
             dialog.ok(self.t('recording'), body)
             return
-        if not w.dvr_write_allowed(RECORD_CANCEL):
+        key = GUIDE_RECORD_CANCEL if matrix else RECORD_CANCEL
+        if not w.dvr_write_allowed(key):
             dialog.ok(self.t('recording'), self.t('dvr_operation_disabled'))
             return
-        confirmed = dialog.yesno(self.t('cancel_question'), self.t('guide_record_cancel_confirm',
-            title=display_text(pane.event.title, 80, w.strings) or self.t('untitled'),
-            start=self._confirm_start(pane.event)), defaultbutton=xbmcgui.DLG_YESNO_NO_BTN)
-        if (confirmed is True and self._pane_current(pane, worker)
-                and self.pane_action(pane.event) == pane.action and w.dvr_write_allowed(RECORD_CANCEL)):
+        def current():
+            return (w.dvr_write_allowed(key) and self._pane_current(pane, worker)
+                    and self.pane_action(pane.event) == pane.action)
+
+        if not current():
+            return
+        try:
+            message = self.t('guide_record_cancel_confirm',
+                title=display_text(pane.event.title, 80, w.strings) or self.t('untitled'),
+                start=self._confirm_start(pane.event))
+            if matrix:
+                message += '\n\n' + selected_text(w, pane.event)
+        except Exception:
+            return
+        if self._confirm_pane(self.t('cancel_question'), message, current):
+            options = {'guide_current': pane.guide_current} if matrix else {}
             if worker.submit('cancel', token=result.token, confirmed=True,
-                             event=pane.event, job_id=pane.action.job_id):
-                self._pane_request = PaneRequest('cancel', pane.event, pane.anchor, pane.action)
+                             event=pane.event, job_id=pane.action.job_id, **options):
+                self._pane_request = replace(pane, operation='cancel')
             else:
                 dialog.ok(self.t('recording'), self.t('pending_operation'))
 
     def request(self, schedule: bool) -> None:
-        self.window._dispatcher.assert_owner()
-        if schedule and not self.window.dvr_write_allowed(RECORD_CREATE):
-            dialog_for(self.window, xbmcgui).ok(self.t('recording'), self.t('dvr_operation_disabled'))
+        w = self.window
+        w._dispatcher.assert_owner()
+        if schedule and not w._owns_playback_foreground():
             return
-        event = self.window.selected_indexed_event() if self.window.view == "Guide" else None
-        if schedule and event is None:
-            dialog_for(self.window, xbmcgui).ok(self.t('recording'), self.t('future_selection'))
+        if schedule and not w.dvr_write_allowed(RECORD_CREATE):
+            dialog_for(w, xbmcgui).ok(self.t('recording'), self.t('dvr_operation_disabled'))
             return
+        event = w.selected_indexed_event() if w.view == "Guide" else None
+        if schedule:
+            data = w._current_data()
+            if event is None or not data.can_browse or data.loading or data.stale or w._live_session.loading:
+                dialog_for(w, xbmcgui).ok(self.t('recording'), self.t('future_selection'))
+                return
         worker = self._get_worker()
         if worker is None:
             return
-        if schedule and (event is None or not self.window._current_data().can_browse
-                         or self.window._live_session.loading):
-            dialog_for(self.window, xbmcgui).ok(self.t('recording'), self.t('future_selection'))
-            return
-        context = frame_context(self.window) if schedule else None
+        context = frame_context(w) if schedule else None
         if not worker.submit("prepare" if schedule else "status", event=event):
-            dialog_for(self.window, xbmcgui).ok(self.t('recording'), self.t('pending_operation'))
+            dialog_for(w, xbmcgui).ok(self.t('recording'), self.t('pending_operation'))
         else:
-            self._presentation = presentation_scope(self.window)
+            self._presentation = presentation_scope(w)
             if schedule:
                 self._prepare_context = context
 
-    def request_manual(self, timer, channel) -> None:
-        self.window._dispatcher.assert_owner()
-        if not self.window.dvr_write_allowed(RECORD_CREATE):
-            dialog_for(self.window, xbmcgui).ok(self.t('recording'), self.t('dvr_operation_disabled'))
+    def request_manual(self, timer, channel, *, current) -> None:
+        w = self.window
+        w._dispatcher.assert_owner()
+        if not current():
+            return
+        if not w.dvr_write_allowed(MANUAL_RECORD_CREATE):
+            dialog_for(w, xbmcgui).ok(self.t('recording'), self.t('dvr_operation_disabled'))
             return
         worker = self._get_worker()
-        if worker is None:
+        if worker is None or not current() or not w.dvr_write_allowed(MANUAL_RECORD_CREATE):
             return
-        if worker.submit("manual_schedule", timer=timer, channel=channel, confirmed=True):
-            self._presentation = presentation_scope(self.window)
+        try:
+            submitted = worker.submit("manual_schedule", timer=timer, channel=channel, confirmed=True)
+        except Exception:
+            self.close()
+            return
+        if submitted is True:
+            self._presentation = presentation_scope(w)
         else:
-            dialog_for(self.window, xbmcgui).ok(self.t('recording'), self.t('pending_operation'))
+            dialog_for(w, xbmcgui).ok(self.t('recording'), self.t('pending_operation'))
 
     def scheduled_cancel_job(self):
         w, worker, receipt = self.window, self.worker, self._owned_result
@@ -341,7 +425,7 @@ class RecordingUI:
             return
         answer = dialog.yesno(self.t('cancel_question'), self.t('guide_record_cancel_confirm',
             title=display_text(job.title, 80, w.strings) or self.t('untitled'),
-            start=w.time_display.stamp(job.start)), defaultbutton=xbmcgui.DLG_YESNO_NO_BTN)
+            start=w.time_display.stamp(job.start)), defaultbutton=default_no_button(xbmcgui))
         if answer is True and current() and self.scheduled_cancel_job() is job:
             if worker.submit('cancel', token=result.token, confirmed=True, job_id=job.id, job_start=job.start):
                 self._scheduled_cancel = review
@@ -356,7 +440,8 @@ class RecordingUI:
                 and self._prepare_context is not None
                 and frame_context(self.window) == self._prepare_context
                 and self.window.view == 'Guide' and event is not None
-                and self.window.selected_indexed_event() == event)
+                and self.window._owns_playback_foreground()
+                and self.window.selected_indexed_event() is event)
 
     def poll(self) -> None:
         self.window._dispatcher.assert_owner()
@@ -376,6 +461,7 @@ class RecordingUI:
         if self.window.view == 'DVR':
             self.window._paint_pending = True
         if self._presentation is not presentation_scope(self.window):
+            self._release_guide_input()
             if result.operation == 'prepare':
                 self._prepare_context = None
                 if result.state == 'prepared' and not worker.submit('abort') and pane is None:
@@ -389,13 +475,18 @@ class RecordingUI:
             elif pane.operation in ('schedule', 'cancel') and result.state in ('owned', 'cancelled') and not result.error:
                 if self._pane_current(pane, worker):
                     if pane.operation == 'cancel':
-                        self._present(worker, result)
+                        if pane.guide_current is not None:
+                            dialog_for(self.window, xbmcgui).ok(self.t('recording'), self.t('cancelled_saved'))
+                        else:
+                            self._present(worker, result)
                     else:
                         dialog_for(self.window, xbmcgui).ok(self.t('recording'), self.t('guide_record_saved'))
             elif self._pane_current(pane, worker) or result.state == 'prepared':
                 self._present(worker, result, pane=pane)
         else:
             self._present(worker, result)
+        if self._pane_request is None:
+            self._release_guide_input()
         if result.operation == 'prepare':
             self._prepare_context = None
         if (self.window.view == 'Guide' and self.window._chrome.guide_region == 'pane'
@@ -404,10 +495,19 @@ class RecordingUI:
 
     def _present(self, worker: RecordingWorker, result: RecordingResult, *, pane=None) -> None:
         if result.state == "prepared" and result.error is None:
+            if pane is not None and pane.guide_current is not None:
+                self._present_matrix_prepare(worker, result, pane)
+                return
             def current():
-                return self._prepared_current(worker, result.event) and (
-                    pane is None or (self._pane_current(pane, worker)
-                                     and self.pane_action(pane.event) == pane.action))
+                if (not self._prepared_current(worker, result.event)
+                        or (pane is not None and (not self._pane_current(pane, worker)
+                            or self.pane_action(pane.event) != pane.action))):
+                    return False
+                channel = self.window.guide.channel(result.event.channel)
+                reviewed = result.reviewed_channel
+                return (channel is not None and reviewed is not None
+                        and (channel.key, channel.number, channel.name, channel.source_name)
+                        == (reviewed.key, reviewed.number, reviewed.name, reviewed.source_name))
 
             def discard():
                 if not worker.submit('abort') and pane is None:
@@ -438,7 +538,8 @@ class RecordingUI:
             try:
                 confirmed = dialog_for(self.window, xbmcgui).yesno(
                     self.t('schedule_question'), self.t('schedule_confirm',
-                        title=display_text(result.event.title, 80, getattr(self.window, 'strings', FALLBACK)) or self.t('untitled'), start=self._confirm_start(result.event)))
+                        title=display_text(result.event.title, 80, getattr(self.window, 'strings', FALLBACK)) or self.t('untitled'), start=self._confirm_start(result.event)),
+                    defaultbutton=default_no_button(xbmcgui))
             except Exception:
                 if pane is None:
                     self.close()
@@ -451,7 +552,7 @@ class RecordingUI:
                 else:
                     discard()
             elif confirmed is True and self.window.dvr_write_allowed(RECORD_CREATE):
-                if worker.submit("schedule", token=result.token, confirmed=True):
+                if worker.submit("schedule", event=result.event, token=result.token, confirmed=True):
                     if pane is not None:
                         self._pane_request = PaneRequest('schedule', pane.event, pane.anchor, pane.action)
                 elif pane is None:
@@ -499,8 +600,10 @@ class RecordingUI:
             elif choice == 'status' and self.worker is worker and self._current_config() == worker.config:
                 worker.submit("status")
         elif result.state == "cancelled" and result.error is None:
-            choice = self._choose(self.t('cancelled_saved'),
-                (('rollover', self.t('rollover')), ('history', self.t('archived_count', count=result.history_count))))
+            entries = (('history', self.t('archived_count', count=result.history_count)),)
+            if default_no_button(xbmcgui) is not None:
+                entries = (('rollover', self.t('rollover')), *entries)
+            choice = self._choose(self.t('cancelled_saved'), entries)
             if choice == 'rollover' and self.worker is worker and self._current_config() == worker.config:
                 confirmed = dialog_for(self.window, xbmcgui).yesno(
                     self.t('rollover_question'), self.t('rollover_confirm'))
@@ -519,3 +622,27 @@ class RecordingUI:
             if result.state == 'owned' and reason in reasons:
                 body += '\n' + self.t('cancel_reason', reason=self.t('cancel_' + reason))
             self._show(self.t('recording_status_title'), body + '\n' + self.t('archived_count', count=result.history_count))
+
+    def _present_matrix_prepare(self, worker, result, pane):
+        w = self.window
+
+        def current():
+            return (w.dvr_write_allowed(GUIDE_RECORD_CREATE)
+                    and result.operation == 'prepare' and result.event is pane.event
+                    and self._prepared_current(worker, result.event) and self._pane_current(pane, worker)
+                    and self.pane_action(pane.event) == pane.action)
+
+        message = None
+        if current():
+            try:
+                message = self.t('schedule_confirm',
+                    title=display_text(pane.event.title, 80, w.strings) or self.t('untitled'),
+                    start=self._confirm_start(pane.event)) + '\n\n' + selected_text(w, pane.event)
+            except Exception:
+                dialog_for(w, xbmcgui).ok(self.t('recording'), self.t('recording_scope_failed'))
+        if (message is not None and self._confirm_pane(self.t('schedule_question'), message, current)
+                and worker.submit('schedule', event=pane.event, token=result.token, confirmed=True,
+                                  guide_current=pane.guide_current)):
+            self._pane_request = replace(pane, operation='schedule')
+        else:
+            worker.submit('abort')

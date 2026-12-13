@@ -5,11 +5,13 @@ snapshot was accepted. Listing health is independent of retained data and the
 result limit. Neither a hit nor its identity is admission to open or act on it.
 """
 
+from __future__ import annotations
+
 from dataclasses import dataclass, replace
 from enum import Enum
 from heapq import nsmallest
 from itertools import islice
-from typing import Callable, Generic, Iterator, TypeAlias, TypeVar
+from typing import Callable, Generic, Iterator, Tuple, TypeVar, Union
 
 from .browser import recording_key
 from .models import ChannelKey, Job, Recording
@@ -105,7 +107,7 @@ class PassId:
     pass_id: str
 
 
-SearchId: TypeAlias = ProgrammeId | RecordingId | ScheduledId | PassId
+SearchId = Union[ProgrammeId, RecordingId, ScheduledId, PassId]
 
 
 @dataclass(frozen=True)
@@ -140,7 +142,7 @@ class SearchResults:
         return next((hit for group in self.groups for hit in group.hits if hit.id == identity), None)
 
 
-_Entry: TypeAlias = tuple[SearchHit, str, tuple[int, str, tuple[str, ...]]]
+_Entry = Tuple[SearchHit, str, Tuple[int, str, Tuple[str, ...]]]
 
 
 def _recording(source: str, record: Recording) -> _Entry:

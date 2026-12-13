@@ -7,6 +7,7 @@ import xbmcgui
 from .pass_browser import display_text
 from .pass_studio import MAX_PICKER_CHANNELS, MAX_PREVIEW_ROWS, PAGE_SIZE, LoadedGuide, PassForm
 from .ui_menu import command
+from .kodi_compat import confirm_discard, default_no_button
 from .ui_modal import modal_call
 
 RULES = (100, 101, 102, 103)
@@ -181,8 +182,9 @@ class PassStudioDialog(xbmcgui.WindowXMLDialog):
             self._refresh()
 
     def _cancel(self):
-        if self.form == self.initial or self.dialog.yesno(self._studio('discard'), self._studio('discard_text'),
-                                                        defaultbutton=self.default_no) is True:
+        if self.form == self.initial or confirm_discard(
+                self.dialog, self.default_no, self._studio('discard'), self._studio('discard_text'),
+                self.t('no'), self.t('yes')):
             self.close()
 
     def onClick(self, control_id):
@@ -234,7 +236,7 @@ def open_editor(w, gui, form):
     dialog = PassStudioDialog('PassStudio.xml', w.path, 'Default', '1080i', form=form,
                               guide=guide, timestamp=w.time_display,
                               translate=w.t, strings=w.strings, dialog=gui.Dialog(),
-                              default_no=gui.DLG_YESNO_NO_BTN)
+                              default_no=default_no_button(gui))
     try:
         modal_call(w, dialog.doModal)
         if dialog.failed or not dialog.initialized or not dialog.finished:

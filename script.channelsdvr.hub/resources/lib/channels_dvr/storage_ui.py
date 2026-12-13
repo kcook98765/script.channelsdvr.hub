@@ -1,4 +1,7 @@
 """Owner-only dialogs and a serial SQLite worker; no settings or backend access."""
+
+from __future__ import annotations
+
 from dataclasses import dataclass, field
 import secrets
 import threading
@@ -7,6 +10,7 @@ from .operation_storage import OperationStore, Scope, StorageError, normalize_pr
 from .storage_migration import summaries
 from .ui_text import FALLBACK, text
 from .ui_operation_errors import state_label
+from .kodi_compat import default_no_button
 from .ui_modal import dialog_for
 from .ui_routes import presentation_scope
 
@@ -186,14 +190,15 @@ class StorageUI:
         elif action == 'refresh':
             worker.submit('status')
         elif action is not None:
-            if dialog.yesno(title,self.t('storage_exclusive'),defaultbutton=xbmcgui.DLG_YESNO_NO_BTN) is not True:
+            default_no = default_no_button(xbmcgui)
+            if dialog.yesno(title,self.t('storage_exclusive'),defaultbutton=default_no) is not True:
                 return
             if self.window._closed or self.worker is not worker:
                 return
             warning = 'storage_import_warning' if action == 'import' else 'storage_reconcile_warning'
             message = (self.t('series_recover')+'\n'+self.t('storage_local_warning')+'\n'+self.t('status_read')
                        +'\n'+self.t('controls_blocked')) if action is Scope.SERIES else self.t(warning)
-            if dialog.yesno(title,message,defaultbutton=xbmcgui.DLG_YESNO_NO_BTN) is not True:
+            if dialog.yesno(title,message,defaultbutton=default_no) is not True:
                 return
             if self.window._closed or self.worker is not worker:
                 return

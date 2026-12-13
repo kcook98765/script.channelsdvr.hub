@@ -1,7 +1,9 @@
 """Bounded, explicitly identity-gated Channels metadata reads (stdlib only)."""
 
+from __future__ import annotations
+
 from email.message import Message
-from dataclasses import dataclass, field
+from dataclasses import field
 import ipaddress
 import json
 import math
@@ -11,6 +13,7 @@ from typing import Protocol, cast
 from urllib.error import HTTPError
 from urllib.parse import urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
+from .python_compat import dataclass
 from .newbuild_compatibility import parse_build, version_admitted
 from .guide_limits import valid_duration
 
@@ -110,7 +113,9 @@ def _origin(value: str) -> str:
                 raise ValueError
             host = "[" + ipaddress.IPv6Address(host).compressed + "]"
         else:
-            host = host.encode("idna").decode("ascii").lower().removesuffix(".")
+            host = host.encode("idna").decode("ascii").lower()
+            if host.endswith("."):
+                host = host[:-1]
             if not host or len(host) > 253:
                 raise ValueError
             for label in host.split("."):

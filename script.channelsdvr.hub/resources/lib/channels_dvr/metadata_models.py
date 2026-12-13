@@ -5,6 +5,8 @@ contracts, not live qualification. Epoch values are seconds, without unit guessi
 Warnings and count keys are static codes; input values only enter model fields.
 """
 
+from __future__ import annotations
+
 from dataclasses import dataclass, replace
 import math
 from typing import Generic, TypeVar, cast
@@ -30,7 +32,7 @@ class MetadataBatch(Generic[T]):
 def _object(value: object) -> dict[str, object]:
     if not isinstance(value, dict):
         raise ValueError("invalid_object")
-    return cast(dict[str, object], value)
+    return cast("dict[str, object]", value)
 
 
 def _text(value: object, *, required: bool = False) -> str:

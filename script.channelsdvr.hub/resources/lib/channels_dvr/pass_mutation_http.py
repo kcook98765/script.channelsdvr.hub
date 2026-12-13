@@ -4,6 +4,8 @@ No retries/proxies/redirects. Finite budget, bytes and cooperative read deadline
 a single DNS/socket call can still overrun wall time. No update/pause/job routes.
 """
 
+from __future__ import annotations
+
 import json
 import re
 import threading

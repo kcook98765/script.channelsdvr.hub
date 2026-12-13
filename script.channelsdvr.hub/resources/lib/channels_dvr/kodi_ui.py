@@ -4,6 +4,8 @@ Callbacks only enqueue plain commands; the script loop owns all GUI work.
 The pool grows to the high-water visible cell count, never the guide horizon.
 """
 
+from __future__ import annotations
+
 import os
 from collections.abc import Sequence
 from time import monotonic, perf_counter, time
@@ -14,7 +16,8 @@ import xbmcgui
 
 from .browser import Row, scheduled_rows
 from .dvr_ui import DvrUI, PassRows
-from .dvr_write_controls import WRITE_KEYS, DvrWritePolicy
+from .dvr_write_controls import WRITE_KEYS, gui_policy
+from .kodi_compat import connection_host, default_no_button, matrix_confirmation_available, no_native_modal
 from .event_details_ui import show_event_details
 from .guide import GuideController, Selection
 from .guide_runtime import GuideRuntime, display_repository
@@ -64,7 +67,6 @@ from .ui_chrome import CONTENT, BACK, CONTEXT, DOWN, LEFT, NAV_BACK, RIGHT, UP, 
 
 
 # Kodi 21.3 GetTopmostModalDialog returns WINDOW_INVALID when no modal is active.
-_OMEGA_NO_MODAL = 9999
 
 
 class SettingsProtocol(Protocol):
@@ -132,7 +134,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
         self._search_snapshot: tuple[Event, ...] | None = None
         self._search_channels: tuple[Channel, ...] | None = None
         self._search_ui = SearchUI(self)
-        self._dvr_write_policy = DvrWritePolicy()
+        self._dvr_write_policy = gui_policy(xbmcgui, matrix_timer=self._matrix_confirmation)
         self._dvr_permissions_tick = 0.0
         self._recording_ui = RecordingUI(self)
         self._storage_ui = StorageUI(self)
@@ -174,6 +176,10 @@ class ChannelsWindow(xbmcgui.WindowXML):
     def view(self) -> str:
         return self._route.view
 
+    @property
+    def _matrix_confirmation(self):
+        return matrix_confirmation_available(xbmc, xbmcgui)
+
     def _owns_input(self):
         if not self.initialized or self._native_window is None or self._dispatcher.modal_active:
             return False
@@ -188,10 +194,9 @@ class ChannelsWindow(xbmcgui.WindowXML):
         try:
             if self._closed or not self._owns_input():
                 return False
-            dialog_id = xbmcgui.getCurrentWindowDialogId()
+            return no_native_modal(xbmcgui)
         except Exception:
             return False
-        return type(dialog_id) is int and dialog_id == _OMEGA_NO_MODAL
 
     def process_pending(self) -> None:
         self._dispatcher.assert_owner()
@@ -307,7 +312,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
                 selection=self._series_selection,
                 viewer=lambda heading, body: _programme_scope(self.path, heading, body, self.strings, modal_owner=self),
                 source_scope=lambda: self._recording_ui.preview._control_context()[0],
-                strings=self.strings, default_no=gui.DLG_YESNO_NO_BTN,
+                strings=self.strings, default_no=default_no_button(gui),
                 editor=lambda form: open_editor(self, gui, form),
                 presentation_scope=lambda: presentation_scope(self), status_finished=self._dvr.status_finished,
                 timestamp=lambda stamp: self.time_display.stamp(stamp, seconds=True))
@@ -375,7 +380,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
     def _refresh_dvr_permissions(self):
         self._dispatcher.assert_owner()
         self._dvr_permissions_tick = monotonic() + 0.5
-        if not self._closed and self._dvr_write_policy.refresh(self.get_setting):
+        if not self._closed and self._dvr_write_policy.refresh(self.get_setting, self._matrix_confirmation):
             self._paint_pending = True
 
     def dvr_write_allowed(self, key):
@@ -468,8 +473,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
 
     @staticmethod
     def _config_host(config: DevelopmentConfig) -> str:
-        authority = config.origin.removeprefix("http://").removesuffix(":8089")
-        return authority[1:-1] if authority.startswith("[") and authority.endswith("]") else authority
+        return connection_host(config.origin)
 
     def _configure_development(self) -> None:
         config = self._saved_config()

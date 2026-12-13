@@ -3,6 +3,9 @@
 The bounded M3U reader/path classification is refactored from the offline
 tools/playback_descriptors.py. No research-only origin/IP or artwork policy.
 """
+
+from __future__ import annotations
+
 from dataclasses import dataclass, field
 import math
 import re

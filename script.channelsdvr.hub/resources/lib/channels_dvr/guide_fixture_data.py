@@ -4,10 +4,12 @@ These are new index-worker fixtures, not an implicit replacement for the existin
 UI repository fixture. Revision affects titles/version, never the data clock.
 """
 
-from dataclasses import dataclass
+from __future__ import annotations
+
 from enum import Enum
 from typing import Callable
 
+from .python_compat import dataclass
 from .models import Channel, ChannelKey, Event
 
 

@@ -1,8 +1,11 @@
-"""Kodi Omega native player adapter. All SDK work is owner-only.
+"""Kodi native player adapter. All SDK work is owner-only.
 
 Callbacks only enqueue bounded plain events. Exact recording video readback is
 an observation, not proof of a particular native session. Never control media.
 """
+
+from __future__ import annotations
+
 from collections import deque
 from enum import Enum
 from threading import Lock

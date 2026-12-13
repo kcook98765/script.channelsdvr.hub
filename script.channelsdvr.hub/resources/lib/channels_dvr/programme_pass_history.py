@@ -3,6 +3,9 @@
 Only bounded, sanitized display strings cross to the owner. Never return private
 plans, identities, replies, bindings, nonce names or filesystem paths.
 """
+
+from __future__ import annotations
+
 from dataclasses import dataclass
 
 from .pass_browser import display_text, utc

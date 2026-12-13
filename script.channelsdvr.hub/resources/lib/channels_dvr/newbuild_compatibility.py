@@ -4,6 +4,9 @@ ANCHORv1 retains historical receipt bytes for the same normalized origin and
 namespace. It cannot authenticate a physical DVR later reusing that origin.
 Unknown generic transport/test builds keep exact comparison and literal hashes.
 """
+
+from __future__ import annotations
+
 from datetime import datetime
 import hashlib
 import json

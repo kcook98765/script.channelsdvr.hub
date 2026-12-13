@@ -1,6 +1,7 @@
 """Project the existing owner-fenced recordings browser into native Kodi rows."""
 from .airing_facts import subtitle_line
 from .browser import origin_label
+from .kodi_compat import set_video_metadata
 from .pass_browser import display_text
 from .library import PAGE_ROWS
 from .ui_hits import Hit
@@ -54,23 +55,22 @@ def item(gui, w, row, record, selected, art=None, *, series_owner=None):
     if art:
         li.setArt({'thumb': art})
     if record:
-        tag = li.getVideoInfoTag()
-        tag.setMediaType('movie' if record.is_movie else 'episode')
-        tag.setTitle(label)
+        labels = {'mediatype': 'movie' if record.is_movie else 'episode', 'title': label}
         if record.show:
-            tag.setTvShowTitle(record.show)
+            labels['tvshowtitle'] = record.show
         if record.season is not None:
-            tag.setSeason(record.season)
+            labels['season'] = record.season
         if record.episode is not None:
-            tag.setEpisode(record.episode)
+            labels['episode'] = record.episode
         if record.facts.release_year:
-            tag.setYear(record.facts.release_year)
+            labels['year'] = record.facts.release_year
         if record.facts.genres:
-            tag.setGenres(list(record.facts.genres))
+            labels['genre'] = list(record.facts.genres)
         if record.facts.description:
-            tag.setPlot(record.facts.description)
+            labels['plot'] = record.facts.description
         if record.watched_known:
-            tag.setPlaycount(int(record.watched))
+            labels['playcount'] = int(record.watched)
+        set_video_metadata(li, labels)
     return li
 
 

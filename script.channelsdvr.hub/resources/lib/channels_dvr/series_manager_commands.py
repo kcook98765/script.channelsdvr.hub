@@ -1,4 +1,7 @@
 """Worker-confined general Series lifecycle. No SDK, implicit mutations or cleanup."""
+
+from __future__ import annotations
+
 from dataclasses import dataclass, field
 import json
 import secrets

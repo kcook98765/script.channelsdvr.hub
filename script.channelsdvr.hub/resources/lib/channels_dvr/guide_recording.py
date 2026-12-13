@@ -1,4 +1,7 @@
 """Read-only selection of a Guide recording action from accepted evidence."""
+
+from __future__ import annotations
+
 from dataclasses import dataclass
 
 from .normalization import DataState

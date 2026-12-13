@@ -104,8 +104,8 @@ class CopyTests(unittest.TestCase):
                                          strings=FALLBACK, t=lambda key: FALLBACK[key])
                 dialog = Mock()
                 dialog.select.return_value = decision
-                with (patch('channels_dvr.guide_library_actions.dialog_for', return_value=dialog),
-                      patch('channels_dvr.guide_library_actions.modal_input')):
+                with patch('channels_dvr.guide_library_actions.dialog_for', return_value=dialog), \
+                      patch('channels_dvr.guide_library_actions.modal_input'):
                     result = LibraryActions(rpc).show(window, object(), copies, lambda: True)
                 self.assertEqual([call['method'] for call in calls], methods)
                 if 'Player.Open' in methods:
@@ -165,9 +165,9 @@ class DetailsLinkTests(unittest.TestCase):
             window = SimpleNamespace(_dispatcher=SimpleNamespace(assert_owner=Mock()), selected_indexed_event=Mock(return_value=event),
                                      strings=FALLBACK, _library_actions=library, _chrome=Mock(),
                                      _closed=False, _owns_input=lambda: True, view='Guide', path='fixture')
-            with (patch('channels_dvr.event_details_ui.selected_text', return_value='Details'),
+            with patch('channels_dvr.event_details_ui.selected_text', return_value='Details'), \
                   patch('channels_dvr.event_details_ui.show_scope',
-                        side_effect=['library', True] if possible else [True]) as scope):
+                        side_effect=['library', True] if possible else [True]) as scope:
                 show_event_details(window, event, Mock(), gui=object())
                 self.assertEqual('library_label' in scope.call_args.kwargs, bool(possible))
                 self.assertEqual(scope.call_count, 2 if possible else 1)
@@ -191,9 +191,9 @@ class DetailsLinkTests(unittest.TestCase):
             _library_actions=library, _chrome=Mock(), _closed=False,
             _owns_input=lambda: True, view='Guide', path='fixture')
         for native in (False, True):
-            with (patch('channels_dvr.event_details_ui.selected_text', return_value='Details'),
-                  patch('channels_dvr.event_details_ui.show_scope', return_value=True) as scope,
-                  patch('channels_dvr.guide_library_actions.modal_input')):
+            with patch('channels_dvr.event_details_ui.selected_text', return_value='Details'), \
+                  patch('channels_dvr.event_details_ui.show_scope', return_value=True) as scope, \
+                  patch('channels_dvr.guide_library_actions.modal_input'):
                 show_event_details(window, event, Mock(), gui=object(), native=native)
                 self.assertNotIn('library_label', scope.call_args.kwargs)
         self.assertEqual(calls, ['VideoLibrary.GetTVShows'] * 2)
@@ -202,15 +202,19 @@ class DetailsLinkTests(unittest.TestCase):
 class NativeGuideInfoTests(unittest.TestCase):
     def test_hub_yields_and_only_restores_on_plain_back(self):
         from channels_dvr.native_video_info import show
-        for outcome in ('back', 'play', 'browse', 'background'):
+        for outcome in ('back', 'unavailable', 'play', 'browse', 'modal', 'covered_before_info',
+                        'media_before_info', 'background'):
             with self.subTest(outcome=outcome):
-                state = {'window': 13000, 'playing': False}
+                state = {'window': 13000, 'playing': False, 'modal': 9999}
                 w = Mock(view='Guide', _closed=False, _route=object(), _guide_input=None)
                 w._dispatcher = SimpleNamespace(assert_owner=lambda: None)
                 w._owns_playback_foreground.return_value = outcome != 'background'
                 w._chrome.focus.return_value = 313
-                native_close = Mock(side_effect=lambda w: state.update(window=10000))
+                native_close = Mock(side_effect=lambda w: state.update(
+                    window=10000, modal=10100 if outcome == 'covered_before_info' else 9999,
+                    playing=outcome == 'media_before_info'))
                 gui = SimpleNamespace(getCurrentWindowId=lambda: state['window'],
+                                      getCurrentWindowDialogId=lambda: state['modal'],
                                       WindowXML=SimpleNamespace(close=native_close))
                 monitor = Mock()
                 monitor.abortRequested.return_value = False
@@ -224,18 +228,22 @@ class NativeGuideInfoTests(unittest.TestCase):
                         state['playing'] = True
                     if outcome == 'browse':
                         state['window'] = 10025
-                    return True
+                    if outcome == 'modal':
+                        state['modal'] = 10100
+                        return False
+                    return outcome != 'unavailable'
 
                 dialog = SimpleNamespace(info=Mock(side_effect=info))
-                self.assertEqual(show(w, host, gui, dialog, object()), outcome != 'background')
+                self.assertEqual(show(w, host, gui, dialog, object()), outcome not in ('background', 'unavailable'))
                 self.assertEqual(native_close.called, outcome != 'background')
-                self.assertEqual(dialog.info.called, outcome != 'background')
-                if outcome == 'back':
+                self.assertEqual(dialog.info.called, outcome not in (
+                    'background', 'covered_before_info', 'media_before_info'))
+                if outcome in ('back', 'unavailable'):
                     self.assertEqual(w._video_info_return, (w._route, 313))
                     w.show.assert_called_once_with()
                 else:
                     w.show.assert_not_called()
-                if outcome in ('play', 'browse'):
+                if outcome in ('play', 'browse', 'modal', 'covered_before_info', 'media_before_info'):
                     w.shutdown.assert_called_once_with(close_native=False)
                 else:
                     w.shutdown.assert_not_called()

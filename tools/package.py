@@ -1,4 +1,4 @@
-"""Build a local Omega candidate; never import add-on/Kodi code."""
+"""Build one private four-lane candidate without importing add-on or Kodi code."""
 import ast
 import hashlib
 import io
@@ -12,7 +12,8 @@ import zlib
 
 ROOT = Path(__file__).resolve().parents[1]
 ADDON_ID = 'script.channelsdvr.hub'
-LANES = ('omega',)
+LANES = {'matrix': '19.5 Matrix', 'nexus': '20.5 Nexus',
+         'omega': '21.3 Omega', 'piers': '22.0 Piers RC2'}
 THEME_STILLS = frozenset(
     'resources/skins/Default/media/theme-preview-' + name + '.jpg'
     for name in ('purple', 'default', 'high-contrast', 'teal', 'amber', 'forest', 'rose')
@@ -67,7 +68,7 @@ def read_runtime():
         if raw != committed:
             raise ValueError('Runtime bytes differ from source commit: ' + relative)
         if path.suffix == '.py':
-            ast.parse(raw, filename=relative, feature_version=(3, 10))
+            ast.parse(raw, filename=relative, feature_version=(3, 8))
         elif path.suffix == '.xml':
             ET.fromstring(raw)
         elif relative in THEME_STILLS and not (
@@ -124,30 +125,27 @@ def main():
                 or {n: check.read(n) for n in check.namelist()} != expected):
             raise ValueError('ZIP contents differ from source')
     filename = f'{ADDON_ID}-{version}.zip'
-    checksums = []
-    for lane in LANES:
-        path = ROOT / 'dist' / lane / filename
-        retain(path, blob)
-        retain(path.with_suffix('.zip.sha256'), (sha(blob) + '\n').encode())
-        checksums.append(f'{sha(blob)}  {lane}/{filename}\n')
+    destination = ROOT / 'dist' / 'private'
+    path = destination / filename
+    digest = sha(blob)
+    retain(path, blob)
+    retain(path.with_suffix('.zip.sha256'), (digest + '\n').encode())
     provenance = {
-        'id': ADDON_ID, 'version': version, 'proposed_lanes': list(LANES),
+        'id': ADDON_ID, 'version': version, 'proposed_lanes': list(LANES), 'native_targets': LANES,
         'source_repository': 'https://github.com/kcook98765/script.channelsdvr.hub',
         'source_commit': source_commit, 'runtime_matches_commit': True,
         'runtime_files': {n: sha(b) for n, b in sorted(files.items())},
-        'package_sha256': sha(blob), 'deterministic_archive': True,
+        'package_sha256': digest, 'deterministic_archive': True,
         'toolchain': {'python': platform.python_version(), 'zlib': zlib.ZLIB_RUNTIME_VERSION,
                       'packager_sha256': sha(Path(__file__).read_bytes())},
         'scope': 'Local candidate packaging only; not release approval',
         'runtime_tested': False, 'publication_performed': False,
     }
-    retain(ROOT / 'dist' / f'{ADDON_ID}-{version}-provenance.json',
+    retain(destination / f'{ADDON_ID}-{version}-provenance.json',
            (json.dumps(provenance, indent=2, sort_keys=True) + '\n').encode())
-    retain(ROOT / 'dist' / f'{ADDON_ID}-{version}-SHA256SUMS', ''.join(checksums).encode())
-    print('Local candidate packages (runtime untested):')
-    for lane in LANES:
-        print(f'  dist/{lane}/{filename}')
-    print('SHA-256:', sha(blob))
+    retain(destination / f'{ADDON_ID}-{version}-SHA256SUMS', f'{digest}  {filename}\n'.encode())
+    print(f'Private candidate for all four native lanes: {path.relative_to(ROOT)}')
+    print('SHA-256:', digest)
 
 
 if __name__ == '__main__':

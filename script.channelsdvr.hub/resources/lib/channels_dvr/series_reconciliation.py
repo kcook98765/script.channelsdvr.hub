@@ -4,6 +4,9 @@ Absent roots, the explicitly versioned v3 fixture and the closed Series-manager
 protocol have separate proof factories. Fixture exclusion gates and unknown
 envelopes are never inferred from dictionaries. GET producers supply full reads.
 """
+
+from __future__ import annotations
+
 import base64
 from copy import deepcopy
 from dataclasses import dataclass, field

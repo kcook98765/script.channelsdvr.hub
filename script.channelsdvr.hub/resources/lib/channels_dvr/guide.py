@@ -9,6 +9,8 @@ rows may be incomplete (truncated=True), including gaps; omitted data is not
 represented as a gap. No Kodi imports.
 """
 
+from __future__ import annotations
+
 from bisect import bisect_left, bisect_right
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone, tzinfo

@@ -1,6 +1,7 @@
 """A single Kodi workspace; only existing qualified exact-title proposals can leave it."""
 from collections import deque
 
+from .kodi_compat import confirm_discard, default_no_button
 from .pass_browser import display_text
 from .pass_editor_draft import FIELDS, KEEP_COUNTS, LIMITS, OPS, PADDING, PassDraft, operator_label_key
 from .pass_studio import LoadedGuide, PassForm
@@ -349,9 +350,9 @@ class PassWorkspace:
                 if proposed is not None:
                     self.result, self.finished = proposed, True
             elif control == CANCEL:
-                if (self.draft == self.initial or self.gui.Dialog().yesno(
-                        self.t('pass_studio_discard'), self.t('pass_studio_discard_text'),
-                        defaultbutton=self.gui.DLG_YESNO_NO_BTN) is True):
+                if self.draft == self.initial or confirm_discard(
+                        self.gui.Dialog(), default_no_button(self.gui), self.t('pass_studio_discard'),
+                        self.t('pass_studio_discard_text'), self.t('no'), self.t('yes')):
                     self.finished = True
             elif control == RULES:
                 self._switch('rules', RULES)

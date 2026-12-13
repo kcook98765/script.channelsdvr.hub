@@ -1,4 +1,7 @@
 """Find other occurrences in a caller's complete, accepted Guide snapshot."""
+
+from __future__ import annotations
+
 from bisect import bisect_left
 from dataclasses import dataclass
 from typing import Iterable

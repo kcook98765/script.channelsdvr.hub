@@ -5,6 +5,8 @@ They may be filtered locally by group/time; these are not network-window caches.
 No rendering call advances time, retries a failure, or reads rebound GUI data.
 """
 
+from __future__ import annotations
+
 from dataclasses import dataclass
 from typing import Generic, TypeVar
 

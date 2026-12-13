@@ -1,4 +1,7 @@
 """One explicit selected-Series saved-rules read; five GETs, no retry or writes."""
+
+from __future__ import annotations
+
 from dataclasses import dataclass, field
 from threading import Event as Signal, Lock, Thread
 import time
