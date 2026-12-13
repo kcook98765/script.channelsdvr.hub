@@ -7,7 +7,7 @@ from urllib.request import Request, ProxyHandler, build_opener
 from .metadata_http import _NoRedirect, _origin, _unique_object, _finite_float, _reject_constant
 from .newbuild_compatibility import supported_build
 from .playback_descriptors import (PlaybackError, PlaybackDescriptor, LibraryRecording, LiveProviderScope,
-    component, require, media_url, recording_episode, resume_position, live_url, live_label, admit_activity)
+    component, require, media_url, recording_episode, resume_position, live_url, live_label)
 
 
 def _json_preflight(text):
@@ -166,7 +166,8 @@ class PlaybackMetadataClient:
             channels = self._get('/api/v1/channels')
             devices = self._get('/devices')
             playlist = self._get('/devices/ANY/channels.m3u?format=ts&codec=copy', playlist=True)
-            admit_activity(self._get('/dvr/activity'))
+            # DVR activity is global, not a per-channel availability decision.
+            # Kodi makes a single confirmed handoff. Channels arbitrates tuning.
             url, pinned = live_url(self.origin, selection.identity, channels, devices, playlist)
             resolved_label = live_label(selection.identity, channels)
             # live_url allows exactly this source or ANY, with no other device aliases.

@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.3.26 Alpha (private candidate)
+
+- Keep recording and Scheduled artwork with their own accepted DVR listings, so a failed unrelated feed no longer strips their artwork.
+- Show available unsigned poster references for the focused saved Guide listing. Older cached listings keep working and gain references as they refresh. No bulk image downloads.
+
+## 0.3.25 Alpha (private candidate)
+
+- Remove the connection banner from Library recordings and give the selected recording more space for details. Connection status remains available in Settings.
+
+## 0.3.24 Alpha (private candidate)
+
+- Move Add-on preferences to the main Settings grid and restore focus to that tile when closing Kodi’s native settings.
+
+## 0.3.23 Alpha (private candidate)
+
+- Remove the DVR-wide busy veto from Watch. Channels DVR decides whether to start the requested live stream, after explicit confirmation and channel revalidation. Hub does not evict other activity or automatically retry.
+
+## 0.3.22 Alpha (private candidate)
+
+- Use the persistent cache for normal Guide browsing. Days ahead defaults to 3 and can be set from 2 through 14.
+- Open on a small live window. Browsing beyond it uses saved listings or fetches missing cache blocks; it does not fall back to the previous large live Guide load.
+- Date & time can jump within the configured range. Pressing OK on a cached listing still deliberately refreshes live metadata before any DVR actions.
+
+## 0.3.21 Alpha (private candidate)
+
+- Add opt-in persistent Guide caching: the initial live listings load first, and Hub fills up to two weeks while open and idle.
+- Browse cached future listings without Guide requests. OK refreshes live metadata; cached rows cannot tune or schedule.
+- Preserve saved listings across Hub restarts, prune expired data and refresh schedules daily by default.
+- Search the saved Guide and find other times for the same programme ID and title. These results are browse-only and report cache coverage.
+
 ## 0.3.20 Alpha
 
 - Add the numeric Guide channel shortlist and preserve the time window without tuning.

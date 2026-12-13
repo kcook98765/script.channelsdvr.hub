@@ -1355,25 +1355,25 @@ class NavigationTests(unittest.TestCase):
                                  'Xfinity 98335') for ident, name in (('lineup-a', 'First'), ('lineup-b', 'Second')))
         return w, publish, stations
 
-    def test_guide_burst_crosses_the_live_horizon_once(self):
+    def test_guide_burst_crosses_the_live_horizon_through_cache_once(self):
         self.w, publish, stations = self.source_filter_window({'server_origin': '192.0.2.10'})
         w = self.w
         publish(stations)
         end = w.repository.horizon[1]
-        w.guide.jump(end - 1)
+        w.guide.jump(end-1)
         w.render()
         w._chrome.initialize_focus(CONTENT)
         w._request_live.reset_mock()
-
-        def request(anchor):
-            w._guide_runtime._request = object()  # Hold the index at the request boundary.
-
-        w._request_live.side_effect = request
-        for action in (RIGHT, RIGHT, LEFT, RIGHT):
-            self.post_action(action)
-        w.process_pending()
-        w._request_live.assert_called_once_with(end)
-        self.assertEqual(w.guide.selection.anchor, end - 1)
+        def request(anchor, **kwargs):
+            w._guide_runtime._request = object()
+        with patch('channels_dvr.guide_cache_policy.time_range',return_value=(end-7200,end+86400)), \
+                patch.object(w._guide_runtime,'request',side_effect=request) as queued:
+            for action in (RIGHT, RIGHT, LEFT, RIGHT):
+                self.post_action(action)
+            w.process_pending()
+        w._request_live.assert_not_called()
+        queued.assert_called_once_with(end,focus=end,background=True,prefer_cache=True)
+        self.assertEqual(w.guide.selection.anchor,end-1)
 
     def test_guide_source_picker_preserves_focus_collection_and_time_across_reopen(self):
         prefs = {'server_origin': '192.0.2.10'}
@@ -1769,7 +1769,7 @@ class NavigationTests(unittest.TestCase):
     def test_settings_grid_groups_follow_use_order_and_restore_tile_focus(self):
         w = self.w
         self.enter('Settings')
-        ordered = ['settings.sources', 'settings.appearance', 'settings.connection', 'settings.maintenance']
+        ordered = ['settings.sources', 'settings.appearance', 'settings.preferences', 'settings.connection', 'settings.maintenance']
         self.assertEqual([row.id for row in w._rows()], ordered)
         self.assertEqual(set(self.hits('row')), {(code,) for code in ordered})
         self.assertTrue(all(icon.properties['setVisible'] == (True,) for icon in w._settings_icons.values()))
@@ -1778,6 +1778,8 @@ class NavigationTests(unittest.TestCase):
         for _ in range(4):
             self.action(RIGHT)
         self.assertEqual(w._selected_position(w._rows()), 3)
+        self.action(DOWN)
+        self.assertEqual(w._selected_position(w._rows()), 4)
         self.click(CONTENT)
         self.assertEqual(w._route, Route('Settings', settings_group='settings.maintenance'))
         self.assertEqual(w._rows()[0].id, 'connection.refresh')
@@ -2020,7 +2022,8 @@ class NavigationTests(unittest.TestCase):
         w.data_session.choose('partial')
         w.render()
         self.assertEqual(w.library.selected.id, row.id)  # Retained accepted snapshot, not the partial page.
-        self.assertIn(w.t('live_partial'), w.controls[114].properties['setLabel'][0])
+        self.assertIn(w.t('live_partial'), w._current_data().banner)
+        self.assertEqual(w.controls[114].properties['setLabel'], ('',))
         stale = self.hits('row')[(row.id,)]
         repo.recordings = tuple(r for r in repo.recordings if r != w.library.selected_recording())
         w.data_session = OfflineDataSession(repo, strings=w.strings)
@@ -4099,7 +4102,7 @@ class NavigationTests(unittest.TestCase):
         self.settings_group('connection')
         self.assertEqual([row.id for row in w._rows()], [
             'connection.configure', 'connection.connect', 'connection.status',
-            'connection.disconnect', 'connection.settings',
+            'connection.disconnect',
         ])
         self.assertEqual(w.controls[113].properties['setLabel'], (w.t('connection_prompt'),))
         for ident in (*DVR_TABS, *RECORDINGS_TABS):
@@ -4116,11 +4119,12 @@ class NavigationTests(unittest.TestCase):
             self.post_action(NAV_BACK)  # Native modal input cannot replay in the parent.
 
         w._addon.openSettings.side_effect = native_preferences
-        if ('connection.settings',) not in self.hits('row'):
-            self.action(PAGE_DOWN)
-        self.click(self.hits('row')[('connection.settings',)])
+        self.assertIsNone(command_label(w, 'settings.preferences'))
+        self.action(NAV_BACK)
+        self.click(self.hits('row')[('settings.preferences',)])
         w._addon.openSettings.assert_called_once()
-        self.assertEqual((w.view, w.getFocusId()), ('Settings', CONTENT))
+        self.assertEqual((w._route, w.getFocusId()), (Route('Settings'), CONTENT))
+        self.assertEqual(w._rows()[w._selected_position(w._rows())].id, 'settings.preferences')
         w._addon.setSettingString.assert_not_called()
         w._addon.setSettingBool.assert_not_called()
 
@@ -4178,9 +4182,8 @@ class NavigationTests(unittest.TestCase):
         self.click(230)
         self.assertEqual(w._dvr_selected, 'job-2')
         self.click(231)
-        self.settings_group('connection')
-        self.click(self.hits('row')[('connection.settings',)])
-        self.action(NAV_BACK)
+        self.enter('Settings')
+        self.click(self.hits('row')[('settings.preferences',)])
         self.assertEqual(w._route, Route('Settings'))
         self.action(NAV_BACK)
         self.assertEqual(w.view, 'Dashboard')

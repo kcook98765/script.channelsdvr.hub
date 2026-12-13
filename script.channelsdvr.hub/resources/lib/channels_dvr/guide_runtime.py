@@ -17,6 +17,9 @@ from . import guide_source_filter
 from .guide import GuideController, Selection
 from .guide_limits import COMPACT_SLOTS, DAY_BATCH, DAY_SLOTS, DAY_SECONDS, SLOT, refresh_interval
 from .guide_fixture_data import FixtureMode
+from .guide_cache_refresh import IdleGuideCache
+from .guide_archive_page import ArchiveSource, adopt_archive
+from . import guide_cache_policy
 from .guide_index import IndexInput, IndexProduct, matches_input
 from .library import LibraryBrowser
 from .live_loader import (DevelopmentConfig, FixtureSubmission, IndexedLoadResult,
@@ -60,6 +63,7 @@ class TicketContext:
     queued_right_pan: tuple[str, Selection, int, int] | None = None
     saved_connect: object = None
     saved_developer: object = None
+    archive: ArchiveSource | None = None
 
 
 def display_repository(repository: MockRepository) -> DevelopmentRepository:
@@ -71,8 +75,9 @@ def display_repository(repository: MockRepository) -> DevelopmentRepository:
 
 
 class GuideRuntime:
-    def __init__(self, window: "ChannelsWindow") -> None:
+    def __init__(self, window: "ChannelsWindow", *, standard_cache=False) -> None:
         self.window = window
+        self.standard_cache = standard_cache
         self.incarnation = object()
         self.synthetic_owner = object()
         self.context: TicketContext | None = None
@@ -92,6 +97,10 @@ class GuideRuntime:
         self._mode: tuple[str, DevelopmentConfig | None] | None = None
         self._attempted: tuple[int, int, int, int | None, tuple[int, int]] | None = None
         self.latest_status: tuple[StatusObservation, TicketContext] | None = None
+        self._disk_cache = IdleGuideCache()
+        self._disk_profile = None
+        self._cache_intent = None
+        self._next_disk_check = 0.0
 
     def _session(self) -> LiveDataSession | OfflineDataSession:
         return self.window._live_session or self.window.data_session
@@ -117,9 +126,23 @@ class GuideRuntime:
                 and context.revision == self.revision)
 
     @property
+    def cached_display(self):
+        return isinstance(self.display, IndexedLoadResult) and self.display.archive is not None
+
+    def _archive_source(self, config):
+        return guide_cache_policy.archive_source(self, config)
+
+    @property
     def ready(self) -> bool:
         w = self.window
         product = w.guide.current_product
+        if self.cached_display:
+            display = self.display
+            return (not w._closed and self._mode is None and self.error is None
+                    and w.view == 'Guide' and product is display.index_product
+                    and display.archive.channels is w.repository.channels
+                    and self._archive_source(getattr(w, '_development_config', None)) is not None
+                    and w._recording_ui._current_config() == w._development_config)
         if (w._closed or (w._live_session is None and not w.demo_allowed())
                 or self.error is not None or self._fixture is not None or self._mode is not None
                 or self._request is not None or not w.guide.prepared_ready
@@ -136,6 +159,9 @@ class GuideRuntime:
                 and base.items is product.events and base.updated_at == product.source.fetched_at)
 
     def presentation(self, base: Presentation[Event]) -> Presentation[Event]:
+        if self.cached_display and self.ready:
+            return replace(base, items=self.display.index_product.events, loading=False,
+                           stale=True, can_browse=True)
         if self.ready:
             return replace(base, can_browse=False) if base.loading else base
         strings = self.window.strings
@@ -148,6 +174,8 @@ class GuideRuntime:
 
     def selected(self, event: Event | None = None) -> Event | None:
         w = self.window
+        if self.cached_display:
+            return None  # Never supply archive rows as a live action or search proof.
         if (w.view not in ("Guide", "Search") or w._development_blocked is not None or not self.ready):
             return None
         base = w._live_session.guide() if w._live_session is not None else w.data_session.guide()
@@ -177,7 +205,8 @@ class GuideRuntime:
             self.window._metadata_loader.cancel_index(self.context.receipt.ticket)
         self._needs_prepare = True
 
-    def request(self, anchor: int, *, focus: int | None = None, background: bool = False) -> None:
+    def request(self, anchor: int, *, focus: int | None = None, background: bool = False,
+                prefer_cache: bool = False) -> None:
         mode = self._mode
         config = self.window._development_config if mode is None else mode[1] if mode[0] == 'live' else None
         if config is None:
@@ -185,6 +214,7 @@ class GuideRuntime:
         self.latest_status = None  # at intent admission, including deferred submissions
         self._request = (self._source_epoch, config, max(0, anchor),
                          max(0, anchor if focus is None else focus), background)
+        self._cache_intent = self._request if prefer_cache else None
         self.error = None
         self._needs_prepare = False
         self._start_request()
@@ -240,18 +270,26 @@ class GuideRuntime:
             # Keep the first useful Guide small regardless of preload policy.
             anchor = focus = w.utc_now()
         start = anchor - anchor % SLOT
-        slots = DAY_SLOTS if self._prefer_day and not cold else COMPACT_SLOTS
+        slots = DAY_SLOTS if self._prefer_day and not cold and not self.standard_cache else COMPACT_SLOTS
         ticket = object()
+        archive = self._archive_source(config) if request is self._cache_intent and not cold else None
+        if request is self._cache_intent and self.standard_cache and archive is None:
+            self._request = None
+            w._metadata_loader.commit_retirement(token)
+            return
+        options = {'archive': archive} if archive is not None else {}
         generation = w._metadata_loader.request(config, start, guide_windows=slots, index_owner=session.incarnation,
-                                                 index_ticket=ticket)
+                                                 index_ticket=ticket, **options)
         receipt = w._metadata_loader.submitted(generation)
         self.context = self._context(receipt) if receipt is not None else None
         if background and self.context is not None:
             self.context.staged_focus = focus
             self.context.staged_bookmark = w.guide.bookmark()
+            self.context.archive = archive
             previous_start, previous_end = w.guide.repository.horizon
-            if (previous_end - previous_start == DAY_SECONDS
-                    and start == previous_end - _RIGHT_OVERLAP and start <= focus < previous_end):
+            if ((previous_end - previous_start == DAY_SECONDS and start == previous_end - _RIGHT_OVERLAP
+                 or archive is not None and 0 < previous_end-start <= 3*3600)
+                    and start <= focus < previous_end):
                 self.context.right_boundary = previous_end
         else:
             session.begin(generation, start, guide_windows=slots, index_ticket=ticket)
@@ -259,6 +297,14 @@ class GuideRuntime:
             w._clear_search_cache()
         self._request = None
         w._metadata_loader.commit_retirement(token)
+
+    def refresh_cached_selection(self):
+        """One explicit live refresh; never replay Select as a DVR operation."""
+        if not self.cached_display or not self.ready:
+            return False
+        anchor = self.window.guide.selection.anchor
+        self.request(anchor, focus=anchor, background=True)
+        return True
 
     def at_now_edge(self) -> bool:
         w = self.window
@@ -275,13 +321,23 @@ class GuideRuntime:
             return
         start, end = w.guide.repository.horizon
         current = w.guide.selection.anchor
-        if end - start != DAY_SECONDS or not end - DAY_BATCH <= current < end:
+        archive = self._archive_source(getattr(w, '_development_config', None))
+        if archive is None:
+            if self.standard_cache or end-start != DAY_SECONDS or not end-DAY_BATCH <= current < end:
+                return
+        elif not end-3600 <= current < end:
             return
         tick = monotonic()
         if tick < self._next_edge_attempt:
             return
         self._next_edge_attempt = tick + 15
-        self.request(end - _RIGHT_OVERLAP, focus=current, background=True)
+        if self.standard_cache:
+            bounds = guide_cache_policy.time_range(self)
+            if bounds is not None and end<bounds[1]:
+                # Stay inside the displayed page and leave room for the next time slot.
+                guide_cache_policy.request_page(self,max(start,end-2*3600),current)
+        else:
+            self.request(end - _RIGHT_OVERLAP, focus=current, background=True)
 
     def _pan_at_edge(self) -> None:
         """Extend a clipped programme without crossing to the next airing."""
@@ -299,10 +355,17 @@ class GuideRuntime:
         if self._request is None and w._metadata_loader.work_quiet and tick >= self._next_edge_attempt:
             self._next_edge_attempt = tick + 15
             viewport = w.guide.viewport + SLOT
-            self.request(viewport, focus=max(viewport, w.guide.selection.anchor), background=True)
+            focus = max(viewport, w.guide.selection.anchor)
+            if self.standard_cache:
+                guide_cache_policy.request_page(self,viewport,focus)
+            else:
+                self.request(viewport,focus=focus,background=True)
 
     def cross_edge(self, left: bool) -> None:
-        start, end = self.window.repository.horizon
+        w = self.window
+        if self.standard_cache and self._request is not None:
+            return
+        start, end = w.guide.repository.horizon if self.standard_cache else w.repository.horizon
         if not left:
             if self.window.guide.continues_right():
                 self._pan_at_edge()
@@ -311,7 +374,10 @@ class GuideRuntime:
             # rapid Right repeats. Moving forward works after its bounded swap.
             context = self.context
             if context is None or context.staged_focus is None:
-                self.window._request_live(end)
+                if self.standard_cache:
+                    guide_cache_policy.request_page(self,end,end)
+                else:
+                    w._request_live(end)
             elif context.right_boundary == end and context.queued_right_from is None:
                 # One explicit crossing is enough. Never replay held repeats
                 # after publishing, and don't jump if the user changed course.
@@ -320,13 +386,18 @@ class GuideRuntime:
             now = self.window.utc_now()
             current_window = now - now % SLOT
             if start > current_window:
-                self.request(max(current_window, start - (end - start)), focus=max(now, start - SLOT))
+                if self.standard_cache:
+                    guide_cache_policy.request_page(self,max(current_window,start-(end-start)),max(now,start-SLOT))
+                else:
+                    self.request(max(current_window, start - (end - start)), focus=max(now, start - SLOT))
 
     def note_input(self) -> None:
         self._last_input = monotonic()
+        self._disk_cache.cancel()
 
     def automatic_refresh(self) -> None:
         """Refresh once due while Hub is open; no timer or background service."""
+        guide_cache_policy.warm(self,monotonic())
         tick = monotonic()
         if tick < self._next_auto_check:
             return
@@ -339,11 +410,13 @@ class GuideRuntime:
                 or w._route.parent is not None or not w._owns_input()
                 or (w.view == 'Guide' and w._chrome.guide_region != 'grid')):
             return
+        if self.cached_display:
+            return
         interval = refresh_interval(w.get_setting('guide_refresh_hours'))
         product = w.guide.current_product
         now = w.utc_now()
         start, end = product.source.horizon
-        warming = self._prefer_day and end - start < DAY_SECONDS
+        warming = not self.standard_cache and self._prefer_day and end - start < DAY_SECONDS
         if not warming and (not interval or now - product.source.fetched_at < interval
                             or tick - self._last_input < 3):
             return
@@ -489,6 +562,8 @@ class GuideRuntime:
         result, context = self.result, self.context
         if result is None:
             return False
+        if isinstance(result, IndexedLoadResult) and result.archive is not None:
+            return adopt_archive(self, result, context)
         if isinstance(result, IndexedLoadResult) and context is not None and not context.applied:
             staged = context.staged_focus is not None
             snapshot = result.snapshot
@@ -658,6 +733,9 @@ class GuideRuntime:
             repository.groups = fixture.groups
         else:
             repository = display_repository(w.repository)
+            if isinstance(result, IndexedLoadResult) and result.archive is not None:
+                repository.events, repository.horizon = source.events, source.horizon
+                repository.now = max(source.horizon[0], min(repository.now, source.horizon[1]-1))
         controller = GuideController(display_repository(repository), deferred=True,
             projection=w._live_session.channel_projection if w._live_session else None, strings=w.strings)
         if w._live_session is not None:
@@ -810,6 +888,7 @@ class GuideRuntime:
         return True
 
     def close(self) -> None:
+        self._disk_cache.cancel()
         self.latest_status = None
         w = self.window
         # Final attachment works even while an ordinary retirement is draining.

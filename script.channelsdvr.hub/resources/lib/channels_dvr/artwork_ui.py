@@ -43,12 +43,14 @@ class ArtworkUI:
     def _source(self):
         w = self.window
         session, config = w._live_session, w._development_config
-        if (self._disabled or w._closed or session is None or config is None or session.loading
+        if (self._disabled or w._closed or session is None or config is None
                 or w._development_blocked or w._guide_runtime._mode is not None
                 or (w.view == 'Guide' and not w._guide_runtime.ready)):
             return None
-        # Command/ownership generation is deliberately NOT an artwork revision.
-        return session, session.artwork, config, w.view
+        media = getattr(session, 'media_artwork', None)
+        inventory = (media(w.view) if media is not None and w.view in ('Recordings', 'DVR')
+                     else None if session.loading else session.artwork)
+        return (session, inventory, config, w.view) if inventory is not None else None
 
     def _selection(self, inventory):
         w = self.window
@@ -118,6 +120,13 @@ class ArtworkUI:
             candidates = (primary,) if primary else ()
         return first_reference(config.origin, candidates)
 
+    def _focused_reference(self, inventory, config, view, key):
+        if view == 'Guide' and key[0] == 'event' and getattr(self.window._guide_runtime, 'cached_display', False):
+            event = self.window.guide.selected_event()
+            if event is not None and event_key(event) == key and event.archive_art:
+                return first_reference(config.origin, (event.archive_art,))
+        return self._reference(inventory, config, key)
+
     def guide_channel_logo_resolver(self):
         # The picker owns an immutable artwork snapshot, never live window state.
         source = self._source()
@@ -174,7 +183,7 @@ class ArtworkUI:
         preview = (self._selected,) if guide_preview and self._selected is not None else ()
         station = (self._station_key,) if self._station_key is not None else ()
         for key in dict.fromkeys((*preview, *self._logos, *station)):
-            ref = self._reference(inventory, config, key)
+            ref = self._focused_reference(inventory, config, view, key)
             if ref is None:
                 self._missing += 1
             else:
@@ -203,8 +212,8 @@ class ArtworkUI:
                 return None
             if key == self._selected:
                 # An explicit Details dialog still gets the exact current art.
-                _, inventory, config, _ = self._binding
-                return self._reference(inventory, config, key)
+                _, inventory, config, view = self._binding
+                return self._focused_reference(inventory, config, view, key)
         return self._refs.get(self._selected if key is None else key)
 
     def diagnostic_text(self):
@@ -265,7 +274,7 @@ class ArtworkUI:
                 self._disable()
                 return
         ref = self.ready()
-        rect = (guide_poster(region) if guide else (96, 885, 222, 145)
+        rect = (guide_poster(region) if guide else (96, 831, 222, 199)
                 if self.window.view == 'Recordings' else (100, 874, 220, 80)
                 if self.window.view == 'DVR' else (1600, 870, 240, 80))
         if ref and self._preview is None:

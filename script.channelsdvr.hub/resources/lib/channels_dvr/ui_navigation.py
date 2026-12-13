@@ -5,6 +5,7 @@ from types import MappingProxyType
 from .dvr_ui import DVR_LABELS
 from .guide_screen import choose_group, choose_source, choose_time
 from .guide_episode_link import open_episodes, open_series_info
+from .guide_archive_ui import archive_binding, show_saved_guide
 from .guide_programme_ui import info_label, open_library, show_other_times
 from .ui_menu import CONNECTION, DEVELOPER, SETTINGS, SETTINGS_GROUPS, SETTINGS_TOOLS, command, select
 from .dvr_write_controls import RECORD_CREATE
@@ -31,8 +32,8 @@ LABELS = MappingProxyType({
     'playback.resume': 'resume_channels',
     'playback.play': 'play_short', 'recording.schedule': 'schedule', 'recording.status': 'recording_status',
     'programme.tools': 'programme_tools',
-    'guide.context': 'guide_programme_actions',
-    **SETTINGS, **SETTINGS_TOOLS,
+    'guide.context': 'guide_programme_actions', 'guide.archive_search': 'guide_archive_search',
+    **SETTINGS, **SETTINGS_TOOLS, 'settings.preferences': 'settings_tile_addon',
     'dashboard.refresh': 'dashboard_refresh',
     'window.actions': 'more', 'window.back': 'back', 'window.exit': 'exit',
     **DVR_LABELS, 'dvr.new_pass': 'series_new_short', 'dvr.edit_pass': 'pass_studio_edit',
@@ -40,7 +41,7 @@ LABELS = MappingProxyType({
 })
 CONNECTION_ACTIONS = frozenset(code for code, _ in CONNECTION)
 GUIDE_MORE = ('guide.now', 'guide.time', 'guide.source', 'guide.collection',
-              'search.programmes', 'guide.top_navigation')
+              'search.programmes', 'guide.archive_search', 'guide.top_navigation')
 GUIDE_CONTEXT = (*GUIDE_MORE, 'guide.manual_timer', 'programme.tools')
 GUIDE_SETTINGS = ('guide.source', 'guide.collection', 'guide.channel_preferences', 'guide.origin_labels')
 
@@ -68,7 +69,9 @@ def command_label(w, code):
     if label is None or w._closed:
         return None
     view = w.view
-    if code in SETTINGS:
+    if code == 'guide.archive_search':
+        return label if view in ('Guide','Search') and archive_binding(w) is not None else None
+    if code == 'settings.preferences' or code in SETTINGS:
         return label if view == 'Settings' and w._route.settings_group is None else None
     if code in SETTINGS_TOOLS:
         if view == 'Settings':
@@ -164,6 +167,8 @@ def command_label(w, code):
         return label if code == 'guide.info' and command_label(w, 'selection.open') else None
     if code.startswith('guide.'):
         if view != 'Guide' or w._development_blocked is not None or (w._live_session is None and not w.demo_allowed()):
+            return None
+        if code == 'guide.manual_timer' and getattr(w._guide_runtime, 'cached_display', False):
             return None
         if code in ('guide.time', 'guide.collection', 'guide.manual_timer') and not w._guide_runtime.ready:
             return None
@@ -325,11 +330,16 @@ def _execute_workflow(w, gui, selected, origin):
         if not open_series_info(w, gui) and w._owns_input():
             w._details(allow_search_action=True, origin=origin)
     elif selected in ('selection.activate', 'selection.open', 'selection.info', 'guide.info'):
+        if w.view == 'Guide' and getattr(w._guide_runtime, 'cached_display', False):
+            w._guide_runtime.refresh_cached_selection()
+            return
         w._details(allow_search_action=selected != 'selection.info', origin=origin)
     elif selected == 'guide.record':
         w._recording_ui.request_pane()
     elif selected == 'guide.pass_check':
         w._recording_ui.request_pass_check()
+    elif selected == 'guide.archive_search':
+        show_saved_guide(w,gui)
     elif selected == 'guide.other_times':
         show_other_times(w, gui)
     elif selected == 'guide.episodes':
@@ -361,6 +371,8 @@ def _execute_workflow(w, gui, selected, origin):
         from .build_status_ui import status_text
         body = '\n\n'.join((status_text(w), w._artwork_ui.diagnostic_text(), w._playback_ui.diagnostic_text()))
         dialog_for(w, gui).textviewer(w.t('connection_diagnostics'), body)
+    elif selected == 'settings.preferences':
+        settings(w)
     elif selected in CONNECTION_ACTIONS:
         execute_connection(w, gui, selected)
     elif selected in ('appearance.library', 'appearance.scheduled', 'appearance.passes'):
@@ -518,8 +530,6 @@ def execute_connection(w, gui, selected):
         if w._addon is not None and not w._save_development(enabled=False):
             return
         w._close_demo()
-    elif selected == 'connection.settings':
-        settings(w)
     elif selected == 'connection.storage':
         w._storage_ui.request()  # No settings/configuration lookup or DVR connection required.
 

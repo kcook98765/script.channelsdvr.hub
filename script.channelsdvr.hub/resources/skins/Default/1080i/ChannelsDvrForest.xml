@@ -161,9 +161,9 @@
         <control type="label"><left>1703</left><top>16</top><width>40</width><height>45</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label>›</label><visible>String.IsEqual(ListItem.Property(HubFolder),1)</visible></control>
       </focusedlayout>
     </control>
-    <control type="image" id="333"><left>80</left><top>875</top><width>1760</width><height>165</height><texture>forest-nav-surface.png</texture><visible>!String.IsEmpty(Control.GetLabel(331))</visible></control>
-    <control type="label" id="331"><left>344</left><top>882</top><width>1468</width><height>44</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label></label></control>
-    <control type="textbox" id="332"><left>344</left><top>925</top><width>1468</width><height>103</height><font>font12</font><textcolor>FFECE7F2</textcolor><label></label></control>
+    <control type="image" id="333"><left>80</left><top>821</top><width>1760</width><height>219</height><texture>forest-nav-surface.png</texture><visible>!String.IsEmpty(Control.GetLabel(331))</visible></control>
+    <control type="label" id="331"><left>344</left><top>828</top><width>1468</width><height>44</height><font>font13</font><textcolor>FFFFFFFF</textcolor><label></label></control>
+    <control type="textbox" id="332"><left>344</left><top>871</top><width>1468</width><height>157</height><font>font12</font><textcolor>FFECE7F2</textcolor><label></label></control>
     <control type="list" id="340">
       <left>80</left><top>311</top><width>1760</width><height>492</height>
       <enable>false</enable><orientation>vertical</orientation>

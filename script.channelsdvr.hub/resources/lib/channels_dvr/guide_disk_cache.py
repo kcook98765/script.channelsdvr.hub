@@ -1,0 +1,291 @@
+"""Incremental 14-day preview storage. Never grants DVR action authority."""
+from contextlib import closing, contextmanager
+from hashlib import sha256
+from pathlib import Path
+import json
+from unicodedata import normalize
+
+from .artwork import event_key
+from .artwork_refs import cache_poster_reference
+from .guide_limits import DAY_BATCH as BLOCK, DAY_SECONDS, SLOT
+from .operation_storage import normalize_profile, sqlite3
+
+DEFAULT_DAYS = 3
+MAX_DAYS = 14
+HORIZON = MAX_DAYS * DAY_SECONDS
+
+
+def guide_days(value):
+    if isinstance(value,str) and value in {str(i) for i in range(2, MAX_DAYS+1)}:
+        return int(value)
+    return value if type(value) is int and 2 <= value <= MAX_DAYS else DEFAULT_DAYS
+
+
+def browse_until(now, days):
+    return now - now % SLOT + guide_days(days) * DAY_SECONDS
+MAX_ROWS = 8_000
+MAX_BYTES = 128 * 1024 * 1024
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS blocks(
+ start INTEGER PRIMARY KEY, observed INTEGER NOT NULL, scope TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS airings(
+ block INTEGER NOT NULL REFERENCES blocks(start) ON DELETE CASCADE,
+ source TEXT NOT NULL, channel TEXT NOT NULL, program TEXT NOT NULL,
+ start INTEGER NOT NULL, stop INTEGER NOT NULL,
+ title TEXT NOT NULL, synopsis TEXT NOT NULL, search_key TEXT NOT NULL,
+ PRIMARY KEY(block,source,channel,program,start)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS airing_art(
+ block INTEGER NOT NULL,
+ source TEXT NOT NULL, channel TEXT NOT NULL, program TEXT NOT NULL,
+ start INTEGER NOT NULL, poster TEXT NOT NULL,
+ PRIMARY KEY(block,source,channel,program,start),
+ FOREIGN KEY(block,source,channel,program,start)
+   REFERENCES airings(block,source,channel,program,start) ON DELETE CASCADE
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS guide_airings_window
+ ON airings(source,channel,start,stop,block);
+"""
+
+
+def _fold(value):
+    return normalize('NFC', ' '.join(value.split()).casefold())
+
+
+def cache_scope(config, status, channel_keys):
+    build = status.get('version')
+    if status.get('identity_verified') is not True or not isinstance(build, str) or not build:
+        raise ValueError('unverified guide identity')
+    identities = sorted({(x.source_id, x.channel_id) for x in channel_keys})
+    parts = (config.origin, config.namespace, build, identities)
+    return sha256(json.dumps(parts, separators=(',', ':')).encode()).hexdigest()
+
+
+def cache_window(now, days=MAX_DAYS):
+    if type(now) is not int or now < 0:
+        raise ValueError('invalid guide clock')
+    start = now - now % BLOCK
+    cap = browse_until(now, days)
+    return start, cap + (-cap % BLOCK)
+
+
+def _scope(scope):
+    if type(scope) is not str or len(scope) != 64 or any(x not in '0123456789abcdef' for x in scope):
+        raise ValueError('invalid cache scope')
+
+
+class GuideDiskCache:
+    """Worker-only. One short transaction per complete, verified block."""
+    def __init__(self, profile, days=MAX_DAYS):
+        self.days = guide_days(days)
+        self.path = Path(normalize_profile(profile)) / 'guide-preview-v1.sqlite3'
+
+    @contextmanager
+    def _open(self, write=False):
+        p = self.path
+        if (sqlite3 is None or p.is_symlink() or p.parent.is_symlink()
+                or any(p.with_name(p.name + s).is_symlink() for s in ('-journal','-wal','-shm'))
+                or (p.exists() and (not p.is_file() or p.stat().st_size > MAX_BYTES))):
+            raise ValueError('guide cache unavailable')
+        if write:
+            p.parent.mkdir(parents=True, exist_ok=True)
+        elif not p.is_file():
+            yield None
+            return
+        uri = p.as_uri()+('?mode=rwc' if write else '?mode=ro')
+        with closing(sqlite3.connect(uri, uri=True, timeout=.1)) as db:
+            db.execute('PRAGMA trusted_schema=OFF')
+            db.execute('PRAGMA foreign_keys=ON')
+            if write:
+                size = db.execute('PRAGMA page_size').fetchone()[0]
+                db.execute('PRAGMA max_page_count=%d' % (MAX_BYTES // size))
+                db.executescript(SCHEMA)
+            else:
+                db.execute('PRAGMA query_only=ON')
+                db.execute('BEGIN')
+            yield db
+
+    def prune_expired(self, now, check=lambda: None):
+        """Retire expired rows even if the next provider refresh fails."""
+        first, last = cache_window(now,self.days)
+        check()
+        # Nothing to prune must not create an empty cache on cold launch.
+        with self._open() as db:
+            if db is None or not (db.execute('SELECT 1 FROM blocks WHERE start<? OR start>=? LIMIT 1',(first,last)).fetchone()
+                    or db.execute('SELECT 1 FROM airings WHERE block=? AND stop<=? LIMIT 1',(first,now)).fetchone()):
+                return
+        with self._open(write=True) as db, db:
+            db.execute('BEGIN IMMEDIATE')
+            check()
+            db.execute('DELETE FROM blocks WHERE start<? OR start>=?',(first,last))
+            db.execute('DELETE FROM airings WHERE block=? AND stop<=?',(first,now))
+            check()
+
+    def next_block(self, scope, now, interval=DAY_SECONDS, *, preferred=None):
+        """Near-term holes first; then the oldest observation due for refresh."""
+        _scope(scope)
+        first, last = cache_window(now,self.days)
+        with self._open() as db:
+            have = {} if db is None else dict(db.execute(
+                'SELECT start,observed FROM blocks WHERE scope=? AND start>=? AND start<?',
+                (scope, first, last)))
+        if preferred is not None:
+            if type(preferred) is not int or not first <= preferred < last or preferred%BLOCK:
+                return None
+            return preferred if not have.get(preferred) or have[preferred] < now-2*DAY_SECONDS else None
+        for b in range(first, last, BLOCK):
+            if b not in have:
+                return b
+        stale = [i for i, when in have.items() if interval and when + interval <= now]
+        return min(stale, key=lambda i:(have[i],i)) if stale else None
+
+    def publish_block(self, scope, block, events, now, check=lambda: None, *, art=None):
+        """Incomplete input, cancellation and a stale writer leave old data intact."""
+        _scope(scope)
+        first, last = cache_window(now,self.days)
+        if type(block) is not int or block % BLOCK or not first <= block < last:
+            raise ValueError('out-of-window guide block')
+        rows = {}
+        posters = {}
+        for i,e in enumerate(events):
+            if i >= MAX_ROWS:
+                raise ValueError('guide block exceeded row budget')
+            if i % 128 == 0:
+                check()
+            end = e.end if e.end is not None else e.start + SLOT
+            if e.start >= block+BLOCK or end <= block:
+                raise ValueError('guide row outside block')
+            if end <= now:
+                continue
+            key = (e.channel.source_id, e.channel.channel_id, e.id, e.start)
+            description = e.description[:3000]
+            data = (block,*key,end,e.title,description,_fold(e.title+' '+description))
+            if key in rows and rows[key] != data:
+                raise ValueError('conflicting guide row')
+            rows[key] = data
+            ref = cache_poster_reference(art.references.get(event_key(e))) if art else ''
+            if ref:
+                posters[key] = (block, *key, ref)
+        check()
+        with self._open(write=True) as db, db:
+            db.execute('BEGIN IMMEDIATE')
+            latest = db.execute('SELECT max(observed) FROM blocks').fetchone()[0]
+            if latest is not None and latest > now:
+                raise ValueError('older guide producer')
+            db.execute('DELETE FROM blocks WHERE scope<>? OR start<? OR start>=?', (scope, first, last))
+            db.execute('DELETE FROM blocks WHERE start=?', (block,))
+            db.execute('INSERT INTO blocks VALUES (?,?,?)', (block, now, scope))
+            db.executemany('INSERT INTO airings VALUES (?,?,?,?,?,?,?,?,?)', rows.values())
+            db.executemany('INSERT INTO airing_art VALUES (?,?,?,?,?,?)', posters.values())
+            check()
+
+    def coverage(self, scope, now):
+        _scope(scope)
+        first,last=cache_window(now,self.days)
+        with self._open() as db:
+            return () if db is None else tuple(row[0] for row in db.execute(
+                'SELECT start FROM blocks WHERE scope=? AND start>=? AND start<? ORDER BY start',
+                (scope,first,last)))
+
+    def window(self, scope, start, end, channel_keys):
+        """Only covered intervals; None is a cache miss and not an empty Guide."""
+        _scope(scope)
+        if (type(start) is not int or type(end) is not int or start < 0 or not 0 < end-start <= BLOCK
+                or not 1 <= len(channel_keys) <= 24):
+            raise ValueError('invalid cache viewport')
+        out = {}
+        with self._open() as db:
+            if db is None:
+                return None
+            for b in range(start-start%BLOCK,end,BLOCK):
+                if not db.execute('SELECT 1 FROM blocks WHERE start=? AND scope=?',(b,scope)).fetchone():
+                    return None
+                for source,channel in channel_keys:
+                    for row in db.execute(
+                        'SELECT source,channel,program,start,stop,title,synopsis FROM airings '
+                        'WHERE source=? AND channel=? AND block=? AND start<? AND stop>? '
+                        'ORDER BY start,program LIMIT 3001',(source,channel,b,end,start)):
+                        out[row[:4]]=row
+                        if len(out)>3000:
+                            raise ValueError('guide viewport exceeded row budget')
+        return tuple(sorted(out.values(), key=lambda row:(row[:2],row[3],row[2])))
+
+    def page(self, scope, start, end, now, check=lambda: None, *, include_art=False):
+        """Load at most two adjacent blocks, deduped, within the rolling window."""
+        _scope(scope)
+        first,last=cache_window(now,self.days)
+        if type(start) is not int or type(end) is not int or not first <= start < end <= last:
+            return None
+        end=min(end,browse_until(now,self.days))
+        if start >= end:
+            return None
+        if end-start > BLOCK:
+            raise ValueError('guide page too wide')
+        out={}
+        with self._open() as db:
+            if db is None:
+                return None
+            # Existing cache files remain usable until a normal refresh adds the table.
+            has_art = include_art and db.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='airing_art'").fetchone()
+            fields = 'a.source,a.channel,a.program,a.start,a.stop,a.title,a.synopsis'
+            join = ''
+            if has_art:
+                fields += ',substr(i.poster,1,513)'
+                join = (' LEFT JOIN airing_art AS i ON i.block=a.block AND i.source=a.source'
+                        ' AND i.channel=a.channel AND i.program=a.program AND i.start=a.start')
+            for b in range(start-start%BLOCK,end,BLOCK):
+                check()
+                if not db.execute('SELECT 1 FROM blocks WHERE start=? AND scope=? AND observed BETWEEN ? AND ?',
+                                  (b,scope,max(0,now-2*DAY_SECONDS),now)).fetchone():
+                    return None
+                rows=db.execute('SELECT '+fields+' FROM airings AS a'+join+
+                    ' WHERE a.block=? AND a.start<? AND a.stop>? LIMIT ?', (b,end,start,MAX_ROWS+1))
+                for i,row in enumerate(rows):
+                    if i%128==0:
+                        check()
+                    if i>=MAX_ROWS:
+                        raise ValueError('cached page block exceeded row budget')
+                    out[row[:4]]=row if not include_art or has_art else (*row, '')
+        check()
+        return tuple(out.values())
+
+    def search(self, scope, text, now, limit=200, *, same=None, interrupted=lambda: False):
+        """Future visible metadata, optionally same title and exact provider ID."""
+        rows, more, _ = self.search_with_coverage(scope, text, now, limit, same=same, interrupted=interrupted)
+        return rows, more
+
+    def search_with_coverage(self, scope, text, now, limit=200, *, same=None,
+                             interrupted=lambda: False):
+        """Atomic result/coverage report from the same bounded read transaction."""
+        _scope(scope)
+        first,last=cache_window(now,self.days)
+        if type(text) is not str or not 1 <= len(text) <= 128 or type(limit) is not int or not 1 <= limit <= 200:
+            raise ValueError('invalid guide cache search')
+        term=_fold(text)
+        if not term:
+            return (), False, 0
+        args = [scope,first,last,now,browse_until(now,self.days),max(0,now-2*DAY_SECONDS),now,term]
+        where = ''
+        if same is not None:
+            source,channel,program,start=same
+            where = ' AND a.program=? AND NOT (a.source=? AND a.channel=? AND a.start=?)'
+            args.extend((program,source,channel,start))
+        with self._open() as db:
+            if db is None:
+                return (), False, 0
+            db.set_progress_handler(lambda: int(interrupted()),1000)
+            coverage=db.execute(
+                'SELECT count(*) FROM blocks WHERE scope=? AND start>=? AND start<? AND observed BETWEEN ? AND ?',
+                (scope,first,last,max(0,now-2*DAY_SECONDS),now)).fetchone()[0]
+            rows=db.execute(
+                'SELECT a.source,a.channel,a.program,a.start,max(a.stop),a.title FROM airings a '
+                'JOIN blocks b ON a.block=b.start WHERE b.scope=? AND b.start>=? AND b.start<? '
+                'AND a.stop>? AND a.start<? AND b.observed BETWEEN ? AND ? AND instr(a.search_key,?)>0'
+                +where+' GROUP BY a.source,a.channel,a.program,a.start '
+                'ORDER BY a.start,a.source,a.channel,a.program LIMIT ?',
+                (*args,limit+1 if same is None else 201)).fetchall()
+        if same is not None:
+            rows=[row for row in rows if _fold(row[-1])==term]
+        return tuple(rows[:limit]), len(rows)>limit, coverage

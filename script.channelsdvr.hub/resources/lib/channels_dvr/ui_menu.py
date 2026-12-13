@@ -3,7 +3,7 @@ from .ui_text import text
 CONNECTION = (
     ('connection.configure', 'configure'), ('connection.connect', 'connect'),
     ('connection.refresh', 'refresh'), ('connection.status', 'connection_status'),
-    ('connection.disconnect', 'disconnect'), ('connection.settings', 'connection_settings'),
+    ('connection.disconnect', 'disconnect'),
     ('connection.storage', 'storage_title'),
 )
 SETTINGS_GROUPS = {
@@ -18,15 +18,22 @@ SETTINGS_GROUPS = {
         ('appearance.passes', 'settings_layout_passes'), ('kodi.favourites', 'favourite_menu'),
     )),
     'settings.connection': ('connection', (
-        *CONNECTION[:2], *CONNECTION[3:6],
+        *CONNECTION[:2], *CONNECTION[3:5],
     )),
     'settings.maintenance': ('settings_group_maintenance', (
         CONNECTION[2], ('dvr.status', 'dvr_series_status'), ('recording.status', 'recording_status'),
         ('connection.health', 'dvr_health'), ('connection.diagnostics', 'connection_diagnostics'),
-        CONNECTION[6], ('pass.draft', 'pass_studio_trial'), ('developer.menu', 'developer'),
+        CONNECTION[5], ('pass.draft', 'pass_studio_trial'), ('developer.menu', 'developer'),
     )),
 }
 SETTINGS = {code: label for code, (label, _) in SETTINGS_GROUPS.items()}
+SETTINGS_ROOT = (
+    ('settings.sources', SETTINGS['settings.sources']),
+    ('settings.appearance', SETTINGS['settings.appearance']),
+    ('settings.preferences', 'settings_tile_addon'),
+    ('settings.connection', SETTINGS['settings.connection']),
+    ('settings.maintenance', SETTINGS['settings.maintenance']),
+)
 SETTINGS_TOOLS = {code: label for _, commands in SETTINGS_GROUPS.values() for code, label in commands}
 PROGRAMME = (
     ('programme.preview', 'preview'), ('programme.saved', 'saved_series'),

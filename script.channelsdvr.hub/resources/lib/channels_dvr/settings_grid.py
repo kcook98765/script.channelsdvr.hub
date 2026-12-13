@@ -2,26 +2,26 @@
 from .guide_render import draw
 from .live_session import LiveDataSession
 from .ui_hits import Hit
-from .ui_menu import SETTINGS, SETTINGS_GROUPS
+from .ui_menu import SETTINGS, SETTINGS_GROUPS, SETTINGS_ROOT
 
 COLUMNS = 4
 ICONS = {
     'settings.sources': 'sources', 'settings.appearance': 'palette',
     'settings.connection': 'link', 'settings.maintenance': 'diagnostics',
+    'settings.preferences': 'sliders',
     'guide.source': 'sources', 'guide.collection': 'sliders',
     'guide.channel_preferences': 'star', 'guide.origin_labels': 'sliders',
     'appearance.startup': 'status', 'appearance.library': 'sliders',
     'appearance.scheduled': 'sliders', 'appearance.passes': 'sliders',
     'connection.configure': 'dvr', 'connection.connect': 'link', 'connection.refresh': 'refresh',
     'appearance.theme': 'palette', 'connection.status': 'status', 'connection.disconnect': 'unlink',
-    'connection.settings': 'sliders', 'sources.inspect': 'sources', 'connection.storage': 'disk',
+    'sources.inspect': 'sources', 'connection.storage': 'disk',
     'connection.diagnostics': 'diagnostics', 'kodi.favourites': 'star', 'connection.health': 'health',
     'pass.draft': 'pass', 'dvr.status': 'pass', 'recording.status': 'status', 'developer.menu': 'diagnostics',
 }
 
 TITLES = {
     'connection.configure': 'settings_tile_address',
-    'connection.settings': 'settings_tile_addon',
     'connection.diagnostics': 'settings_tile_diagnostics',
     'kodi.favourites': 'settings_tile_kodi',
     'connection.health': 'settings_tile_health',
@@ -59,7 +59,7 @@ def move(w, direction, page):
 def entries(w):
     from .ui_navigation import command_label
     group = w._route.settings_group
-    commands = SETTINGS.items() if group is None else SETTINGS_GROUPS[group][1]
+    commands = SETTINGS_ROOT if group is None else SETTINGS_GROUPS[group][1]
     return tuple((code, TITLES.get(code, label)) for code, label in commands
                  if command_label(w, code) is not None)
 

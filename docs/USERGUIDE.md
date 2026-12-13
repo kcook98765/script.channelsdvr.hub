@@ -111,7 +111,7 @@ return to Dashboard and stale statistics with automatic refresh disabled still w
   hand an eligible completed DVR recording or advertised live channel to Kodi's
   native player after fresh checks. Imported or unknown-provenance entries are
   not automatically eligible for DVR playback.
-- Live tuning requires separate consent when shared tuner availability is unknown.
+- Watch asks for confirmation and rechecks the selected channel. Channels DVR decides whether the channel can start; unrelated DVR activity does not block the attempt in Hub. Hub does not stop another stream or recording, and does not retry automatically.
   Channels DVR may use another available source; a guide selection does not prove
   a particular tuner is free or will be used.
 - In Kodi's add-on settings under **Playback**, **Start video in background**
@@ -171,7 +171,7 @@ tunes, schedules, uploads logs or tests remote access/provider sign-in.
 
 ## Scheduling and passes
 
-**DVR writes are off by default.** Open **Settings → Connection → Add-on preferences →
+**DVR writes are off by default.** Open **Settings → Add-on preferences →
 DVR permissions** and enable only what you want Hub to do:
 
 - **Allow scheduling recordings** and **Allow cancelling scheduled recordings**
@@ -278,7 +278,7 @@ change Kodi's own menus or dialogs.
 
 ### Date and time display
 
-Under **Settings → Connection → Add-on preferences → Appearance**, choose
+Under **Settings → Add-on preferences → Appearance**, choose
 **Time format**: **Kodi regional settings**, **12-hour (AM/PM)**, or
 **24-hour**. Dates follow Kodi's regional date format. Under **UTC offset**,
 choose whether to show the offset always or only when local clock times repeat
@@ -326,7 +326,7 @@ A title match is a hint, not proof of the exact edition or episode.
 Hub checks only the video library configured in the current Kodi profile.
 It does not send titles to Channels or a web service, change your library,
 or open media. The hint clears when you move away from the programme.
-To turn it off, use **Settings → Connection → Add-on preferences → Appearance →
+To turn it off, use **Settings → Add-on preferences → Appearance →
 Guide: check Kodi library**.
 
 ### Show original providers in a custom Guide lineup

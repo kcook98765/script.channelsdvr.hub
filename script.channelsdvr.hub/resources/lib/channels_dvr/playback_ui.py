@@ -76,6 +76,8 @@ class PlaybackUI:
     def selection(self, *, rebind=True):
         w = self.window
         w._dispatcher.assert_owner()
+        if w.view in ('Guide', 'Search') and getattr(w._guide_runtime, 'cached_display', False):
+            return None
         config = self._source() if rebind else self._config()
         if config is None:
             return None

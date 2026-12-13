@@ -1,4 +1,5 @@
 """Synthetic worker-boundary tests: no HTTP opener, Kodi, configuration or GUI."""
+from __future__ import annotations
 
 from dataclasses import FrozenInstanceError, fields, replace
 import json
@@ -82,6 +83,45 @@ class FakeClient:
     def scheduled_jobs(self) -> object:
         self.calls.append(("jobs", 0, 0))
         return self.result(self.jobs)
+
+
+class MediaArtworkAdmissionTests(unittest.TestCase):
+    def test_each_media_feed_retains_only_exact_accepted_artwork(self):
+        from channels_dvr.live_loader import LoadResult
+        from channels_dvr.live_session import LiveDataSession
+
+        version = FakeClient().status['version']
+        session = LiveDataSession('synthetic', version, clock=lambda: NOW)
+
+        def load(generation, *, records=True, jobs=True, guide_ok=True, other_version=False):
+            client = FakeClient()
+            if other_version:
+                client.status = dict(client.status, version='2026.10.24.0621')
+            row = file_row()
+            row['Airing']['Image'] = '/recording.png'
+            client.pages = [page(row, total=1) if records else MetadataError('outage')]
+            client.windows = [[guide()] if guide_ok else MetadataError('outage')]
+            client.jobs = (([dict(id='job', name='Job', start_time=NOW,
+                                  end_time=NOW+1800, item={'image_url':'/job.png'})]
+                            if jobs is True else []) if jobs is not False else MetadataError('outage'))
+            snapshot = replace(load_metadata(client, time_s=NOW), fetched_at=NOW)
+            session.begin(generation, NOW, 1)
+            session.apply(LoadResult(generation, NOW, 1, snapshot, None))
+            return snapshot
+
+        load(1, jobs=False)
+        first = session.media_artwork('Recordings')
+        self.assertIn('/recording.png', first.references.values())
+        self.assertIsNone(session.media_artwork('DVR'))
+        load(2, records=False, guide_ok=False)
+        self.assertIs(session.media_artwork('Recordings'), first)
+        self.assertIn('/job.png', session.media_artwork('DVR').references.values())
+        load(3, jobs=None)
+        self.assertNotIn('/job.png', session.media_artwork('DVR').references.values())
+        self.assertEqual(session.jobs().items, ())
+        load(4, guide_ok=False, other_version=True)
+        self.assertIsNone(session.media_artwork('DVR'))
+        self.assertIsNone(session.media_artwork('Recordings'))
 
 
 class MetadataRepositoryTests(unittest.TestCase):

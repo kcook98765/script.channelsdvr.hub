@@ -133,7 +133,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
         self._storage_ui = StorageUI(self)
         self._series_ui = None
         self._dvr = DvrUI(self)
-        self._guide_runtime = GuideRuntime(self)
+        self._guide_runtime = GuideRuntime(self, standard_cache=True)
         self._artwork_ui = ArtworkUI(self)
         self._guide_input = GuideInteraction(self, xbmcgui, IdleLibraryMatch(getattr(xbmc, "executeJSONRPC", None)))
         self._library_actions = LibraryActions(getattr(xbmc, "executeJSONRPC", None), host=xbmc)
@@ -238,7 +238,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
             if not self._closed and (changed or self._paint_pending):
                 self.render()
             self._guide_input.poll()
-        if not self._closed and self.initialized and self._live_session is not None and self.view not in ('Dashboard', 'Settings'):
+        if not self._closed and self.initialized and self._live_session is not None and self.view not in ('Dashboard', 'Settings', 'Recordings'):
             now = monotonic()
             if self._status_tick is None or now - self._status_tick >= 1:
                 if self.view == 'Search':
@@ -361,7 +361,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
         toggles = ('development_metadata_enabled', 'ShowDeveloperTools',
                    'playback_start_windowed', 'guide_local_library_match', 'hub_header_clock', 'hub_header_temperature', 'guide_match_sources', *WRITE_KEYS)
         if key not in (*toggles, 'server_origin', 'server_expected_version',
-                       'dashboard_refresh_minutes', 'guide_refresh_hours', 'hub_startup_view', 'hub_channel_preferences',
+                       'dashboard_refresh_minutes', 'guide_refresh_hours', 'guide_cache_days', 'hub_startup_view', 'hub_channel_preferences',
                        'hub_theme', 'hub_guide_source', 'hub_guide_origin_labels'):
             raise ValueError("Unknown owned setting")
         if self._addon is None:
@@ -805,7 +805,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
             region = self._chrome.guide_region
             self._label(115, self.t(keys[region]))
         else:
-            self._label(114, data.banner)
+            self._label(114, '' if self.view == 'Recordings' else data.banner)
             self._label(115, self.t('demo_footer') if self.demo_allowed() else self.t('listings_footer'))
         if self.view == 'Settings':
             settings_grid.render(self, xbmcgui)

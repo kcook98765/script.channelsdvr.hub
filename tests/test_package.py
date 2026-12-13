@@ -51,7 +51,7 @@ class PackageTests(unittest.TestCase):
         root = ET.parse(ADDON / "addon.xml").getroot()
         self.assertEqual(root.tag, "addon")
         self.assertEqual(root.get("id"), "script.channelsdvr.hub")
-        self.assertEqual(root.get("version"), "0.3.20")
+        self.assertEqual(root.get("version"), "0.3.26")
         self.assertEqual([(n.get("addon"), n.get("version")) for n in root.findall("requires/import")],
                          [("xbmc.python", "3.0.0")])
         entries = {n.get("point"): n for n in root.findall("extension")}
@@ -106,6 +106,21 @@ class PackageTests(unittest.TestCase):
             self.assert_exact_file('resources/skins/Default/media/' + node.get('fallback'))
         return expected
 
+    def test_recording_details_use_the_banner_space_in_all_themes(self):
+        for path in (SKIN / "1080i").glob('ChannelsDvr*.xml'):
+            with self.subTest(theme=path.name):
+                root = ET.parse(path)
+                def bounds(ident):
+                    node = root.find(f".//control[@id='{ident}']")
+                    top, height = (int(node.findtext(part)) for part in ('top', 'height'))
+                    return top, top + height
+                panel, title, details = (bounds(ident) for ident in (333, 331, 332))
+                self.assertEqual(panel, (821, 1040))
+                self.assertLessEqual(bounds(330)[1], panel[0])
+                self.assertLessEqual(bounds(350)[1], panel[0])
+                self.assertTrue(panel[0] < title[0] < details[0] < details[1] < panel[1])
+                self.assertGreaterEqual(details[1] - details[0], 150)
+
     def test_poster_selection_outlines_all_four_edges_in_all_themes(self):
         for path in (SKIN / "1080i").glob('ChannelsDvr*.xml'):
             poster = ET.parse(path).find(".//control[@id='350']")
@@ -137,9 +152,9 @@ class PackageTests(unittest.TestCase):
 
     def test_settings_grid_glyphs_cover_exact_commands(self):
         from channels_dvr.settings_grid import ICONS
-        from channels_dvr.ui_menu import SETTINGS, SETTINGS_TOOLS
-        self.assertEqual(set(ICONS), SETTINGS.keys() | SETTINGS_TOOLS.keys())
-        self.assertEqual(len({ICONS[group] for group in SETTINGS}), len(SETTINGS))
+        from channels_dvr.ui_menu import SETTINGS_ROOT, SETTINGS_TOOLS
+        self.assertEqual(set(ICONS), dict(SETTINGS_ROOT).keys() | SETTINGS_TOOLS.keys())
+        self.assertEqual(len({ICONS[group] for group, _ in SETTINGS_ROOT}), len(SETTINGS_ROOT))
         for name in ICONS.values():
             self.assert_exact_file(f'resources/skins/Default/media/settings-{name}.png')
 
@@ -634,8 +649,8 @@ class PackageTests(unittest.TestCase):
                 # Full-HD gallery captures are bounded separately; no broader asset exception.
                 screenshots = {ADDON / 'resources/screenshots' / (name + '.png')
                                for name in ('guide', 'dashboard', 'theme-preview', 'passes')}
-                # A 1 KiB localization allowance covers the numeric Guide picker only.
-                special = {ADDON / 'resources/language/resource.language.en_gb/strings.po': 79 * 1024,
+                # A narrow localization allowance covers Guide picker and cache labels.
+                special = {ADDON / 'resources/language/resource.language.en_gb/strings.po': 80 * 1024,
                            LIB / 'kodi_ui.py': 49 * 1024,
                            **dict.fromkeys(screenshots, 256 * 1024),
                            **dict.fromkeys(THEME_STILLS, 80 * 1024)}
@@ -698,6 +713,14 @@ class PackageTests(unittest.TestCase):
                             self.assertIn(ast.unparse(node.args[0]), {"os.path.join(self._profile, DB_NAME)", "uri"})
                             self.assertEqual(next(ast.literal_eval(k.value) for k in node.keywords
                                                   if k.arg == 'isolation_level'), None)
+                    elif path == LIB / 'guide_disk_cache.py' and qualified in {
+                        'p.parent.mkdir', 'operation_storage.sqlite3.connect', 'db.executescript'
+                    }:
+                        self.assertEqual(ast.unparse(node), {
+                            'p.parent.mkdir': 'p.parent.mkdir(parents=True, exist_ok=True)',
+                            'operation_storage.sqlite3.connect': 'sqlite3.connect(uri, uri=True, timeout=0.1)',
+                            'db.executescript': 'db.executescript(SCHEMA)',
+                        }[qualified])
                     elif path == BOOKMARK_STORAGE and qualified in BOOKMARK_WRITES:
                         self.assertEqual(ast.unparse(node), BOOKMARK_WRITES[qualified])
                     elif path == LIB / 'recording_thumbnail.py' and qualified in {

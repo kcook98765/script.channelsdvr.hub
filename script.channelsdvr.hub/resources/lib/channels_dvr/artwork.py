@@ -36,7 +36,7 @@ class ArtInventory:
 
 
 class ArtBuilder:
-    """Worker-local: <=8192 total references, <=2 distinct ordered strings per logo.
+    """Worker-local quotas: shared Guide, plus bounded recording and job allowances.
 
     Captures accepted normalizer rows only, never starts an artwork request.
     Overflow/missing/bad art is an ordinary presentation miss.
@@ -45,11 +45,13 @@ class ArtBuilder:
         self._refs: dict[ArtKey, str] = {}
         self._rows: dict[tuple[str, str], ArtKey] = {}
         self._logos: dict[ArtKey, tuple[str, ...]] = {}
-        self._count = 0
+        self._counts: dict[str, int] = {}
 
     def add(self, key: ArtKey, value: object, row: tuple[str, str] | None = None):
+        family = key[0] if key and key[0] in ('job', 'recording') else 'guide'
+        cap = MAX_REFERENCES if family == 'guide' else 1024
         if (type(value) is not str or not value or len(value) > 2048
-                or self._count >= MAX_REFERENCES):
+                or self._counts.get(family, 0) >= cap):
             return
         try:
             if len(value.encode('utf-8')) > 2048:
@@ -64,7 +66,7 @@ class ArtBuilder:
         elif key in self._refs:
             return
         self._refs.setdefault(key, value)  # existing flat primary/media contract
-        self._count += 1
+        self._counts[family] = self._counts.get(family, 0) + 1
         if row is not None:
             self._rows.setdefault(row, key)
 

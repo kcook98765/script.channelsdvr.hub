@@ -13,7 +13,8 @@ recording and programme pass tools.
 | --- | --- |
 | Sources & Channels | Guide source, Collection, Channel preferences, Source labels, Source details |
 | Appearance & Defaults | Hub theme, Startup view, Library layout, Scheduled layout, Passes layout, Kodi shortcuts |
-| Connection | DVR address, Connect, Connection status, Disconnect, Add-on preferences |
+| Add-on preferences | Opens Kodi’s native add-on settings directly |
+| Connection | DVR address, Connect, Connection status, Disconnect |
 | Maintenance | Refresh listings, Pass status, Recording status, DVR health check, Diagnostics, Operation storage, Try pass editor, Developer tools when enabled |
 
 Guide and source choices come first, followed by everyday appearance and

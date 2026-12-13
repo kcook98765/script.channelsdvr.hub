@@ -1908,7 +1908,7 @@ msgid "The DVR chooses the source (ANY); the selected guide source is not pinned
 msgstr ""
 
 msgctxt "#30707"
-msgid "Shared tuner availability is UNKNOWN. Empty DVR activity does not prove a free shared tuner. Confirm only if you know capacity is free. Never stop or evict other use.\n\n{source}\n\nWatch this channel LIVE NOW? This does not play the selected past/future programme from its beginning."
+msgid "Channels DVR decides whether this channel can start. Hub does not stop other streams or recordings, and it will not retry automatically.\n\n{source}\n\nWatch this channel LIVE NOW? This does not play the selected past/future programme from its beginning."
 msgstr ""
 
 msgctxt "#30708"
@@ -1924,7 +1924,7 @@ msgid "Live confirmation expired. Choose Watch selected channel LIVE NOW again t
 msgstr ""
 
 msgctxt "#30712"
-msgid "Channel: {channel}\nYes checks this same channel again before tuning. No does not tune. Confirmation is one use and lasts up to five minutes. Shared tuner availability remains UNKNOWN."
+msgid "Channel: {channel}\nYes checks this same channel again before tuning. No does not tune. Confirmation is one use and lasts up to five minutes. Channels DVR decides stream availability."
 msgstr ""
 
 msgctxt "#30713"
@@ -3805,4 +3805,48 @@ msgstr ""
 
 msgctxt "#31527"
 msgid "Enter up to three digits."
+msgstr ""
+
+msgctxt "#31528"
+msgid "Days ahead"
+msgstr ""
+
+msgctxt "#31529"
+msgid "How many days the Guide saves and browses ahead (2–14). Default: 3."
+msgstr ""
+
+msgctxt "#31530"
+msgid "{group} · Cached listings (OK refreshes)"
+msgstr ""
+
+msgctxt "#31531"
+msgid "Search saved Guide"
+msgstr ""
+
+msgctxt "#31532"
+msgid "Other times in saved Guide"
+msgstr ""
+
+msgctxt "#31533"
+msgid "Searching saved Guide listings…"
+msgstr ""
+
+msgctxt "#31534"
+msgid "Saved coverage: {count} of {total} six-hour windows. Missing listings are possible. Browse only."
+msgstr ""
+
+msgctxt "#31535"
+msgid "Could not read the saved Guide. Try again or use the live Guide."
+msgstr ""
+
+msgctxt "#31536"
+msgid "Matches use the same programme ID and title."
+msgstr ""
+
+msgctxt "#31537"
+msgid "Showing {count} results. Narrow the search for other matches."
+msgstr ""
+
+msgctxt "#31538"
+msgid "No matching future listings in the saved cache."
 msgstr ""
