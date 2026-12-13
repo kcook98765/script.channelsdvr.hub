@@ -1,13 +1,14 @@
 # Channels DVR Hub for Kodi
 
-**0.3.18 Alpha · Unofficial Kodi Program add-on**
+**0.3.19 Alpha · Unofficial Kodi Program add-on**
 
 Channels DVR Hub connects Kodi to your existing Channels DVR. It provides a
 Dashboard, a full-screen Guide, recording browsing, scheduling and pass
 management, Search, and Settings. The same ZIP was tested on Kodi 19.5 Matrix,
 20.5 Nexus, 21.3 Omega and 22.0 Piers RC2 in disposable Linux profiles with
-a synthetic DVR. This is not a claim of live playback or pass-management
-qualification. Use a secondary DVR where practical and verify changes there.
+a disposable Channels DVR and generated test media. These checks do not
+qualify every DVR build, tuner, or Kodi platform. Use a secondary DVR where
+practical and verify changes there.
 
 [Changelog](CHANGELOG.md) · [Known limitations](docs/LIMITATIONS.md) ·
 [User guide](docs/USERGUIDE.md) · [Report a reproducible issue](https://github.com/kcook98765/script.channelsdvr.hub/issues)
@@ -18,12 +19,12 @@ qualification. Use a secondary DVR where practical and verify changes there.
 
 | Kodi version tested | In kcook-lab-repo | Manual ZIP |
 | --- | --- | --- |
-| 19.5 Matrix | Not listed yet | 0.3.18 Alpha |
-| 20.5 Nexus | Not listed yet | 0.3.18 Alpha |
-| 21.3 Omega | 0.3.14 Alpha | 0.3.18 Alpha |
-| 22.0 Piers RC2 | Not listed yet | 0.3.18 Alpha |
+| 19.5 Matrix | 0.3.19 Alpha | 0.3.19 Alpha |
+| 20.5 Nexus | 0.3.19 Alpha | 0.3.19 Alpha |
+| 21.3 Omega | 0.3.19 Alpha | 0.3.19 Alpha |
+| 22.0 Piers RC2 | 0.3.19 Alpha | 0.3.19 Alpha |
 
-### Recommended when available: install from kcook-lab-repo
+### Recommended: install from kcook-lab-repo
 
 If the repository is not already installed, follow the
 [kcook-lab-repo installer instructions](https://github.com/kcook98765/kcook-lab-repo).
@@ -33,14 +34,19 @@ expected update does not appear, choose **Check for updates** on the
 repository's information screen. The Kodi repository supplies future updates
 once your Kodi version is listed.
 
-### Alternative: install the 0.3.18 Alpha ZIP from GitHub
+### Alternative: install the 0.3.19 Alpha ZIP from GitHub
 
-Download [script.channelsdvr.hub-0.3.18.zip](https://github.com/kcook98765/script.channelsdvr.hub/releases/download/v0.3.18-alpha/script.channelsdvr.hub-0.3.18.zip)
+Download [script.channelsdvr.hub-0.3.19.zip](https://github.com/kcook98765/script.channelsdvr.hub/releases/download/v0.3.19-alpha/script.channelsdvr.hub-0.3.19.zip)
 from the release page and leave it zipped. Do not use GitHub's automatic
 **Source code** archive. In Kodi, choose **Settings → Add-ons → Install from
 zip file**, then select the downloaded ZIP. Kodi may ask you to enable
 **Unknown sources**. Open Channels DVR Hub from **Add-ons → Program add-ons**.
 For another manual update, repeat with the newer add-on ZIP.
+
+## What's new in 0.3.19 Alpha
+
+- Manual timed recording and supported pass operations also recognize Channels DVR build `2026.12.10.1340`. The existing October build remains supported. Other untested builds remain blocked for those actions.
+- The same add-on ZIP is available from the Matrix, Nexus, Omega and Piers catalogs. Matrix supports eligible recording actions in Estuary but does not offer pass editing.
 
 ## What's new in 0.3.18 Alpha
 
