@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.18 Alpha
+
+- Run one package on Kodi 19.5 Matrix, 20.5 Nexus, 21.3 Omega and 22.0 Piers RC2, preserving modern Kodi metadata support and using the compatible setter on Matrix.
+- Revalidate the exact airing and channel after confirming a Guide recording. Refuse stale selections or failed reads before requesting a recording.
+- Add No-first confirmation on Matrix 19.5 Estuary for supported Watch, timed recording and exact Guide actions. Matrix cancellation is scoped to eligible jobs verified for the exact Guide airing.
+
 ## 0.3.14 ALPHA for Kodi 21 Omega
 
 - Advanced Pass Preview now uses loaded Guide data only and sends no draft criteria to the DVR. Clear old results on connection change and keep the draft open if Apply exceeds its limits.

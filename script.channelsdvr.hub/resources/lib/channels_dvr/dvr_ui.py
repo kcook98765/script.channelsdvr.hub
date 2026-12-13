@@ -1,6 +1,8 @@
 """Owner-side DVR tabs and pass snapshots. Only explicit Series actions enter control review."""
-from collections.abc import Mapping, Sequence
-from typing import overload
+
+from __future__ import annotations
+
+from typing import Mapping, Sequence, overload
 
 from .browser import Row
 from . import dvr_list_ui

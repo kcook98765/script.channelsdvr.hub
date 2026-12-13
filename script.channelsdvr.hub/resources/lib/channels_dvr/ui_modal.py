@@ -1,5 +1,8 @@
 """Fence parent callbacks at blocking native dialog boundaries, not on idle polls."""
 from contextlib import nullcontext
+from functools import partial
+
+from .kodi_compat import default_no_button
 
 
 def modal_input(window):
@@ -29,16 +32,25 @@ def dialog_for(window, gui):
 
 
 class ModalGui:
-    """The injected playback/Series adapters need only Dialog and default-No."""
+    """Bind injected playback and Series dialogs to the input owner."""
     def __init__(self, window, gui):
         self.window, self.gui = window, gui
 
-    @property
-    def DLG_YESNO_NO_BTN(self):
-        return self.gui.DLG_YESNO_NO_BTN
-
     def Dialog(self):
         return dialog_for(self.window, self.gui)
+
+
+def guarded_confirmation(gui, dialog, *, matrix_deny_repeat=False):
+    """Select an explicit default-No route for an audited caller."""
+    default_no = default_no_button(gui.gui if isinstance(gui, ModalGui) else gui)
+    if default_no is not None:
+        return partial(dialog.yesno, defaultbutton=default_no)
+    if isinstance(dialog, BoundDialog) and getattr(dialog.window, '_matrix_confirmation', False) is True:
+        from .matrix_confirmation_ui import confirm_matrix
+        if matrix_deny_repeat:
+            return partial(confirm_matrix, dialog.window, deny_repeat=True)
+        return partial(confirm_matrix, dialog.window)
+    return None
 
 
 class BoundDialog:
@@ -52,6 +64,8 @@ class BoundDialog:
         return modal_call(self.window, self.dialog.ok, *args, **kwargs)
 
     def yesno(self, *args, **kwargs):
+        if 'defaultbutton' in kwargs and kwargs['defaultbutton'] is None:
+            return False
         return modal_call(self.window, self.dialog.yesno, *args, **kwargs)
 
     def input(self, *args, **kwargs):

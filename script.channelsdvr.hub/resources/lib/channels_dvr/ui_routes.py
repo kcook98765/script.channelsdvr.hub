@@ -1,4 +1,7 @@
 """Closed Hub routes and owner-only transitions; never a transport or settings API."""
+
+from __future__ import annotations
+
 from dataclasses import dataclass, field
 from .models import Job
 from .ui_menu import SETTINGS_GROUPS

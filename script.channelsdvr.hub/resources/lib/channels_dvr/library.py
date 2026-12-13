@@ -5,10 +5,12 @@ navigation compares them directly and never parses them. Input coverage is
 disclosed separately.
 """
 
+from __future__ import annotations
+
 from collections.abc import Iterable
 from itertools import islice
 from types import MappingProxyType
-from typing import TypeAlias
+from typing import Optional, Tuple
 
 from .browser import Row, origin_label, provenance_label, recording_key, recording_row
 from .models import Recording, recording_duration
@@ -16,11 +18,11 @@ from .search import normalize_search_text
 from .ui_text import FALLBACK, text
 
 
-_Context: TypeAlias = tuple[str, str]  # mode, origin
-_Path: TypeAlias = tuple[str, ...]  # opaque folder Row IDs
-_Bookmark: TypeAlias = tuple[str | None, int, int]  # selected Row ID, fallback offset, viewport top
-_ShowIdentity: TypeAlias = tuple[str, str, str, str, str]
-_Member: TypeAlias = tuple[Recording, Row]
+_Context = Tuple[str, str]  # mode, origin
+_Path = Tuple[str, ...]  # opaque folder Row IDs
+_Bookmark = Tuple[Optional[str], int, int]  # selected Row ID, fallback offset, viewport top
+_ShowIdentity = Tuple[str, str, str, str, str]
+_Member = Tuple[Recording, Row]
 
 PAGE_ROWS = 6
 MODE_LABELS = {'Recent': 'recordings_recent', 'Shows': 'recordings_tv', 'Movies': 'movies',

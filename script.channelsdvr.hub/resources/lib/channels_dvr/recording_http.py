@@ -5,6 +5,8 @@ Deadlines are checked between bounded read1 operations; DNS or one socket I/O
 can overrun wall time (the finite socket idle timeout remains in force).
 """
 
+from __future__ import annotations
+
 import json
 import re
 import time

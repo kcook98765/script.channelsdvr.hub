@@ -1,4 +1,7 @@
 """Plain owner coordinator. Dialog/profile/config/scope are injected; no Kodi imports."""
+
+from __future__ import annotations
+
 from dataclasses import dataclass, field
 
 from .programme_pass_worker import ProgrammePassWorker

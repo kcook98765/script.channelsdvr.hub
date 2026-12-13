@@ -1,9 +1,13 @@
 """Owner-side startup and bookmark coordination; only the mailbox worker does I/O."""
-from dataclasses import dataclass, replace
+
+from __future__ import annotations
+
+from dataclasses import replace
 from threading import Condition, Thread
 from typing import Any
 from time import monotonic
 
+from .python_compat import dataclass
 from .bookmark_storage import BookmarkReadState, BookmarkStore
 from .browser import recording_key
 from .guide import Selection
@@ -444,7 +448,8 @@ class HubSessionUI:
                                   recordings_sort=w.library.sort_order,
                                   recording_selection=recording_key(record) if record is not None and record in data.items else None)
             elif view == 'DVR':
-                fields = {'dvr_tab': w._dvr.tab.removeprefix('dvr.')}
+                tab = w._dvr.tab
+                fields = {'dvr_tab': tab[len('dvr.'):] if tab.startswith('dvr.') else tab}
         if fields:
             self._model = replace(model, **fields)
             if not self._loaded:

@@ -1,4 +1,7 @@
 """A typed editor and a read-only projection over a frozen, bounded Guide sample."""
+
+from __future__ import annotations
+
 from dataclasses import dataclass, replace
 from heapq import nsmallest
 import re

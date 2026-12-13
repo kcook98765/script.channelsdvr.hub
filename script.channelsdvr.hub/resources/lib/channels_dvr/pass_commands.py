@@ -4,6 +4,8 @@ The required checkpoint callback is a durability contract, not optional telemetr
 Unknown writes are never retried. Lost IDs never authorize resemblance adoption.
 """
 
+from __future__ import annotations
+
 from copy import deepcopy
 from dataclasses import dataclass, field
 from functools import wraps

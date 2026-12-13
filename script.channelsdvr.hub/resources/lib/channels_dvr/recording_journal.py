@@ -1,5 +1,7 @@
 """Bounded recording envelopes over worker-only portable operation storage."""
 
+from __future__ import annotations
+
 import json
 import re
 

@@ -4,6 +4,8 @@ No workers are needed for the small in-memory prototype. This boundary is
 exercised offline before any later asynchronous adapter is allowed to use it.
 """
 
+from __future__ import annotations
+
 from queue import Empty, Queue
 from threading import Lock
 from typing import Generic, TypeVar

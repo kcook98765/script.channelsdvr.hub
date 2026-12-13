@@ -3770,3 +3770,7 @@ msgstr ""
 msgctxt "#31518"
 msgid "Estimate from loaded listings only. Nothing was sent to the DVR."
 msgstr ""
+
+msgctxt "#31519"
+msgid "To confirm, press Right, then press Select."
+msgstr ""

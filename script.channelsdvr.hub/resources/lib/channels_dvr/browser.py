@@ -1,5 +1,7 @@
 """Pure offline library/schedule presentation, with persistent per-view cursor."""
 
+from __future__ import annotations
+
 from dataclasses import dataclass
 
 from .guide import time_label

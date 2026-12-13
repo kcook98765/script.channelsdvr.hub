@@ -6,6 +6,8 @@ chain ended, NOT that the server provided a consistent point-in-time snapshot.
 Dedup keeps the first observation; a later scan may legitimately differ.
 """
 
+from __future__ import annotations
+
 from collections.abc import Callable, Hashable, Iterable
 from dataclasses import dataclass
 from typing import Generic, TypeVar

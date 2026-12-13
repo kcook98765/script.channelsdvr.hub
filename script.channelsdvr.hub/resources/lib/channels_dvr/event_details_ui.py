@@ -3,6 +3,9 @@
 Only the explicit display lazily loads the existing owned manual scroller.
 No built-in viewer fallback, command, token, worker or profile authority here.
 """
+
+from __future__ import annotations
+
 from .models import Channel, Event
 from .pass_browser import display_text, utc
 from .programme_pass_ui import SourceScope

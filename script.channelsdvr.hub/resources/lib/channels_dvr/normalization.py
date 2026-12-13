@@ -9,6 +9,8 @@ Recording origin is explicit text only; absent namespace/provenance mean unknown
 origin, never a real host or a classification inferred from other fields.
 """
 
+from __future__ import annotations
+
 from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import Enum

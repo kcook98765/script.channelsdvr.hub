@@ -4,13 +4,13 @@ Never a recording action, an ownership proof, or a per-airing provider request.
 """
 
 from types import MappingProxyType
-from typing import Mapping, TypeAlias
+from typing import Mapping, Tuple
 
 from .models import ChannelKey
 from .normalization import DataState
 
-AiringKey: TypeAlias = tuple[ChannelKey, str, int]
-Flags: TypeAlias = Mapping[AiringKey, str]
+AiringKey = Tuple[ChannelKey, str, int]
+Flags = Mapping[AiringKey, str]
 NO_FLAGS: Flags = MappingProxyType({})
 _CAP = 4096
 

@@ -32,9 +32,13 @@
 !/tests/test_guide_programme.py
 !/tests/test_guide_origin_labels.py
 !/tests/test_pass_studio.py
+!/tests/test_kodi_compat.py
+!/tests/test_matrix_guide_recording.py
+!/tests/test_stock_guide_recording.py
 !/tools/
 /tools/*
 !/tools/test_offline.py
+!/tools/test_python38.py
 !/tools/test_kodi_navigation.py
 !/tools/package.py
 !/tools/generate_artwork.py
@@ -53,6 +57,7 @@
 !/docs/GUIDE-SCROLL-PERFORMANCE.md
 !/docs/THEME-POLISH.md
 !/docs/PASS-EDITOR.md
+!/docs/FOUR-KODI-LANES.md
 
 # Defense in depth, including anything accidentally created within the package.
 AGENTS.md

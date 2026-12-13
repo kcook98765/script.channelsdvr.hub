@@ -1,4 +1,7 @@
 """One serial read worker with a latest-pending slot. Close signals, never joins."""
+
+from __future__ import annotations
+
 from dataclasses import dataclass
 from threading import Condition, Thread
 

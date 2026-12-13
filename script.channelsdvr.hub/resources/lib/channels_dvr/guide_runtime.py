@@ -5,11 +5,14 @@ pinned. Neither a product seal nor metadata apply=True is action permission.
 No schedule construction, Event iteration, wait, join or I/O belongs here.
 """
 
-from dataclasses import dataclass, replace
+from __future__ import annotations
+
+from dataclasses import replace
 from typing import TYPE_CHECKING
 from threading import get_ident
 from time import monotonic
 
+from .python_compat import dataclass
 from . import guide_source_filter
 from .guide import GuideController, Selection
 from .guide_limits import COMPACT_SLOTS, DAY_BATCH, DAY_SLOTS, DAY_SECONDS, SLOT, refresh_interval

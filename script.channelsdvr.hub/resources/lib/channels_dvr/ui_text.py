@@ -4,6 +4,9 @@ Capture once after the real Addon is assigned. Only strings cross to workers;
 neither the provider nor a window is retained. Language changes apply on reopen.
 Provider data is a format VALUE, never a message key or a template.
 """
+
+from __future__ import annotations
+
 from string import Formatter
 from types import MappingProxyType
 from collections.abc import Callable, Mapping
@@ -32,6 +35,7 @@ _ROWS = (
     ('settings_source_details', 31508, 'Source details'),
     ('settings_save_failed', 31509, 'Could not save the preference.'),
     ('settings_enable_demo', 31510, 'Enable demo listings'),
+    ('matrix_confirm_hint', 31519, 'To confirm, press Right, then press Select.'),
     ('pass_studio_create', 31400, 'Create pass'),
     ('pass_studio_edit', 31401, 'Edit pass'),
     ('pass_studio_trial', 31402, 'Try pass editor'),

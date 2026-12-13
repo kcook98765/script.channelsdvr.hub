@@ -1,4 +1,7 @@
 """Worker-only bounded Series root. Claims/CAS are provided by OperationStore."""
+
+from __future__ import annotations
+
 import base64
 from copy import deepcopy
 from collections.abc import Callable

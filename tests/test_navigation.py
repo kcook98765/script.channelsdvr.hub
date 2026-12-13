@@ -1,5 +1,6 @@
 from channels_dvr.pass_editor_ui import open_draft
 """Hub route/pointer regressions with inert controls, and pure bookmark policy tests."""
+from contextlib import contextmanager
 from dataclasses import replace
 from functools import partial
 from importlib.util import module_from_spec, spec_from_file_location
@@ -47,7 +48,7 @@ from channels_dvr.search_projection import PassId, ProgrammeId, RecordingId, Sch
 from channels_dvr.series_manager_models import GeneralSeriesPlan, ManagerView, ScopedCreatePlan, rule_rows
 from channels_dvr.session import OfflineDataSession
 from channels_dvr.ui_chrome import (ACTIONS, BACK, CONTENT, CONTEXT, DETAILS, DOWN, GUIDE_ACTIONS, GUIDE_LIBRARY, GUIDE_OTHER_TIMES,
-                                   GUIDE_MORE, GUIDE_RECORD, GUIDE_WATCH, INFO, LEFT, NAV, NAV_BACK,
+                                   GUIDE_EPISODES, GUIDE_MORE, GUIDE_RECORD, GUIDE_WATCH, INFO, LEFT, NAV, NAV_BACK,
                                    PAGE_DOWN, PAGE_UP, RIGHT, UP, WHEEL_DOWN, WHEEL_UP)
 from channels_dvr.ui_navigation import command_label, execute_command, execute_connection
 from channels_dvr.ui_recordings import SORT, SOURCE, TABS as RECORDINGS_TABS
@@ -2384,6 +2385,36 @@ class NavigationTests(unittest.TestCase):
         worker.submit.assert_not_called()
         player.handoff.assert_not_called()
 
+    def test_guide_action_rail_keeps_exact_right_to_left_order_and_skips_ineligible_buttons(self):
+        worker, player, _ = self.guide_pane_fixture()
+        w = self.w
+        bookmark = w.guide.bookmark()
+        w._guide_input.series_proof = Mock(return_value=object())
+        w._guide_input.copy_proof = Mock(return_value=object())
+        w._recording_ui.pane_action = Mock(return_value=SimpleNamespace(
+            enabled=True, reason=None, job_id=None, label='recording'))
+        self.click(CONTENT)
+        self.assertEqual(w.getFocusId(), GUIDE_WATCH)
+        right_to_left = (GUIDE_MORE, GUIDE_LIBRARY, GUIDE_EPISODES, DETAILS,
+                         GUIDE_OTHER_TIMES, GUIDE_RECORD, GUIDE_WATCH)
+        for expected in right_to_left:
+            self.action(LEFT)
+            self.assertEqual(w.getFocusId(), expected)
+        for expected in (*reversed(right_to_left[:-1]), GUIDE_WATCH):
+            self.action(RIGHT)
+            self.assertEqual(w.getFocusId(), expected)
+        w._guide_input.copy_proof.return_value = None
+        w._recording_ui.pane_action.return_value.enabled = False
+        w.render()
+        for expected in (GUIDE_MORE, GUIDE_EPISODES, DETAILS, GUIDE_OTHER_TIMES, GUIDE_WATCH):
+            self.action(LEFT)
+            self.assertEqual(w.getFocusId(), expected)
+        self.action(BACK)
+        self.assertEqual((w.getFocusId(), w.guide.bookmark()), (CONTENT, bookmark))
+        worker.submit.assert_not_called()
+        player.handoff.assert_not_called()
+        w._show_event_details.assert_not_called()
+
     def test_raw_activation_cancels_synthetic_traversal_without_onclick(self):
         for raw in (self.gui.ACTION_SELECT_ITEM, self.gui.ACTION_MOUSE_LEFT_CLICK):
             with self.subTest(raw=raw):
@@ -2725,6 +2756,58 @@ class NavigationTests(unittest.TestCase):
         worker.submit.assert_called_once()
         self.dialog.yesno.assert_not_called()
         player.handoff.assert_not_called()
+
+    def test_watch_live_cannot_use_preflight_when_sdk_cannot_select_default_no(self):
+        worker, player, start = self.watch_live_fixture()
+        self.prepare_playback_result(worker)
+        with patch.object(self.gui, 'DLG_YESNO_NO_BTN', None):
+            self.w.process_pending()
+        self.assertEqual(self.w._playback_ui.state, 'confirmation_failed')
+        worker.submit.assert_called_once()
+        self.dialog.yesno.assert_not_called()
+        player.handoff.assert_not_called()
+        start.assert_not_called()
+
+    @contextmanager
+    def matrix_confirmation(self, confirm):
+        with patch.dict(self.gui.__dict__), patch.dict(self.adapter.xbmc.__dict__,
+                getSkinDir=lambda: 'skin.estuary', getInfoLabel=lambda label: '19.5 (19.5.0)'):
+            del self.gui.DLG_YESNO_NO_BTN
+            with patch.dict(sys.modules, {'channels_dvr.matrix_confirmation_ui':
+                                          SimpleNamespace(confirm_matrix=confirm)}):
+                yield
+
+    def test_matrix_watch_uses_exact_review_and_preserves_provider_and_dispatch_guards(self):
+        with self.matrix_confirmation(confirm := Mock(return_value=False)):
+            worker, player, start = self.watch_live_fixture()
+            first = self.prepare_playback_result(worker)
+            self.w.process_pending()
+            worker.submit.assert_called_once()
+            self.assertIs(confirm.call_args.args[0], self.w)
+            self.assertIn('Fixture station', confirm.call_args.args[2])
+            self.assertIn(self.w.t('play_source_any'), confirm.call_args.args[2])
+
+            self.click(GUIDE_WATCH)
+            self.prepare_playback_result(worker)
+            confirm.return_value = True
+            self.w.process_pending()
+            self.assertEqual(worker.submit.call_count, 3)
+            self.assertNotEqual(worker.submit.call_args.args[1], first.attempt)
+            self.prepare_playback_result(worker, live_scope=replace(first.live_scope, build='2026.10.25.0100'))
+            self.w.process_pending()
+            self.assertEqual(self.w._playback_ui.state, 'consent_scope_changed')
+
+            self.click(GUIDE_WATCH)
+            self.prepare_playback_result(worker)
+            worker.submit.side_effect = RuntimeError('synthetic enqueue failure')
+            self.w.process_pending()
+            self.w.process_pending()
+            self.assertEqual(worker.submit.call_count, 5)
+            self.assertEqual(self.w._playback_ui.state, 'recheck_failed')
+            self.assertIsNone(self.w._playback_ui._live_consent)
+        self.dialog.yesno.assert_not_called()
+        player.handoff.assert_not_called()
+        start.assert_not_called()
 
     def test_watch_live_refuses_stale_or_unresolved_review_before_opening(self):
         for changes, state in (({'prepared_at': -20.001}, 'expired'),
@@ -3545,6 +3628,96 @@ class NavigationTests(unittest.TestCase):
         worker.submit.assert_not_called()
         return event, worker, jobs
 
+    def test_matrix_timed_recording_dispatches_one_fake_write_only_after_current_yes(self):
+        from channels_dvr.dvr_write_controls import RECORD_CREATE, WRITE_KEYS
+        from channels_dvr.manual_timer_ui import show
+        from channels_dvr.recording_commands import RecordingError
+        from channels_dvr.recording_worker import RecordingWorker
+
+        confirm = Mock(return_value=False)
+        with self.matrix_confirmation(confirm):
+            self.w = w = self.window()
+            self.connected_guide_fixture()
+            w.repository.channels = w.repository.channels[:1]
+            w.guide = GuideController(w.repository, strings=w.strings)
+            channel = w.repository.channels[0]
+            w.utc_now = lambda: w.repository.now
+            w._addon.getSettingBool = lambda key: key == RECORD_CREATE
+            self.dialog.select.side_effect = lambda *args, preselect: preselect
+            metadata = Mock(public_channels=Mock(return_value=[{
+                'source_id': channel.key.source_id, 'id': channel.key.channel_id,
+                'number': channel.number, 'name': channel.name}]))
+            journal = Mock(load=Mock(return_value=None))
+            row = {}
+            client = Mock(server_binding_sha256='1' * 64, jobs=lambda: [row] if row else [],
+                          job_detail=Mock(side_effect=lambda job_id: row if row['ID'] == job_id else None),
+                          public_jobs=Mock(side_effect=lambda: [dict(id=row['ID'], start_time=row['Time'],
+                                                                    end_time=row['Time'] + row['Duration'])] if row else []))
+
+            def fake_post(plan, *, confirmed):
+                self.assertIs(confirmed, True)
+                self.assertEqual(plan.channel, channel.number)
+                self.assertEqual(plan.duration, 1800)
+                row.update(plan.payload(), ID=plan.job_id)
+                return dict(row)
+
+            client.create_manual_job.side_effect = fake_post
+            worker = RecordingWorker(w._development_config, '/unused-fixture',
+                metadata_factory=lambda cfg: metadata, recording_factory=lambda cfg: client,
+                journal_factory=lambda profile: journal, clock=w.utc_now, write_allowed=w._dvr_write_policy.allows)
+            outcomes = []
+
+            def submit(operation, **values):
+                outcomes.append(worker._execute(operation, None, 0, **values))
+                return True
+
+            worker.submit = Mock(side_effect=submit)
+            w._recording_ui.worker = worker
+            self.assertFalse(any(w.dvr_write_allowed(key) for key in WRITE_KEYS))
+            for operation in ('schedule', 'cancel'):
+                with self.assertRaisesRegex(RecordingError, 'write_disabled'):
+                    worker._execute(operation, None, 0, True)
+            journal.load.assert_not_called()
+
+            show(w, self.gui)
+            self.assertIn(channel.name, confirm.call_args.args[2])
+            self.assertIn(w.t('manual_timer_confirm'), confirm.call_args.args[2])
+            worker.submit.assert_not_called()
+            client.create_manual_job.assert_not_called()
+
+            def stale(*args):
+                w._live_session._catalog_epoch += 1
+                return True
+
+            confirm.side_effect = stale
+            show(w, self.gui)
+            worker.submit.assert_not_called()
+            client.create_manual_job.assert_not_called()
+
+            def revoked(*args):
+                w._addon.getSettingBool = lambda key: False
+                return True
+
+            confirm.side_effect = revoked
+            show(w, self.gui)
+            worker.submit.assert_not_called()
+            client.create_manual_job.assert_not_called()
+
+            w._addon.getSettingBool = lambda key: key == RECORD_CREATE
+            confirm.side_effect = None
+            confirm.return_value = True
+            show(w, self.gui)
+            worker.submit.assert_called_once()
+            client.create_manual_job.assert_called_once()
+            client.create_job.assert_not_called()
+            client.cancel_job.assert_not_called()
+            metadata.public_channels.assert_called_once()
+            client.require_manual_build.assert_called_once()
+            client.job_detail.assert_any_call(row['ID'])
+            self.assertEqual(outcomes[0].state, 'owned')
+            self.assertEqual(outcomes[0].owned_job_id, row['ID'])
+        self.dialog.yesno.assert_not_called()
+
     def test_future_guide_watch_submits_only_the_selected_live_channel(self):
         event, _, _ = self.recording_pane_fixture()
         w = self.w
@@ -3554,6 +3727,34 @@ class NavigationTests(unittest.TestCase):
         selection, _ = w._playback_ui.worker.submit.call_args.args
         self.assertEqual((selection.kind, selection.identity), ('live', event.channel))
         self.dialog.yesno.assert_not_called()
+
+    def test_matrix_guide_record_button_retains_its_exact_activation_through_review(self):
+        from test_kodi_compat import MatrixConfirmationTests
+
+        modal = MatrixConfirmationTests()
+        modal.setUp()
+
+        def yes(dialog):
+            modal.arm(dialog)
+            modal.select(dialog)
+
+        modal.on_modal.side_effect = yes
+        with self.matrix_confirmation(modal.adapter.confirm_matrix):
+            self.w = w = self.window()
+            w.path = modal.owner.path
+            event, worker, _ = self.recording_pane_fixture()
+            self.click(GUIDE_RECORD)
+            operation, = worker.submit.call_args.args
+            self.assertEqual(operation, 'prepare')
+            current = worker.submit.call_args.kwargs['guide_current']
+            self.assertIs(worker.submit.call_args.kwargs['event'], event)
+            w.onAction(SimpleNamespace(getId=lambda: self.gui.ACTION_SELECT_ITEM))
+            self.assertTrue(current())  # Companion to the one accepted button click.
+            worker.poll.side_effect = [RecordingResult('prepare', 'prepared', 17, event), None]
+            w.process_pending()
+            worker.submit.assert_called_with('schedule', event=event, token=17, confirmed=True, guide_current=current)
+            modal.on_modal.assert_called_once()
+            self.dialog.yesno.assert_not_called()
 
     def test_pane_record_prepare_is_revoked_on_collapse_and_jobs_publication_change(self):
         event, worker, jobs = self.recording_pane_fixture()
@@ -3568,7 +3769,8 @@ class NavigationTests(unittest.TestCase):
 
         self.click(CONTENT)
         self.click(GUIDE_RECORD)
-        worker.poll.side_effect = [RecordingResult('prepare', 'prepared', 11, event), None]
+        worker.poll.side_effect = [RecordingResult('prepare', 'prepared', 11, event,
+                                                   reviewed_channel=w.guide.channel(event.channel)), None]
         job = Job('new-job', event.title, event.start, event.end, (event.channel,), (event.id,))
 
         def confirm(*args, **kwargs):
@@ -3588,12 +3790,13 @@ class NavigationTests(unittest.TestCase):
         event, worker, _ = self.recording_pane_fixture()
         self.click(GUIDE_RECORD)
         worker.submit.assert_called_once_with('prepare', event=event)
-        worker.poll.return_value = RecordingResult('prepare', 'prepared', 22, event)
+        worker.poll.return_value = RecordingResult('prepare', 'prepared', 22, event,
+                                                   reviewed_channel=self.w.guide.channel(event.channel))
         self.dialog.yesno.return_value = True
         with patch('channels_dvr.recording_ui.recording_scope', return_value=True) as scope:
             self.w.process_pending()
         scope.assert_called_once_with(self.w, event)
-        worker.submit.assert_called_with('schedule', token=22, confirmed=True)
+        worker.submit.assert_called_with('schedule', event=event, token=22, confirmed=True)
         self.dialog.yesno.assert_called_once()
         worker.close.assert_not_called()
         worker.poll.return_value = None

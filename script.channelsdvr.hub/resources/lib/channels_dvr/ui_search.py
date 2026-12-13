@@ -1,5 +1,7 @@
 """Owner-only Search adapter. It observes local publications, never requests one."""
 
+from __future__ import annotations
+
 from itertools import islice
 
 from .browser import Row, recording_key, recording_row, scheduled_row
@@ -23,7 +25,7 @@ CATEGORIES = dict(zip(SearchCategory, ('recordings_all', 'search_category_guide'
                                       'search_category_scheduled', 'dvr_passes')))
 TAB_COMMANDS = {'search.tab.' + category.value: category for category in CATEGORIES}
 TABS = dict(zip(range(220, 225), TAB_COMMANDS))
-LABELS = {code: CATEGORIES[category] for code, category in TAB_COMMANDS.items()} | {
+LABELS = {**{code: CATEGORIES[category] for code, category in TAB_COMMANDS.items()},
     'search.tab.scheduled': 'scheduled',  # Full category name remains in heading and Coverage.
     'search.programmes': 'search_programmes', 'search.context': 'search', 'search.query': 'search',
     'search.clear': 'search_clear', 'search.reveal': 'show_in_guide', 'search.coverage': 'search_coverage',
@@ -527,7 +529,7 @@ class SearchUI:
         if chosen == 'clear':
             return '', None
         if chosen.startswith('preset.'):
-            return (presets[int(chosen.removeprefix('preset.'))], None) if w.demo_allowed() else None
+            return (presets[int(chosen[len('preset.'):])], None) if w.demo_allowed() else None
         recalled = recent.get(chosen)
         if source is not None:
             current, available = w._hub_session.recent_search()

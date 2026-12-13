@@ -1,4 +1,7 @@
 """Closed Dashboard GET client. Never accepts caller paths or server URLs."""
+
+from __future__ import annotations
+
 from dataclasses import dataclass
 import json
 from time import monotonic, time

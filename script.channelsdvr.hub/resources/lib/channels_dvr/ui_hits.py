@@ -3,6 +3,9 @@
 The target never changes underneath a control ID. Replace moved/rebound hits
 instead of recycling a visible slot; delayed callbacks for removed IDs are inert.
 """
+
+from __future__ import annotations
+
 from dataclasses import dataclass
 from .guide import GuideController
 

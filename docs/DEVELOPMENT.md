@@ -1,7 +1,8 @@
 # Development
 
-Channels DVR Hub targets Kodi 21 / Omega. Its sole
-executable manifest extension is a Program script using `default.py`.
+The 0.3.18 Alpha package targets four exact Kodi versions for qualification. See
+[the four-lane matrix](FOUR-KODI-LANES.md) for scope and commands.
+The sole executable manifest extension is a Program script using `default.py`.
 `plugin.py` is documentation-only, not a video-plugin entry point.
 
 ## Source layout
@@ -11,7 +12,7 @@ executable manifest extension is a Program script using `default.py`.
 - `script.channelsdvr.hub/resources/`: settings, translations, artwork and UI assets.
 - `tests/`: the selected pure-Python and explicit fake-adapter regression modules.
 - `tools/test_offline.py`: the bounded offline runner.
-- `tools/package.py`: deterministic, exact-commit Omega candidate packaging.
+- `tools/package.py`: deterministic, exact-commit private candidate packaging.
 - `tools/generate_artwork.py`: original icon/texture generation and byte checks.
 
 The runtime uses Python's standard library, including SQLite for operation state.
@@ -138,15 +139,15 @@ retrying. A fresh profile is not a recovery shortcut. Keep secrets out of Git.
 See [Identity](IDENTITY.md) for the old EPG boundary and [Limitations](LIMITATIONS.md)
 for the remaining acceptance gaps.
 
-## Local alpha packaging
+## Private candidate packaging
 
 Run `python3 -B tools/package.py` after committing reviewed runtime inputs. It
 selects only Git-tracked runtime files, requires that subtree to match the source
-commit, and produces an Omega-only candidate under `dist/omega/` with canonical
-ZIP ordering/timestamps/modes, a SHA-256 sidecar and source/tool provenance. It
-rejects replacement of different existing bytes. No Kodi code is imported.
+commit, and produces one four-lane candidate under `dist/private/` with
+canonical ZIP ordering, timestamps and modes, a SHA-256 sidecar and source/tool
+provenance. It rejects replacement of different existing bytes. No Kodi code
+is imported.
 
-The versioned packager derives from the separately hashed tool retained with the
-0.1.1 handoff; the new source tracks it and narrows proposed lanes to Omega.
-Frozen 0.1.1 packages remain unchanged. Packaging is not native acceptance,
-rights approval, repository admission or publication authorization.
+Packaging establishes the local candidate's identity. Native acceptance,
+rights approval, repository admission and publication each require their own
+authorization and evidence.

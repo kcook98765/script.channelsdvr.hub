@@ -1,4 +1,7 @@
 """Owner-only injected dialogs; frozen DTOs cross from the Series worker."""
+
+from __future__ import annotations
+
 import json
 import hashlib
 import re

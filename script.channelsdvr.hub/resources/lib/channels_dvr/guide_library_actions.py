@@ -1,9 +1,13 @@
 """Explicit, title-scoped Kodi library browsing and playback; never a DVR call."""
+
+from __future__ import annotations
+
 from dataclasses import dataclass
 from threading import Event, Thread
 import re
 
 from .guide_library_match import EPISODES, SHOWS, _clean, _key, _library_rows, has_episode_numbers, movie_evidence, numbered_episode_rows, rpc_result
+from .kodi_compat import set_video_metadata
 from .native_video_info import show as show_native_info
 from .pass_browser import display_text
 from .ui_menu import command
@@ -128,24 +132,21 @@ def _native_info(w, gui, copy, detail, plot, host=None):
         return False
     try:
         item = gui.ListItem(label=copy.title, path=path, offscreen=True)
-        tag = item.getVideoInfoTag()
-        tag.setDbId(copy.ident)
-        tag.setMediaType('episode' if copy.show_id is not None else 'movie')
-        tag.setTitle(copy.title)
-        tag.setPlot(plot)
-        tag.setFilenameAndPath(path)
+        labels = {'dbid': copy.ident, 'mediatype': 'episode' if copy.show_id is not None else 'movie',
+                  'title': copy.title, 'plot': plot, 'filenameandpath': path}
         if copy.year is not None:
-            tag.setYear(copy.year)
+            labels['year'] = copy.year
         if copy.show_id is not None:
-            tag.setTvShowTitle(copy.show)
+            labels['tvshowtitle'] = copy.show
             if copy.season is not None:
-                tag.setSeason(copy.season)
+                labels['season'] = copy.season
             if copy.episode is not None:
-                tag.setEpisode(copy.episode)
+                labels['episode'] = copy.episode
+        set_video_metadata(item, labels)
         if host is not None and w.view == 'Guide':
             return show_native_info(w, host, gui, gui.Dialog(), item)
         return modal_call(w, gui.Dialog().info, item) is True
-    except Exception:
+    except (AttributeError, RuntimeError, TypeError, ValueError):
         return False
 
 

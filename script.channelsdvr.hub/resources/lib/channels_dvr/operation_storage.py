@@ -3,6 +3,9 @@
 Profile isolation/inherited permissions are policy, not a Unix permission proof.
 No transaction survives an API call. Durable claims have no lease or takeover.
 """
+
+from __future__ import annotations
+
 from dataclasses import dataclass, field
 from enum import Enum
 import hashlib

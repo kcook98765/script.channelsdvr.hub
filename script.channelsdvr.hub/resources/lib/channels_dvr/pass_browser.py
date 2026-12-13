@@ -1,5 +1,7 @@
 """Pure bounded preview metadata and worker-prepared, inert display text."""
 
+from __future__ import annotations
+
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 import unicodedata

@@ -1,4 +1,7 @@
 """Original Hub Guide presentation and bounded, read-only date/group choosers."""
+
+from __future__ import annotations
+
 from bisect import bisect_right
 from dataclasses import replace
 from datetime import date, tzinfo

@@ -1,0 +1,80 @@
+"""Compile and import the packaged runtime and run focused offline tests on Python 3.8."""
+import importlib
+from pathlib import Path
+import runpy
+import sys
+from types import ModuleType, SimpleNamespace
+import unittest
+from unittest.mock import patch
+# Python 3.8's stdlib may run uname during uuid's first import, before the guard.
+import uuid  # noqa: F401
+
+ROOT = Path(__file__).resolve().parents[1]
+ADDON = ROOT / 'script.channelsdvr.hub'
+LIB = ADDON / 'resources' / 'lib'
+TESTS = (
+    'test_kodi_compat',
+    'test_matrix_guide_recording',
+    'test_stock_guide_recording',
+    'test_guide_library_actions',
+    'test_guide_library_match',
+    'test_native_playback',
+    'test_pass_studio',
+    'test_playback_adapter',
+    'test_ui_dispatch',
+)
+
+
+def import_runtime():
+    # Only import-time bases and the add-on path are supplied. No SDK calls can
+    # succeed beyond them, and run_path leaves the Kodi script entry points idle.
+    fakes = {name: ModuleType(name) for name in ('xbmc', 'xbmcaddon', 'xbmcgui', 'xbmcvfs')}
+    fakes['xbmcgui'].WindowXML = type('WindowXML', (), {})
+    fakes['xbmcgui'].WindowXMLDialog = type('WindowXMLDialog', (), {})
+
+    def addon(ident):
+        if ident != ADDON.name:
+            raise ValueError('unexpected add-on ID')
+        return SimpleNamespace(getAddonInfo={'path': str(ADDON)}.__getitem__)
+
+    fakes['xbmcaddon'].Addon = addon
+    with patch.dict(sys.modules, fakes):
+        for module in sorted((LIB / 'channels_dvr').glob('*.py')):
+            name = 'channels_dvr' if module.stem == '__init__' else 'channels_dvr.' + module.stem
+            importlib.import_module(name)
+        sys.path.insert(0, str(ADDON))
+        try:
+            for script in sorted(ADDON.glob('*.py')):
+                runpy.run_path(str(script))
+        finally:
+            sys.path.remove(str(ADDON))
+
+
+def main():
+    if sys.version_info[:2] != (3, 8):
+        raise SystemExit('Run this gate with Python 3.8.')
+    sys.dont_write_bytecode = True
+    sys.path[:0] = [str(LIB), str(ROOT / 'tests')]
+    blocked = []
+
+    def offline_guard(event, args):
+        if event.startswith('socket.') or event in ('subprocess.Popen', 'os.system'):
+            blocked.append(event)
+            raise RuntimeError('Offline Python 3.8 gate blocked network/process operation')
+
+    sys.addaudithook(offline_guard)
+    sources = sorted(ADDON.rglob('*.py'))
+    for path in sources:
+        compile(path.read_bytes(), str(path.relative_to(ADDON)), 'exec', dont_inherit=True)
+    import_runtime()
+    print('Python {} compiled and imported {} runtime files.'.format(sys.version.split()[0], len(sources)),
+          flush=True)
+    suite = unittest.defaultTestLoader.loadTestsFromNames(TESTS)
+    result = unittest.TextTestRunner(verbosity=2).run(suite)
+    if blocked:
+        print('Blocked operations:', blocked, file=sys.stderr)
+    return 0 if result.wasSuccessful() and not result.skipped and not blocked else 1
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

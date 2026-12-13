@@ -5,21 +5,23 @@ numbers are backend selectors, not source pins. A missing POST receipt is
 never enough to adopt a job. UI and transport must separately gate writes.
 """
 
-from dataclasses import dataclass
-from datetime import datetime, timezone
-import re
-from zoneinfo import ZoneInfo
+from __future__ import annotations
 
+from dataclasses import dataclass
+from datetime import datetime, timezone, tzinfo
+import re
+
+from .python_compat import ZoneInfo
 from .recording_commands import (
     MAX_LEAD, MIN_LEAD, RecordingError, _digest, ensure_cancel_future, internal_jobs,
     public_jobs, seconds, text,
 )
 
 
-def resolve_local_start(wall: datetime, zone: ZoneInfo, *, fold: int | None = None) -> int:
+def resolve_local_start(wall: datetime, zone: tzinfo, *, fold: int | None = None) -> int:
     """Resolve a local minute; the repeated hour requires the user's explicit choice."""
     if (type(wall) is not datetime or wall.tzinfo is not None or wall.fold
-            or wall.second or wall.microsecond or not (isinstance(zone, ZoneInfo) or zone is timezone.utc)
+            or wall.second or wall.microsecond or not (zone is timezone.utc or (ZoneInfo is not None and isinstance(zone, ZoneInfo)))
             or (fold is not None and (type(fold) is not int or fold not in (0, 1)))):
         raise ValueError("invalid_local_start")
     if not 2000 <= wall.year < 2100:
@@ -133,7 +135,7 @@ class ManualTimer:
         airing = row.get("Airing")
         expected_airing = fields.pop("Airing")
         return (
-            _matches_fields(row, fields | {"ID": self.job_id})
+            _matches_fields(row, {**fields, "ID": self.job_id})
             and row.get("Channel") in ("", None, self.channel)
             and all(row.get(key) is None or row[key] is False or row[key] == ""
                     for key in ("RuleID", "FileID", "DeviceID", "Recording", "Active", "Running",

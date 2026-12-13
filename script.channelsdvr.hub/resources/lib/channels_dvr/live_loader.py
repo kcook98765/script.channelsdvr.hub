@@ -4,12 +4,14 @@ No GUI objects, automatic refresh, retries or timers belong here. Cancellation
 cannot preempt admitted I/O; the next named operation checks the generation.
 """
 
-from dataclasses import dataclass, field
+from __future__ import annotations
+
 import ipaddress
 import re
 from threading import Condition, Thread
-from typing import Callable, Sized
+from typing import Callable, Sized, Union
 
+from .python_compat import dataclass, field
 from .metadata_http import ChannelsMetadataClient, MetadataError, StatusSample, status_sample, _CODES, _origin
 from .metadata_repository import DevelopmentSnapshot, MetadataClient, load_metadata
 from .guide_limits import valid_slots
@@ -162,7 +164,7 @@ class SubmissionRejected:
     code: str = "index_busy"
 
 
-WorkResult = LoadResult | IndexResult
+WorkResult = Union[LoadResult, IndexResult]
 
 
 @dataclass(frozen=True, eq=False, slots=True)

@@ -126,6 +126,21 @@ class UiDispatcherTests(unittest.TestCase):
         queue.post(('initialize', None))
         self.assertEqual(list(queue.dispatch()), [('initialize', None)])
 
+    def test_matrix_close_blocks_activation_burst_until_quiet_but_keeps_back(self):
+        queue = self.guide_queue()
+        with queue.modal_input(), queue.matrix_confirmation_input() as current:
+            self.assertTrue(current())
+        for _ in range(6):
+            self.now += .2
+            queue.note_raw_activation()
+            self.assertFalse(queue.post(('chrome', None)))
+        self.assertTrue(queue.post(('action', 92)))
+        self.assertFalse(current())
+        self.assertEqual(list(queue.dispatch()), [('action', 92)])
+        self.now += 1
+        self.assertTrue(queue.post(('chrome', None)))
+        self.assertEqual(list(queue.dispatch()), [('chrome', None)])
+
     def test_full_mailbox_does_not_shed_window_lifecycle(self):
         queue = UiDispatcher()
         for _ in range(128):

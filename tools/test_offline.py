@@ -19,6 +19,7 @@ MODULES = (
     "test_series_manager", "test_bookmark_storage", "test_connection_config",
     "test_dashboard", "test_kodi_favourites", "test_navigation",
     "test_playback_adapter", "test_player_ownership", "test_time_display",
+    "test_kodi_compat", "test_matrix_guide_recording", "test_stock_guide_recording",
     "test_guide_origin_labels", "test_guide_other_times", "test_guide_other_times_xmltv", "test_guide_local_facts", "test_guide_pass_review", "test_guide_xmltv_transport", "test_guide_xmltv_fallback", "test_guide_day_cache", "test_hub_header", "test_guide_programme", "test_guide_library_match", "test_guide_library_actions", "test_pass_editor_draft", "test_pass_studio", "test_recording_thumbnail", "test_manual_timer", "test_dvr_health",
 )
 

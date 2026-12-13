@@ -5,12 +5,15 @@ Only complete snapshots enter repositories; failures retain the original cache
 timestamp. Guide caches describe exact requested windows, never universal coverage.
 """
 
+from __future__ import annotations
+
 from collections import OrderedDict
-from dataclasses import dataclass, field
+from dataclasses import field
 import re
 import time
 from typing import Callable, TYPE_CHECKING, TypeVar
 
+from .python_compat import dataclass
 from .cache import CacheView, SnapshotCache
 from .guide_job_flags import Flags, NO_FLAGS
 from .guide_projection import ChannelProjection

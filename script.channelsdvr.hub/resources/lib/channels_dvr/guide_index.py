@@ -10,11 +10,13 @@ freezes. Builtin sort, allocation, tuple freeze and CPython refcount release are
 not preemptible; running this on a thread is not a hard latency guarantee.
 """
 
+from __future__ import annotations
+
 from bisect import bisect_left, bisect_right
-from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Callable, Iterator, Mapping, TypeVar
 
+from .python_compat import dataclass
 from .models import Channel, ChannelKey, Event
 from .guide_limits import DAY_SECONDS, DAY_EVENT_LIMIT
 from .search import ProgrammeSearchIndex

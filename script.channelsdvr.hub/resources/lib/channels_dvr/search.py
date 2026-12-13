@@ -7,6 +7,8 @@ timestamp units are inferred. Scanned counts retained records examined,
 including records rejected by filters and the extra match proving truncation.
 """
 
+from __future__ import annotations
+
 from dataclasses import dataclass
 from itertools import islice
 from typing import Iterable

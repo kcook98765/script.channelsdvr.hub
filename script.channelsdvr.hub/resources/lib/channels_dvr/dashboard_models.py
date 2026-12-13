@@ -1,4 +1,7 @@
 """Presentation-only summaries. No field here grants action authority."""
+
+from __future__ import annotations
+
 from dataclasses import dataclass
 from datetime import datetime, timezone
 import re

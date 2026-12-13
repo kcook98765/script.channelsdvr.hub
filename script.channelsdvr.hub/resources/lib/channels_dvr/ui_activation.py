@@ -1,4 +1,7 @@
 """Immutable published button intent; no SDK/window/worker references."""
+
+from __future__ import annotations
+
 from dataclasses import dataclass
 
 

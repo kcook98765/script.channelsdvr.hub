@@ -1,27 +1,34 @@
 """Review and confirm a timed recording against an exact selected channel."""
 from datetime import datetime, timezone
 
-from .dvr_write_controls import RECORD_CREATE
+from .dvr_write_controls import MANUAL_RECORD_CREATE
 from .manual_timer import ManualTimer
 from .pass_browser import display_text
 from .recording_commands import RecordingError
-from .ui_modal import dialog_for
+from .ui_modal import dialog_for, guarded_confirmation
 
 
 def show(w, gui):
     w._dispatcher.assert_owner()
     cfg = w._recording_ui._current_config()
-    guide = w.guide
+    guide, session = w.guide, w._live_session
     channel = guide.channel(guide.selection.channel)
-    if cfg is None or channel is None:
+    if (cfg is None or channel is None or channel.key.namespace != cfg.namespace
+            or session is None or not w._owns_playback_foreground()):
         return
     dialog = dialog_for(w, gui)
     layout, route = w._chrome.layout, w._route
+    repository, epoch = guide.repository, session._catalog_epoch
 
     def current():
-        return (w._owns_input() and w._route is route and w._chrome.layout is layout
-                and w.guide is guide and w._recording_ui._current_config() == cfg
-                and guide.selection.channel == channel.key)
+        try:
+            return (w._owns_playback_foreground() and w._route is route and w._chrome.layout is layout
+                    and w.guide is guide and guide.repository is repository
+                    and w._live_session is session and session._catalog_epoch == epoch
+                    and w._recording_ui._current_config() == cfg
+                    and guide.selection.channel == channel.key and guide.channel(channel.key) is channel)
+        except Exception:
+            return False
 
     def integer(key, default, low, high, presets):
         labels = [w.t('manual_timer_minutes', minutes=value) for value in presets] + [w.t('manual_timer_custom')]
@@ -61,11 +68,16 @@ def show(w, gui):
             return
         summary = w.t('manual_timer_review', channel=f'{plan.channel} {name}'.strip(),
                       start=w.time_display.stamp(plan.start), end=w.time_display.stamp(plan.end), minutes=length)
-        if not w.dvr_write_allowed(RECORD_CREATE):
+        confirm = guarded_confirmation(gui, dialog)
+        if confirm is None or not w.dvr_write_allowed(MANUAL_RECORD_CREATE):
             dialog.textviewer(w.t('manual_timer_heading'), summary + '\n\n' + w.t('dvr_operation_disabled'))
-        elif dialog.yesno(w.t('manual_timer_heading'), summary + '\n\n' + w.t('manual_timer_confirm'),
-                          defaultbutton=gui.DLG_YESNO_NO_BTN) is True and current():
-            w._recording_ui.request_manual(plan, channel.key)
+        elif current():
+            try:
+                accepted = confirm(w.t('manual_timer_heading'), summary + '\n\n' + w.t('manual_timer_confirm')) is True
+            except Exception:
+                return  # Unable to complete this review. Never dispatch a timer.
+            if accepted and current():
+                w._recording_ui.request_manual(plan, channel.key, current=current)
     except (ValueError, TypeError, OverflowError, OSError, RecordingError):
         if current():
             dialog.ok(w.t('manual_timer_heading'), w.t('manual_timer_bad'))

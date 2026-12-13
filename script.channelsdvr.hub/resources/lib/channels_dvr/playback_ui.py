@@ -1,4 +1,7 @@
 """Owner-only explicit Play orchestration; no profile, file or network I/O."""
+
+from __future__ import annotations
+
 from time import monotonic
 from dataclasses import dataclass, field, replace
 from uuid import uuid4
@@ -8,6 +11,7 @@ from .normalization import DataState
 from .pass_browser import display_text
 from .playback_descriptors import PlaybackSelection, LibraryRecording, LiveProviderScope, PlaybackError
 from .playback_worker import PlaybackWorker
+from .ui_modal import guarded_confirmation
 from .ui_text import text
 
 
@@ -199,7 +203,7 @@ class PlaybackUI:
             heading = w.t('play_live')
             body = (w.t('play_live_confirm', source=scope) + '\n\n'
                     + w.t('live_recheck_notice', channel=display_label))
-            default_no = gui.DLG_YESNO_NO_BTN
+            confirm = guarded_confirmation(gui, dialog)
             if not self._current(pending):
                 if self._pending is pending:
                     self.cancel()
@@ -209,11 +213,16 @@ class PlaybackUI:
                 self.cancel()
                 self.state = 'expired'
                 return
+            if confirm is None:
+                self.cancel()
+                self.state = 'confirmation_failed'
+                return
             if not w._dispatcher.arm_live_review(pending[2][2]):
                 self.cancel()
                 self.state = 'selection_changed'
                 return
-            confirmed = dialog.yesno(heading, body, defaultbutton=default_no)
+            confirmed = confirm(heading, body)
+            current = confirmed is True and self._current(pending)
         except Exception:
             if self._pending is pending:
                 self.cancel()
@@ -224,7 +233,7 @@ class PlaybackUI:
         # Do not cancel a newer explicitly requested intent from a reentrant modal.
         if self._pending is not pending:
             return
-        if confirmed is not True or not self._current(pending):
+        if not current:
             self.cancel()
             self.state = 'cancelled'
             return
@@ -236,7 +245,11 @@ class PlaybackUI:
                                 display_label, provider_scope)
         # Same serial worker, NEW client/attempt, original input lease. No GUI post
         # and no old URL/descriptor is carried into the fresh post-consent read.
-        if self.worker.submit(selection, attempt):
+        try:
+            submitted = self.worker.submit(selection, attempt) is True
+        except Exception:
+            submitted = False
+        if submitted:
             self._live_consent = consent
             self._pending = (selection, attempt, context)
             self.state = 'rechecking_live'

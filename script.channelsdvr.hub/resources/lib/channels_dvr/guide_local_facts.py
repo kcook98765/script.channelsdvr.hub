@@ -1,4 +1,7 @@
 """Optional display facts from an independently established Kodi library match."""
+
+from __future__ import annotations
+
 from dataclasses import dataclass
 import math
 from unicodedata import category

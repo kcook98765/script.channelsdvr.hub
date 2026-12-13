@@ -1,12 +1,13 @@
 # Channels DVR Hub for Kodi
 
-**0.3.14 ALPHA · Kodi 21 Omega only · Unofficial Program add-on**
+**0.3.18 Alpha · Unofficial Kodi Program add-on**
 
 Channels DVR Hub connects Kodi to your existing Channels DVR. It provides a
 Dashboard, a full-screen Guide, recording browsing, scheduling and pass
-management, Search, and Settings. Managed Omega qualification was partial.
-Use a secondary Channels DVR for testing where practical and check DVR changes
-in the server before relying on them.
+management, Search, and Settings. The same ZIP was tested on Kodi 19.5 Matrix,
+20.5 Nexus, 21.3 Omega and 22.0 Piers RC2 in disposable Linux profiles with
+a synthetic DVR. This is not a claim of live playback or pass-management
+qualification. Use a secondary DVR where practical and verify changes there.
 
 [Changelog](CHANGELOG.md) · [Known limitations](docs/LIMITATIONS.md) ·
 [User guide](docs/USERGUIDE.md) · [Report a reproducible issue](https://github.com/kcook98765/script.channelsdvr.hub/issues)
@@ -15,7 +16,7 @@ in the server before relying on them.
 
 ## Install or update from kcook-lab-repo
 
-On Kodi 21 Omega, open **Settings → Add-ons → Install from repository →
+When your Kodi version is listed in kcook-lab-repo, open **Settings → Add-ons → Install from repository →
 kcook-lab-repo → Program add-ons → Channels DVR Hub**. Choose **Install** for a
 new installation or check the add-on's **Update** menu for the catalog version. If Kodi still
 shows an earlier version, open the repository's information screen and choose **Check for
@@ -26,14 +27,22 @@ If you need the repository installer, add
 Add source**. In **Settings → Add-ons → Install from zip file**, select the
 source and install the current `repository.ai.kodi` ZIP. Kodi may prompt you to
 review and enable **Unknown sources**. Launch Hub from **Add-ons → Program
-add-ons** after installation. The distribution repository tracks which build
-is available through the public catalog.
+add-ons** after installation. The distribution repository lists
+which builds are available for each Kodi version. If 0.3.18 is not listed
+for yours yet, use the standalone ZIP below.
 
 [Repository installer and instructions](https://github.com/kcook98765/kcook-lab-repo)
 
 For the standalone package, download the add-on ZIP from
 [GitHub Releases](https://github.com/kcook98765/script.channelsdvr.hub/releases)
 and use **Install from zip file**. Do not install GitHub’s automatic source archive.
+
+## What's new in 0.3.18 Alpha
+
+- One ZIP for Kodi 19.5 Matrix, 20.5 Nexus, 21.3 Omega and 22.0 Piers RC2.
+- Guide scheduling checks the airing and channel again after you confirm. If either changed or cannot be verified, no recording is scheduled. Cancellation checks the job again and refuses if it is no longer eligible.
+- On Kodi 19.5 with Estuary, eligible Guide and timed-recording actions use a No-first confirmation. Matrix Guide cancellation is limited to jobs the add-on has verified for the exact airing. This does not extend to the Scheduled list or pass-owned jobs.
+- Write permissions remain off by default. See the [compatibility and test scope](docs/FOUR-KODI-LANES.md) for limits.
 
 ## What's new in 0.3.14 Alpha
 

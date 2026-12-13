@@ -37,7 +37,7 @@ class Rpc:
             row = dict(source) if isinstance(source, dict) else {'title': source}
             text = row.get(field_name, '').casefold()
             if self.unfiltered or (value in text if search['operator'] == 'contains' else value == text):
-                rows.append({field: n} | {k: v for k, v in row.items() if k in params['properties']})
+                rows.append({field: n, **{k: v for k, v in row.items() if k in params['properties']}})
         cap = params['limits']['end']
         return json.dumps({'jsonrpc': '2.0', 'id': req['id'], 'result': {
             collection: rows[:cap],

@@ -1,5 +1,6 @@
 """Deliberate native Kodi TV-show browser handoff, never a player command."""
 from .guide_library_match import SHOWS, _clean, _key, _library_rows, rpc_result
+from .kodi_compat import set_video_metadata
 from .native_video_info import show as native_video_info
 from .pass_browser import display_text
 from .ui_modal import dialog_for
@@ -66,19 +67,16 @@ def open_series_info(w, gui):
     try:
         item = gui.ListItem(label=detail['title'], path=path, offscreen=True)
         item.setIsFolder(True)
-        tag = item.getVideoInfoTag()
-        tag.setDbId(ident)
-        tag.setMediaType('tvshow')
-        tag.setTitle(detail['title'])
-        tag.setTvShowTitle(detail['title'])
-        tag.setPlot(display_text(detail.get('plot'), 3500, w.strings))
+        labels = {'dbid': ident, 'mediatype': 'tvshow', 'title': detail['title'],
+                  'tvshowtitle': detail['title'], 'plot': display_text(detail.get('plot'), 3500, w.strings)}
         if type(detail.get('year')) is int and 0 < detail['year'] < 10000:
-            tag.setYear(detail['year'])
+            labels['year'] = detail['year']
         if type(detail.get('genre')) is list:
-            tag.setGenres([display_text(g, 80, w.strings) for g in detail['genre'][:12]
-                           if type(g) is str and g.strip()])
+            labels['genre'] = [display_text(g, 80, w.strings) for g in detail['genre'][:12]
+                               if type(g) is str and g.strip()]
         if type(detail.get('mpaa')) is str and detail['mpaa'].strip():
-            tag.setMpaa(display_text(detail['mpaa'], 60, w.strings))
+            labels['mpaa'] = display_text(detail['mpaa'], 60, w.strings)
+        set_video_metadata(item, labels)
         return native_video_info(w, library.host, gui, gui.Dialog(), item)
     except (RuntimeError, TypeError, ValueError, AttributeError):
         return True

@@ -5,6 +5,8 @@ admitted source. It serializes saves and fences stale session intents before
 dispatch. No worker is started here and Kodi callbacks must not call this API.
 """
 
+from __future__ import annotations
+
 from enum import Enum
 import os
 import stat

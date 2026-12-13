@@ -1,4 +1,7 @@
 """Display-only wall clocks; original UTC epochs and request bounds stay unchanged."""
+
+from __future__ import annotations
+
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 import re

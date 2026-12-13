@@ -4,6 +4,9 @@ No endpoint discovery, image inspection, host trust policy or credential forward
 Relative paths resolve against configured origin + '/', preserving a path prefix;
 root-relative paths follow normal urljoin semantics. Queries remain private.
 """
+
+from __future__ import annotations
+
 import re
 from urllib.parse import unquote, urljoin, urlsplit
 
