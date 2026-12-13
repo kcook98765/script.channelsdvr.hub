@@ -11,6 +11,7 @@ from . import guide_source_filter
 from .event_details_ui import MAX_EVENT_TIME
 from .guide import Cell, local_stamp
 from .guide_gap import station_label
+from .guide_cache_policy import scroll_listings_pending
 from .guide_render import (AXIS_INSET, AXIS_TOP, JOB_ICON_SIZE, GRID_LEFT, GRID_WIDTH, GUIDE_PANEL_BOTTOM, GUIDE_ROWS,
                            GUIDE_STATUS_WIDTH, ROW_CAPTION_TOP, ROW_LANE_PITCH, ROW_PITCH, ROW_STATION_HEIGHT, ROW_TOP, draw, guide_inset, guide_panel_top, guide_poster)
 from .pass_browser import display_text
@@ -53,9 +54,10 @@ def time_axis(left: int, span: int, zone: tzinfo | None = None, *,
 
 
 def cell_rect(cell: Cell, left: int, span: int, split: bool, *,
-              horizon_end: int | None = None) -> tuple[int, int, int, int]:
+              horizon_end: int | None = None, horizon_start: int | None = None) -> tuple[int, int, int, int]:
     right = left + span if horizon_end is None else min(left + span, horizon_end)
-    x = timeline_x(max(left, cell.start), left, span)
+    known_left = left if horizon_start is None else max(left, horizon_start)
+    x = timeline_x(max(known_left, cell.start), left, span)
     end = timeline_x(min(right, cell.end), left, span)
     width = max(0, end - x)
     y = ROW_TOP + cell.row * ROW_PITCH + cell.lane * ROW_LANE_PITCH
@@ -76,8 +78,6 @@ def hide_guide(w):
 def prepare_guide(w):
     _layout_guide(w, True)
     w._label(HEADING, w.t('demo_guide' if w.demo_allowed() else 'guide_listings'))
-    for tick in range(4):
-        w._label(140 + tick, '')
 
 
 def paint_empty_guide(w):
@@ -147,7 +147,9 @@ def _layout_guide(w, active):
 def paint_guide_notice(w, data):
     key = ''
     if w._development_blocked is None:
-        if data.loading:
+        if scroll_listings_pending(w):
+            key = 'preparing_guide'
+        elif data.loading:
             key = 'live_loading'
         elif data.state is not None and data.state.value not in ('ready', 'empty'):
             key = STATUS_KEYS[data.state.value]
@@ -244,7 +246,8 @@ def paint_guide(w, retained):
     if guide.source_filter is not None:
         group = w.t('guide_source_group', group=group, source=_source_label(w, guide.source_filter))
     horizon_end = guide.repository.horizon[1]
-    end = min(guide.viewport + guide.span, horizon_end)
+    limit = getattr(guide, 'timeline_limit', None)
+    end = min(guide.viewport + guide.span, limit if limit is not None else horizon_end)
     if getattr(w._guide_runtime, 'cached_display', False):
         group = w.t('guide_cached_browse_label', group=group)
     w._label(RANGE, group)
@@ -254,11 +257,17 @@ def paint_guide(w, retained):
                   *range(140, 144)):
         _set(w, ident, 'setVisible', True)
     axis_right = timeline_x(end, guide.viewport, guide.span)
-    for index, (x, caption) in enumerate(time_axis(guide.viewport, guide.span, horizon_end=end,
-                                                   time_display=getattr(w, 'time_display', None))):
-        _set(w, 140 + index, 'setPosition', x + AXIS_INSET, AXIS_TOP + inset)
-        _set(w, 140 + index, 'setWidth', max(0, min(GRID_WIDTH // 4, axis_right - x) - AXIS_INSET))
-        w._label(140 + index, caption)
+    ticks = time_axis(guide.viewport, guide.span, horizon_end=end,
+                      time_display=getattr(w, 'time_display', None))
+    for index in range(4):
+        ident = 140 + index
+        if index < len(ticks):
+            x, caption = ticks[index]
+            _set(w, ident, 'setPosition', x + AXIS_INSET, AXIS_TOP + inset)
+            _set(w, ident, 'setWidth', max(0, min(GRID_WIDTH // 4, axis_right - x) - AXIS_INSET))
+            w._label(ident, caption)
+        else:
+            w._label(ident, '')
 
     cells = guide.cells(overscan=0)
     split_rows = {cell.row for cell in cells if cell.lane == 1}
@@ -269,7 +278,7 @@ def paint_guide(w, retained):
         if region == 'pane' and cell.row == GUIDE_ROWS - 1:
             continue
         x, y, width, height = cell_rect(cell, guide.viewport, guide.span, cell.row in split_rows,
-                                        horizon_end=horizon_end)
+                                        horizon_end=horizon_end, horizon_start=guide.repository.horizon[0])
         y += inset
         if width:
             painted.append((cell, (x, y, width, height)))

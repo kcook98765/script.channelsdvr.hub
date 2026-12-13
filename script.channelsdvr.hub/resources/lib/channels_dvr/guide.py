@@ -22,6 +22,7 @@ from .models import Channel, ChannelKey, Event
 from .channel_preferences import GROUP_FAVOURITES, GROUP_HIDDEN
 from .guide_index import IndexInput, IndexProduct, Schedule, matches_input
 from .guide_index import _schedule as _prepare_schedule
+from .guide_limits import SLOT
 from .guide_projection import ChannelProjection
 from .ui_text import FALLBACK, text
 from .repository import MockRepository
@@ -164,6 +165,7 @@ class GuideController:
         self.viewport = repository.now - repository.now % 1800
         self.selection = Selection(None, None, repository.now)
         self.truncated = False
+        self.timeline_limit = None
         self._snapshot: tuple[Event, ...] | None = None
         self._schedules: Mapping[ChannelKey, _Schedule | Schedule] = _EMPTY_SCHEDULES
         self._empty = _EMPTY_SCHEDULE
@@ -325,6 +327,9 @@ class GuideController:
         return schedule.events[index] if index is not None else None
 
     def _at(self, channel: ChannelKey, anchor: int) -> None:
+        if self.timeline_limit is not None and not self.repository.horizon[0] <= anchor < self.repository.horizon[1]:
+            self.selection = Selection(channel, None, anchor)
+            return
         schedule = self._schedule(channel)
         # Most recent start wins navigation at an overlap, without hiding others.
         index = next(schedule.overlapping(anchor, anchor + 1, reverse=True), None)
@@ -382,6 +387,26 @@ class GuideController:
         self.viewport = next_view
         self.selection = replace(self.selection, anchor=max(self.selection.anchor, next_view))
         return True
+
+    def shift_slot(self, direction: int, first: int, limit: int) -> bool:
+        """Slide the clock once, even when some visible listings are not loaded."""
+        if direction not in (-1, 1):
+            return False
+        target = self.viewport + direction * SLOT
+        if not first <= target < limit:
+            return False
+        self.timeline_limit = limit
+        self.restore_slot(target, min(limit-1, max(target, self.selection.anchor + direction*SLOT)))
+        return True
+
+    def restore_slot(self, viewport: int, anchor: int) -> None:
+        self.viewport = viewport
+        key = self.selection.channel
+        start, end = self.repository.horizon
+        if key is not None and start <= anchor < end:
+            self._at(key, anchor)
+        else:
+            self.selection = Selection(key, None, anchor)
 
     def horizontal(self, direction: int) -> bool:
         """Move or pan locally; True means a continuation needs data to the right."""
@@ -533,11 +558,14 @@ class GuideController:
         key = self.channels[index].key
         schedule = self._schedule(key)
         left = self.viewport
+        known_left = max(left, self.repository.horizon[0])
         right = min(left + self.span, self.repository.horizon[1])
+        if known_left >= right:
+            return [], 0
         result: list[Cell] = []
         selected = self.selected_event() if key == self.selection.channel else None
         pin = (selected if selected is not None and selected.start < right
-               and self.extent(selected) > left else None)
+               and self.extent(selected) > known_left else None)
 
         def cell(start, end, event=None, lane=0, chosen=False, overflow=False):
             title = (event.title + (" [?]" if event.end is None else "")
@@ -545,17 +573,17 @@ class GuideController:
             if overflow:
                 title = text(self.strings, 'overlapping_listings')
             return Cell(key, event.id if event else None, index - self.top,
-                        (max(left, start) - left) / self.span,
-                        (min(right, end) - max(left, start)) / self.span, lane, title,
+                        (max(known_left, start) - left) / self.span,
+                        (min(right, end) - max(known_left, start)) / self.span, lane, title,
                         start, end, chosen,
                         start < left, end > right, overflow)
 
         if pin is not None:
             result.append(cell(pin.start, self.extent(pin), pin, chosen=True))
         elif (key == self.selection.channel and self.selection.event_id is None
-              and left <= self.selection.anchor < right):
+              and known_left <= self.selection.anchor < right):
             at = bisect_right(schedule.starts, self.selection.anchor)
-            start = max(left, schedule.prefix_max[at - 1] if at else left)
+            start = max(known_left, schedule.prefix_max[at - 1] if at else known_left)
             end = min(right, schedule.starts[at] if at < len(schedule.starts) else right)
             if start <= self.selection.anchor < end:
                 result.append(cell(start, end, chosen=True))
@@ -569,10 +597,10 @@ class GuideController:
             else:
                 self.truncated = True
 
-        cursor = left
-        lane_end = [left, left]
+        cursor = known_left
+        lane_end = [known_left, known_left]
         lane_one: int | None = None
-        matches = schedule.overlapping(left, right)
+        matches = schedule.overlapping(known_left, right)
         exhausted = False
         visited = 0
         for _ in range(budget):
