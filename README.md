@@ -1,14 +1,14 @@
 # Channels DVR Hub for Kodi
 
-**0.4.0 Alpha · Unofficial Kodi Program add-on**
+**0.4.1 Alpha · Unofficial Kodi Program add-on**
 
 Channels DVR Hub connects Kodi to your existing Channels DVR. It provides a
 Dashboard, a full-screen Guide, recording browsing, scheduling and pass
 management, Search, and Settings. The same ZIP was tested on Kodi 19.5 Matrix,
 20.5 Nexus, 21.3 Omega and 22.0 Piers RC2 in disposable Linux profiles with
 synthetic Guide data. Prior versions also used a disposable Channels DVR and
-generated test media. For 0.4.0, the half-hour Guide steps and reversal during delayed loads were
-verified with generated listings. DVR playback or writes and Shield behavior
+generated test media. For 0.4.1, visiting short listings without skipping was verified with generated
+Guide data. DVR playback or writes and Shield behavior
 were not retested.
 Use a secondary DVR where practical.
 
@@ -21,10 +21,10 @@ Use a secondary DVR where practical.
 
 | Kodi version tested | In kcook-lab-repo | Manual ZIP |
 | --- | --- | --- |
-| 19.5 Matrix | 0.4.0 Alpha | 0.4.0 Alpha |
-| 20.5 Nexus | 0.4.0 Alpha | 0.4.0 Alpha |
-| 21.3 Omega | 0.4.0 Alpha | 0.4.0 Alpha |
-| 22.0 Piers RC2 | 0.4.0 Alpha | 0.4.0 Alpha |
+| 19.5 Matrix | 0.4.1 Alpha | 0.4.1 Alpha |
+| 20.5 Nexus | 0.4.1 Alpha | 0.4.1 Alpha |
+| 21.3 Omega | 0.4.1 Alpha | 0.4.1 Alpha |
+| 22.0 Piers RC2 | 0.4.1 Alpha | 0.4.1 Alpha |
 
 ### Recommended: install from kcook-lab-repo
 
@@ -36,14 +36,18 @@ expected update does not appear, choose **Check for updates** on the
 repository's information screen. The Kodi repository supplies future updates
 once your Kodi version is listed.
 
-### Alternative: install the 0.4.0 Alpha ZIP from GitHub
+### Alternative: install the 0.4.1 Alpha ZIP from GitHub
 
-Download [script.channelsdvr.hub-0.4.0.zip](https://github.com/kcook98765/script.channelsdvr.hub/releases/download/v0.4.0-alpha/script.channelsdvr.hub-0.4.0.zip)
+Download [script.channelsdvr.hub-0.4.1.zip](https://github.com/kcook98765/script.channelsdvr.hub/releases/download/v0.4.1-alpha/script.channelsdvr.hub-0.4.1.zip)
 from the release page and leave it zipped. Do not use GitHub's automatic
 **Source code** archive. In Kodi, choose **Settings → Add-ons → Install from
 zip file**, then select the downloaded ZIP. Kodi may ask you to enable
 **Unknown sources**. Open Channels DVR Hub from **Add-ons → Program add-ons**.
 For another manual update, repeat with the newer add-on ZIP.
+
+## What's new in 0.4.1 Alpha
+
+- Left and Right visit short programmes before moving past their half-hour column. The timeline still moves in 30-minute steps when there is no intervening listing to select.
 
 ## What's new in 0.4.0 Alpha
 
