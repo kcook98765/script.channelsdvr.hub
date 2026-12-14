@@ -227,6 +227,40 @@ class GuideTests(unittest.TestCase):
         self.guide.vertical(-1)
         self.assertEqual(self.guide.selection, Selection(keys[0], "a", 3600, 1800))
 
+    def test_short_airings_are_each_selectable_without_panning(self):
+        key = self.guide.selection.channel
+        start, end = self.guide.repository.horizon
+        items = tuple(Event(title, key, start+begin, start+stop, title)
+                      for title, begin, stop in (('Business',0,900), ('BBC News',900,1500),
+                          ('Brief bulletin',1500,1800), ('BBC News Now',1800,3600)))
+        self.guide.repository.events = items
+        self.guide.jump(start)
+        for direction, title in ((1, 'BBC News'), (1, 'Brief bulletin'), (-1, 'BBC News'),
+                                 (-1, 'Business'), (1, 'BBC News'), (1, 'Brief bulletin')):
+            self.assertTrue(self.guide.shift_slot(direction, start, end))
+            self.assertEqual(self.guide.selected_event().title, title)
+            self.assertEqual(self.guide.viewport,start)
+        self.assertTrue(self.guide.shift_slot(1,start,end))
+        self.assertEqual(self.guide.viewport,start+1800)
+        self.assertEqual(self.guide.selected_event().title,'BBC News Now')
+
+    def test_short_airing_just_across_tick_boundary_is_not_skipped(self):
+        key = self.guide.selection.channel
+        start, end = self.guide.repository.horizon
+        items = tuple(Event(title,key,start+begin,start+stop,title) for title,begin,stop in
+                      (('Prior',0,1740), ('Short crossing',1740,1860), ('Next',1860,5400)))
+        self.guide.repository.events = items
+        self.guide.jump(start+1320)
+        self.assertTrue(self.guide.shift_slot(1,start,end))
+        self.assertEqual(self.guide.viewport,start)
+        self.assertEqual(self.guide.selected_event(),items[1])
+        # From well into the next show, the backward step would land
+        # before the intervening short show, though it is still visible.
+        self.guide.restore_slot(start,start+3360)
+        self.assertTrue(self.guide.shift_slot(-1,start,end))
+        self.assertEqual(self.guide.viewport,start)
+        self.assertEqual(self.guide.selected_event(),items[1])
+
     def test_remote_slots_move_exactly_across_unloaded_data_and_back(self):
         k = self.guide.selection.channel
         start, end = self.guide.repository.horizon

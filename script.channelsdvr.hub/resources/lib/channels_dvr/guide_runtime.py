@@ -329,8 +329,10 @@ class GuideRuntime:
         bounds = guide_cache_policy.time_range(self)
         if bounds is None:
             return None
-        moved = self.window.guide.shift_slot(direction, *bounds)
-        if moved:
+        guide = self.window.guide
+        viewport = guide.viewport
+        moved = guide.shift_slot(direction, *bounds)
+        if moved and guide.viewport != viewport:
             self._scroll_direction = direction
             guide_cache_policy.cover_scroll(self)
         return moved

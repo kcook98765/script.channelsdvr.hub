@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.1 Alpha (private candidate)
+
+- Step through short Guide listings that share a half-hour column or would be skipped by a 30-minute move. The timeline stays still for these focus moves and continues in 30-minute steps otherwise.
+
 ## 0.4.0 Alpha
 
 - Each Left or Right press in the live Guide advances the timeline by one 30-minute slot, stopping at Now or the configured end. The timeline moves without waiting for uncached listings, which are filled in the background without replaying input.

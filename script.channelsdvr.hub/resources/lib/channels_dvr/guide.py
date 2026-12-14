@@ -393,10 +393,40 @@ class GuideController:
         if direction not in (-1, 1):
             return False
         target = self.viewport + direction * SLOT
+        if self._focus_bypassed_airing(direction, first, limit):
+            self.timeline_limit = limit
+            return True
         if not first <= target < limit:
             return False
         self.timeline_limit = limit
         self.restore_slot(target, min(limit-1, max(target, self.selection.anchor + direction*SLOT)))
+        return True
+
+    def _focus_bypassed_airing(self, direction: int, first: int, limit: int) -> bool:
+        """Visit a visible neighbour before panning away from a short listing."""
+        current = self.selected_event()
+        if current is None:
+            return False
+        schedule = self._schedule(current.channel)
+        index = schedule.positions[(current.id, current.start)] + direction
+        if not 0 <= index < len(schedule.events):
+            return False
+        item = schedule.events[index]
+        loaded_start, loaded_end = self.repository.horizon
+        begin = max(first, self.viewport, loaded_start, item.start)
+        end = min(limit, self.viewport + self.span, loaded_end, schedule.ends[index])
+        if begin >= end:
+            return False
+        anchor = self.selection.anchor
+        step = anchor + direction * SLOT
+        # Test the real interval, not its clipped pixel width. A normal show
+        # continuing off the screen is not suddenly a short programme.
+        neighbour = begin if direction > 0 else end - 1
+        shares_slot = neighbour // SLOT == anchor // SLOT
+        skipped = schedule.ends[index] <= step if direction > 0 else item.start > step
+        if not (shares_slot or skipped):
+            return False
+        self.selection = Selection(item.channel, item.id, neighbour, item.start)
         return True
 
     def restore_slot(self, viewport: int, anchor: int) -> None:

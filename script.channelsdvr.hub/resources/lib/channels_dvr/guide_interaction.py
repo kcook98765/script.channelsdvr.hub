@@ -53,8 +53,13 @@ class GuideInteraction:
         if action in (LEFT, RIGHT):
             direction = -1 if action == LEFT else 1
             if w._live_session is not None and runtime.standard_cache:
-                slotted = runtime.scroll_slot(direction) is not None
+                shifted = runtime.scroll_slot(direction)
+                if shifted is False:
+                    return True  # No movement at the configured edge: no redraw.
+                slotted = shifted is not None
             if not slotted:
+                if action == LEFT and runtime.at_now_edge():
+                    return True
                 edge = guide.horizontal(direction)
                 if live and (edge or before == guide.bookmark()):
                     self.flush_grid()
