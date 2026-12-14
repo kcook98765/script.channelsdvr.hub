@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.4.1 Alpha (private candidate)
+## 0.4.1 Alpha
 
 - Step through short Guide listings that share a half-hour column or would be skipped by a 30-minute move. The timeline stays still for these focus moves and continues in 30-minute steps otherwise.
 
