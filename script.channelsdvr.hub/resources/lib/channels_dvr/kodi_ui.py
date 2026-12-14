@@ -957,8 +957,6 @@ class ChannelsWindow(xbmcgui.WindowXML):
         return index == 0 if action_id == UP else index >= len(rows) - 1
 
     def _navigate(self, action_id: int, *, page=False, defer_guide=False) -> None:
-        if action_id == LEFT and self.view == 'Guide' and self._guide_runtime.at_now_edge():
-            return
         self._playback_ui.cancel()
         started = perf_counter()
         try:
