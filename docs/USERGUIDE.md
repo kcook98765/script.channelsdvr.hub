@@ -42,6 +42,19 @@ and Up and Down move between stations. **Back** from a top-level screen returns
 to its Dashboard shortcut; Back from an item or dialog returns to its parent.
 See [Hub navigation](NAVIGATION-CLEANUP.md) for the Settings tile order and Back landings.
 
+### Open Hub from Kodi Favourites
+
+To add a direct shortcut, open **Hub Settings → Appearance & Defaults → Kodi
+shortcuts** and choose **Guide** or **Recordings**. Open it from Kodi's
+**Favourites** screen. Adding the same shortcut twice does not duplicate or
+remove it. To remove a shortcut, open its context menu in Kodi Favourites and
+choose **Remove**.
+
+A shortcut opens the selected screen without changing your normal Hub startup
+preference. If the DVR is disconnected, you can still open the screen, but the
+Hub shows **Not connected** and does not start playback. In the full-screen
+Guide, Back first reveals the Hub tabs, then returns to Dashboard.
+
 ### Dashboard statistics
 
 Statistics are read immediately when Dashboard first becomes eligible on the
@@ -120,6 +133,10 @@ return to Dashboard and stale statistics with automatic refresh disabled still w
 - Hub ignores saved values for the retired Guide OK settings. **Programme
   actions → Watch** starts the live playback flow and opens the confirmation
   with **No** selected by default.
+- On an eligible DVR recording, **More → Resume from Channels position**
+  tries the saved position reported by Channels. Choose **Play** to start from
+  the beginning. If there is no usable position, Resume does not start playback.
+  Hub reads the position but does not write it back to Channels.
 - There is no autoplay. Closing the Guide or changing the connected source does
   not automatically stop playback. Use Kodi's playback controls to stop it.
 
