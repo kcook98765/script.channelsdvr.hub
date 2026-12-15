@@ -1,7 +1,9 @@
 """The local preview never needs a transport or a write admission decision."""
 from dataclasses import replace
+from pathlib import Path
 from types import SimpleNamespace
 import unittest
+from xml.etree import ElementTree as ET
 
 from channels_dvr.live_loader import LoadResult
 from channels_dvr.live_session import LiveDataSession
@@ -152,3 +154,25 @@ class PassFormTests(unittest.TestCase):
         for change in (dict(name='Other'), dict(new_only=False), dict(channel='29.1'), dict(mode='create')):
             self.assertFalse(edit.accepts(replace(edit, match='New title', **change)))
         self.assertFalse(create.accepts(PassForm('advanced', 'trial', match='Title')))
+
+SKIN = Path(__file__).resolve().parents[1] / 'script.channelsdvr.hub/resources/skins/Default'
+STYLE = {'textcolor', 'focusedcolor', 'disabledcolor', 'texture', 'texturefocus',
+         'texturenofocus', 'texturesliderbar', 'textureslidernib', 'textureslidernibfocus'}
+
+
+class PassThemeTests(unittest.TestCase):
+    def test_high_contrast_preserves_control_layout_and_routes(self):
+        def structure(path):
+            node = ET.parse(path).getroot()
+            for child in node.iter():
+                if child.tag in STYLE:
+                    child.text = ''
+            return ET.tostring(node)
+        for name in ('PassStudio', 'PassWorkspace'):
+            with self.subTest(name=name):
+                contrast = SKIN / '1080i' / (name + 'Contrast.xml')
+                self.assertEqual(structure(contrast), structure(SKIN / '1080i' / (name + '.xml')))
+                for child in ET.parse(contrast).getroot().iter():
+                    if child.tag in STYLE and (child.text or '').endswith('.png'):
+                        self.assertTrue((SKIN / 'media' / child.text).is_file(), child.text)
+                        self.assertFalse(child.text.startswith('purple-'), child.text)

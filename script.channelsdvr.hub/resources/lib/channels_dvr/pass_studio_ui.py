@@ -7,6 +7,7 @@ import xbmcgui
 from .pass_browser import display_text
 from .pass_studio import MAX_PICKER_CHANNELS, MAX_PREVIEW_ROWS, PAGE_SIZE, LoadedGuide, PassForm
 from .ui_menu import command
+from .hub_theme import HIGH_CONTRAST
 from .kodi_compat import confirm_discard, default_no_button
 from .ui_modal import modal_call
 
@@ -226,6 +227,10 @@ class PassStudioDialog(xbmcgui.WindowXMLDialog):
             super().close()
 
 
+def _pass_layout(w, name):
+    return name + ('Contrast.xml' if getattr(w, 'theme', None) == HIGH_CONTRAST else '.xml')
+
+
 def open_editor(w, gui, form):
     w._dispatcher.assert_owner()
     if form.family == 'advanced' and form.mode in ('create', 'edit'):
@@ -233,7 +238,7 @@ def open_editor(w, gui, form):
     guide = LoadedGuide()
     if w._guide_runtime._mode is None and w._recording_ui._current_config() is not None:
         guide = w._live_session.pass_guide_snapshot(w.utc_now())
-    dialog = PassStudioDialog('PassStudio.xml', w.path, 'Default', '1080i', form=form,
+    dialog = PassStudioDialog(_pass_layout(w, 'PassStudio'), w.path, 'Default', '1080i', form=form,
                               guide=guide, timestamp=w.time_display,
                               translate=w.t, strings=w.strings, dialog=gui.Dialog(),
                               default_no=default_no_button(gui))
@@ -272,7 +277,7 @@ def open_workspace(w, gui, form=None):
 
     def present():
         monitor = xbmc.Monitor()
-        window = DraftWindow('PassWorkspace.xml', w.path, 'Default', '1080i')
+        window = DraftWindow(_pass_layout(w, 'PassWorkspace'), w.path, 'Default', '1080i')
         guide = session.pass_guide_snapshot(w.utc_now()) if config is not None and current() else LoadedGuide()
         model = window.model = PassWorkspace(window, w, gui, config, current, form, guide)
         try:
