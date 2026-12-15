@@ -172,7 +172,48 @@ class DashboardFixture(unittest.TestCase):
         return self.ui.poll()
 
 
+class DashboardStorageTests(unittest.TestCase):
+    def test_reported_used_and_total_survive_a_gap_in_available_space(self):
+        observed = parse_resource('dvr', {
+            'stats': {'files': 7, 'jobs': 2}, 'disk': {'used': 45, 'free': 50, 'total': 100},
+        }, 1000)
+        self.assertEqual(observed['storage'], 45)
+        self.assertEqual(observed['files'], 7)
+        self.assertIsNone(observed['total'])
+
+    def test_storage_checks_zero_and_inconsistent_or_unreported_counters(self):
+        cases = (
+            ({'used': 0, 'free': 100, 'total': 100}, 0),
+            ({'used': 100, 'free': 0, 'total': 100}, 100),
+            ({'used': 45, 'free': 56, 'total': 100}, None),
+            ({'used': 101, 'free': 0, 'total': 100}, None),
+            ({'used': 0, 'free': 101, 'total': 100}, None),
+            ({'used': 0, 'free': 0, 'total': 0}, None),
+            ({'used': 45, 'total': 100}, None),
+            ({'used': True, 'free': 50, 'total': 100}, None),
+            ({'used': 45, 'free': -1, 'total': 100}, None),
+        )
+        for counters, expected in cases:
+            with self.subTest(counters=counters):
+                self.assertEqual(parse_resource('dvr', {'disk': counters}, 1000)['storage'], expected)
+
+
 class DashboardRenderTests(DashboardFixture):
+    def test_dashboard_only_appends_percent_to_known_storage(self):
+        self.assertIn('Storage used: 0%', self.ui.cards()[1])
+        for used, expected in ((45, '45%'), (None, 'Unknown')):
+            state = DashboardState()
+            resources = tuple((name, tuple(
+                (key, used if key == 'storage' else value)
+                for key, value in values
+            )) if name == 'dvr' else (name, values) for name, values in result().resources)
+            state.merge(result(resources=resources))
+            self.ui.state = state
+            self.w.render()
+            body = self.ui.cards()[1]
+            self.assertIn(f'Storage used: {expected}', body)
+            self.assertNotIn('Unknown%', body)
+
     def test_dashboard_cache_count_is_before_long_window_lines(self):
         # A 640px TV viewport may wrap a datetime, but the count always
         # appears before the horizon. There is no auto-scroll to chase.

@@ -256,6 +256,9 @@ class DashboardUI:
         server = value('server', ('version', 'os', 'arch'))
         # Rejected status diagnostics must not caption old A values as build B.
         server['version'] = state.unsupported_version or state.accepted_version or unknown
+        dvr = value('dvr', ('files', 'total', 'jobs', 'rules', 'groups', 'storage', 'enabled', 'busy'))
+        if type(dvr['storage']) is int:
+            dvr['storage'] = f"{dvr['storage']}%"
         summaries = self._summaries()
         def loaded(name):
             item = summaries.get(name)
@@ -267,7 +270,7 @@ class DashboardUI:
         counts = dict(channels.counts) if channels else {}
         return (
             w.t('dashboard_server_summary', **server),
-            w.t('dashboard_dvr_summary', **value('dvr', ('files', 'total', 'jobs', 'rules', 'groups', 'storage', 'enabled', 'busy'))),
+            w.t('dashboard_dvr_summary', **dvr),
             w.t('dashboard_sources_summary', **value('sources', ('sources', 'tuners', 'reporting', 'unknown'))),
             w.t('dashboard_passes_summary', **value('passes', ('total', 'paused', 'active', 'unknown'))),
             w.t('dashboard_loaded', channels=loaded('channels'), hidden=counts.get('hidden', unknown),

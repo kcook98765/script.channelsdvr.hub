@@ -1952,7 +1952,7 @@ msgid "DVR server\nVersion: {version}\nOS / architecture: {os} / {arch}\nServer 
 msgstr ""
 
 msgctxt "#30904"
-msgid "DVR reported · Enabled: {enabled} · Busy: {busy}\nFiles: {files} · Total: {total} · Jobs: {jobs}\nRules: {rules} · Groups: {groups}\nStorage used: {storage}%\n{status}"
+msgid "DVR reported · Enabled: {enabled} · Busy: {busy}\nFiles: {files} · Total: {total} · Jobs: {jobs}\nRules: {rules} · Groups: {groups}\nStorage used: {storage}\n{status}"
 msgstr ""
 
 msgctxt "#30905"
@@ -2104,7 +2104,7 @@ msgid "DVR server\nVersion: {version}\nOS / architecture: {os} / {arch}"
 msgstr ""
 
 msgctxt "#30942"
-msgid "DVR reported · Enabled: {enabled} · Busy: {busy}\nFiles: {files} · Total: {total} · Jobs: {jobs}\nRules: {rules} · Groups: {groups}\nStorage used: {storage}%"
+msgid "DVR reported · Enabled: {enabled} · Busy: {busy}\nFiles: {files} · Total: {total} · Jobs: {jobs}\nRules: {rules} · Groups: {groups}\nStorage used: {storage}"
 msgstr ""
 
 msgctxt "#30943"
