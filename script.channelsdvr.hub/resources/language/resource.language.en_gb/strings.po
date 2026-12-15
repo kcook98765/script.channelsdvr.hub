@@ -3850,3 +3850,11 @@ msgstr ""
 msgctxt "#31538"
 msgid "No matching future listings in the saved cache."
 msgstr ""
+
+msgctxt "#31539"
+msgid "Failed"
+msgstr ""
+
+msgctxt "#31540"
+msgid "DVR status: Failed. Cause not verified."
+msgstr ""

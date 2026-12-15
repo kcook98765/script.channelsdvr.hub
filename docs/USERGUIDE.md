@@ -148,6 +148,10 @@ omitted; they never change which airing is scheduled or played.
 Kodi loads, decodes, scales and caches artwork. Missing artwork can leave text-only
 presentation; the client does not provide a separate image-processing pipeline.
 
+In **DVR → Scheduled**, **Failed** means Channels explicitly marked the job as
+failed. A failed recording can still match a guide listing. Hub does not show
+raw provider errors or guess that the failure was a tuner conflict.
+
 ### Search local listings
 
 Use the Hub's **Search** destination for **All**, **Guide programmes**,

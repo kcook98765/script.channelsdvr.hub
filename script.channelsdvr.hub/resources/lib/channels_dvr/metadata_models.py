@@ -476,7 +476,8 @@ def scheduled_jobs(payload: object, namespace: str, *, art: ArtBuilder | None = 
             label = _text(name or title or item_title, required=True)
             program_id = _optional_text(item.get("program_id"))
             job = Job(job_id, label, start, end, (),
-                      (program_id,) if program_id else (), padding_known=False)
+                      (program_id,) if program_id else (), padding_known=False,
+                      reported_failed=row.get("failed") is True)
         except ValueError:
             counts["invalid_rows"] += 1
             _warn(warnings, "invalid_job")
@@ -493,6 +494,10 @@ def scheduled_jobs(payload: object, namespace: str, *, art: ArtBuilder | None = 
                 counts["conflicts"] += 1
                 _warn(warnings, "conflicting_job")
                 partial = True
+                # Keep the first row's established identity, but never project a
+                # failure badge from contradictory rows for the same job.
+                if jobs[job_id].reported_failed:
+                    jobs[job_id] = replace(jobs[job_id], reported_failed=False)
             continue
         jobs[job_id] = job
         if art is not None:

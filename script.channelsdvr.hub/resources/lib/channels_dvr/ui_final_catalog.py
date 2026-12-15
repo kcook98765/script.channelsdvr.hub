@@ -117,6 +117,8 @@ ROWS = (
     ('scheduled_detail', 30517, "{start} — {end}\n{padding}\n{channels}\nMatching listing: {match}\n{policy}\nThis list is read only. Use Recording status for a recording verified as this add-on's."),
     ('scheduled_policy', 30518, 'Listing matches are not verified DVR associations.'),
     ('scheduled_demo_policy', 30519, 'Demo listing match only; not verified against a DVR.'),
+    ('scheduled_failed', 31539, 'Failed'),
+    ('scheduled_failed_detail', 31540, 'DVR status: Failed. Cause not verified.'),
     ('demo_preset', 30520, 'Demo search: {query}'),
     ('steps_60', 30521, '60 steps (up to 2 seconds)'),
     ('steps_600', 30522, '600 steps (up to 2 seconds)'),

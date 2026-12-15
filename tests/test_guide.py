@@ -783,6 +783,18 @@ class BrowserTests(unittest.TestCase):
         self.assertTrue(all(not r.children for r in rows))
         self.assertTrue(all('This list is read only' in r.detail for r in rows))
 
+    def test_scheduled_failure_is_distinct_from_a_listing_match(self):
+        self.repo.jobs = (replace(self.repo.jobs[0], reported_failed=True),)
+        row, = scheduled_rows(self.repo)
+        self.assertTrue(row.label.endswith(' | Failed'))
+        self.assertTrue(row.caption.endswith(' · Failed'))
+        self.assertIn('DVR status: Failed. Cause not verified.', row.detail)
+        self.assertIn('Matching listing: Matching listing', row.detail)
+        self.assertNotIn('tuner conflict', row.detail.casefold())
+        demo, = scheduled_rows(self.repo, demo=True)
+        self.assertNotIn('Failed', demo.caption)
+        self.assertNotIn('DVR status', demo.detail)
+
     def test_known_padding_retains_exact_legacy_projection(self):
         job = self.repo.jobs[0]
         row = scheduled_rows(self.repo)[0]

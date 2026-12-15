@@ -107,6 +107,7 @@ class Job:
     padding_before: int = 0
     padding_after: int = 0
     padding_known: bool = True
+    reported_failed: bool = False
 
 
 @dataclass(frozen=True)
