@@ -1229,7 +1229,7 @@ class DashboardTransportTests(unittest.TestCase):
         client, calls = self.client(self.responses())
         item = client.read()
         self.assertTrue(item.coherent)
-        self.assertEqual([url.removeprefix(CONFIG.origin) for url, _, _ in calls],
+        self.assertEqual([url[len(CONFIG.origin):] if url.startswith(CONFIG.origin) else url for url, _, _ in calls],
                          ['/status', '/dvr', '/dvr/activity', '/devices', '/dvr/rules', '/status'])
         self.assertTrue(all(method == 'GET' and timeout <= 5 for _, method, timeout in calls))
         self.assertEqual(client.remaining_reads, 0)
