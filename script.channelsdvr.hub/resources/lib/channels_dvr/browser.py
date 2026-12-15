@@ -104,10 +104,15 @@ def scheduled_row(job: Job, events: tuple[Event, ...], projection: ChannelProjec
                        start=stamp(job.start - job.padding_before), end=stamp(job.end + job.padding_after))
     else:
         padding = text(strings, 'scheduled_padding_unknown')
-    status = text(strings, 'match_' + match.status.value)
+    match_status = text(strings, 'match_' + match.status.value)
+    # The guide association and the DVR's own failure signal are independent.
+    failed = not demo and job.reported_failed is True
+    status = text(strings, 'scheduled_failed') if failed else match_status
     start = stamp(job.start)
+    detail = text(strings, 'scheduled_detail', start=start, end=stamp(job.end),
+                  padding=padding, channels=channel_detail, match=match_status,
+                  policy=text(strings, 'scheduled_demo_policy' if demo else 'scheduled_policy'))
+    if failed:
+        detail = text(strings, 'scheduled_failed_detail') + '\n' + detail
     return Row(job.id, text(strings, 'scheduled_row', title=job.title, match=status),
-        text(strings, 'scheduled_detail', start=start, end=stamp(job.end),
-             padding=padding, channels=channel_detail, match=status,
-             policy=text(strings, 'scheduled_demo_policy' if demo else 'scheduled_policy')),
-        headline=job.title, caption=f'{start} · {status}')
+               detail, headline=job.title, caption=f'{start} · {status}')

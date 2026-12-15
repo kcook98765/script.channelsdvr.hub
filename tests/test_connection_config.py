@@ -4,6 +4,7 @@ Extract only the owned settings methods from the adapter AST, so no Kodi SDK or
 stub is imported or executed outside Kodi. Connection dispatch is used directly.
 """
 
+import __future__
 import ast
 from pathlib import Path
 from types import SimpleNamespace
@@ -85,7 +86,10 @@ def adapter(dialog):
                  "connection_host": connection_host,
                  "dialog_for": dialog_for,
                  "xbmcgui": SimpleNamespace(Dialog=lambda: dialog)}
-    exec(compile(module, str(source), "exec"), namespace)
+    # The extracted module needs the runtime module's postponed annotations.
+    # Compiling without this flag evaluates PEP 604 unions on Python 3.8.
+    exec(compile(module, str(source), "exec",
+                 flags=__future__.annotations.compiler_flag), namespace)
     return namespace["Adapter"]()
 
 

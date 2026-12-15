@@ -33,8 +33,10 @@ def storage_percent(value):
     if type(value) is not dict:
         return None
     used, free, total = (counter(value.get(k)) for k in ('used', 'free', 'total'))
+    # The DVR can report less space available than total minus used.
+    # Calculate from its used counter; don't count the gap as used.
     if (None in (used, free, total) or total == 0 or used > total or free > total
-            or used + free != total):
+            or used + free > total):
         return None
     return round(used * 100 / total)
 

@@ -628,6 +628,25 @@ class MetadataModelsTests(unittest.TestCase):
         for row in ({}, None, {"id": "job", "start_time": NOW, "end_time": NOW + 1}):
             self.assertEqual(scheduled_jobs([row], NS).state, DataState.PARTIAL)
 
+    def test_jobs_only_trust_explicit_boolean_failure(self) -> None:
+        for raw in (False, None, 1, "true", "failed", {}, []):
+            with self.subTest(raw=raw):
+                self.assertFalse(scheduled_jobs([job_row(failed=raw)], NS).items[0].reported_failed)
+        out = scheduled_jobs([job_row(failed=True, error="private provider error")], NS)
+        self.assertTrue(out.items[0].reported_failed)
+        self.assertNotIn("private provider error", repr(out))
+        self.assertFalse(scheduled_jobs([job_row(skipped=True, error="tuner conflict")], NS)
+                         .items[0].reported_failed)
+
+    def test_conflicting_duplicate_jobs_do_not_claim_failure(self) -> None:
+        for first, second in ((True, False), (False, True)):
+            out = scheduled_jobs([job_row(failed=first), job_row(failed=second),
+                                  job_row(failed=True)], NS)
+            self.assertEqual(out.state, DataState.PARTIAL)
+            self.assertFalse(out.items[0].reported_failed)
+        exact = scheduled_jobs([job_row(failed=True), job_row(failed=True)], NS)
+        self.assertTrue(exact.items[0].reported_failed)
+
     def test_jobs_empty_and_malformed_outer_shapes(self) -> None:
         batch = scheduled_jobs([], NS)
         self.assertEqual((batch.state, batch.items, batch.warnings), (DataState.EMPTY, (), ()))

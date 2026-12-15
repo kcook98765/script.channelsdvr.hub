@@ -32,7 +32,7 @@ ROWS = (
     ('dashboard_duration', 30917, '{days}d {hours}h {minutes}m {seconds}s'),
     ('dashboard_activity', 30915, 'Reported activity\nStreams: {streams} · Recordings: {recordings}\nWorkers: {workers} · Other: {other}\nNot a free-tuner check\n{status}'),
     ('dashboard_server', 30903, 'DVR server\nVersion: {version}\nOS / architecture: {os} / {arch}\nServer running time: {running}\n{status}'),
-    ('dashboard_dvr', 30904, 'DVR reported · Enabled: {enabled} · Busy: {busy}\nFiles: {files} · Total: {total} · Jobs: {jobs}\nRules: {rules} · Groups: {groups}\nStorage used: {storage}%\n{status}'),
+    ('dashboard_dvr', 30904, 'DVR reported · Enabled: {enabled} · Busy: {busy}\nFiles: {files} · Total: {total} · Jobs: {jobs}\nRules: {rules} · Groups: {groups}\nStorage used: {storage}\n{status}'),
     ('dashboard_sources', 30905, 'Sources: {sources}\nReported tuners: {tuners}\nReporting sources: {reporting} · Unknown: {unknown}\nAvailability is unknown\n{status}'),
     ('dashboard_passes', 30906, 'Pass list: {total}\nPaused: {paused} · Active: {active}\nPause state unknown: {unknown}\nIncludes advanced passes\n{status}'),
     ('dashboard_loaded', 30907, 'Independently loaded listings (cache)\nRecordings (complete scan): {recordings}\nChannels: {channels} · Hidden: {hidden} · Programmes: {events}\nGuide starts: {start}\nGuide ends: {end}'),
@@ -63,7 +63,7 @@ ROWS = (
     # New templates intentionally do not reuse IDs whose translations can carry
     # elapsed time, routine refresh copy or per-card/listing status on upgrade.
     ('dashboard_server_summary', 30941, 'DVR server\nVersion: {version}\nOS / architecture: {os} / {arch}'),
-    ('dashboard_dvr_summary', 30942, 'DVR reported · Enabled: {enabled} · Busy: {busy}\nFiles: {files} · Total: {total} · Jobs: {jobs}\nRules: {rules} · Groups: {groups}\nStorage used: {storage}%'),
+    ('dashboard_dvr_summary', 30942, 'DVR reported · Enabled: {enabled} · Busy: {busy}\nFiles: {files} · Total: {total} · Jobs: {jobs}\nRules: {rules} · Groups: {groups}\nStorage used: {storage}'),
     ('dashboard_sources_summary', 30943, 'Sources: {sources}\nReported tuners: {tuners}\nReporting sources: {reporting} · Unknown: {unknown}\nAvailability is unknown'),
     ('dashboard_passes_summary', 30944, 'Pass list: {total}\nPaused: {paused} · Active: {active}\nPause state unknown: {unknown}\nIncludes advanced passes'),
     ('dashboard_activity_summary', 30945, 'Reported activity\nStreams: {streams} · Recordings: {recordings}\nWorkers: {workers} · Other: {other}\nNot a free-tuner check'),

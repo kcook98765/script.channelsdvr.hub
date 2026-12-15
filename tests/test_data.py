@@ -27,7 +27,7 @@ class ModelTests(unittest.TestCase):
             Recording: ("id title show season episode is_movie created duration watched resume "
                         "namespace provenance show_id watched_known resume_known facts"),
             RecordingGroup: "show season is_movie recordings namespace provenance show_id",
-            Job: "id title start end candidates event_ids padding_before padding_after padding_known",
+            Job: "id title start end candidates event_ids padding_before padding_after padding_known reported_failed",
         }
         for model, names in expected.items():
             self.assertEqual([f.name for f in fields(model)], names.split())
