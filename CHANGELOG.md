@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.2 Alpha
+
+- Dashboard shows storage usage when the DVR reports valid counters with reserved space. Missing or invalid counters display Unknown.
+- Scheduled labels a recording Failed only if Channels DVR explicitly reports failure. It does not infer the cause or a tuner conflict.
+- Pass Studio and Advanced Pass Workspace honor the Hub's High Contrast theme.
+- The user guide now explains Kodi shortcuts for Guide and Recordings and resuming recordings from the Channels position.
+
 ## 0.4.1 Alpha
 
 - Step through short Guide listings that share a half-hour column or would be skipped by a 30-minute move. The timeline stays still for these focus moves and continues in 30-minute steps otherwise.
