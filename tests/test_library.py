@@ -35,6 +35,27 @@ class LibraryTests(unittest.TestCase):
         self.records = MockRepository().recordings
         self.browser = LibraryBrowser(self.records)
 
+    def test_continue_uses_only_admitted_positions_and_retains_exact_bookmark(self):
+        a = record('a', title='Same', provenance='unknown', continue_position=26)
+        b = record('b', title='Same', provenance='unknown', continue_position=27, created=120)
+        c = record('c', title='Same', resume=29)
+        d = record('d', title='Same', continue_position=1800)
+        browser = LibraryBrowser((a, b, c, d))
+        browser.set_provenance_filter('import')
+        browser.set_mode('Continue')
+        self.assertEqual([browser.recordings_by_row[r.id].id for r in browser.rows()], ['b', 'a'])
+        browser.move(1)
+        self.assertEqual(browser.selected_recording().id, 'a')
+        browser.update((replace(b, continue_position=None), replace(a, continue_position=28), c))
+        self.assertEqual(browser.selected_recording().id, 'a')
+        self.assertEqual(browser.selected_recording().continue_position, 28)
+        browser.set_mode('Recent')
+        self.assertEqual(browser.rows(), ())
+        browser.set_mode('Continue')
+        self.assertEqual(browser.selected_recording().id, 'a')
+        browser.update((replace(a, continue_position=None), c))
+        self.assertIsNone(browser.selected_recording())
+
     def test_defaults_and_fixture_true_hierarchy(self):
         b = self.browser
         self.assertEqual((b.mode, b.provenance_filter, b.position, b.depth),

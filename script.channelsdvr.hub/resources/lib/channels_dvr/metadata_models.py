@@ -416,11 +416,20 @@ def files_page(payload: object, namespace: str, *, art: ArtBuilder | None = None
             if "PlaybackTime" in row:
                 resume = _integer(row["PlaybackTime"])
                 resume_known = True
+            progress_program = None
+            if (row.get('Completed') is True and row.get('Processed') is True
+                    and length is not None and length > 0
+                    and all(k not in row or row[k] is False for k in
+                            ('Corrupt', 'Failed', 'Deleted', 'Recording'))):
+                program = airing.get('ProgramID')
+                if type(program) is str and program.strip() and len(program) <= 512:
+                    progress_program = program
             recording = Recording(
                 recording_id, episode_title or show, show, season, episode, movie,
                 created, length, watched=False, resume=resume, namespace=namespace,
                 provenance="unknown", show_id=show_id, watched_known=False,
-                resume_known=resume_known, facts=_airing_facts(airing, description=True))
+                resume_known=resume_known, facts=_airing_facts(airing, description=True),
+                progress_program=progress_program)
         except ValueError:
             counts["invalid_rows"] += 1
             _warn(warnings, "invalid_file")
@@ -443,6 +452,7 @@ def files_page(payload: object, namespace: str, *, art: ArtBuilder | None = None
                 counts["conflicts"] += 1
                 _warn(warnings, "conflicting_file")
                 partial = True
+            recordings[recording_id] = replace(recordings[recording_id], progress_program=None)
             continue
         recordings[recording_id] = recording
         if art is not None:

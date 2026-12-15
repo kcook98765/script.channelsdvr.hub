@@ -102,7 +102,7 @@ class PlaybackUI:
             return PlaybackSelection('live', key, self._epoch,
                 display_text(channel.number + ' ' + channel.name, 512, w.strings) or w.t('untitled'))
         if w.view == 'Recordings':
-            if data.state != DataState.READY:
+            if data.state != DataState.READY or (w.library.mode == 'Continue' and (data.loading or data.stale)):
                 return None
             record = w.library.selected_recording()
             if record is None or record.namespace != config.namespace:

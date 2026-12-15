@@ -1884,7 +1884,7 @@ class NavigationTests(unittest.TestCase):
         self.enter('Recordings')
         w = self.w
         self.assertEqual([w.controls[i].properties['setLabel'][0] for i in RECORDINGS_TABS],
-                         ['Recent', w.t('recordings_active_tab', tab='TV Shows'), 'Movies', 'All'])
+                         ['Recent', w.t('recordings_active_tab', tab='TV Shows'), 'Movies', 'All', 'Continue Watching'])
         self.assertEqual(w.getFocusId(), CONTENT)
         self.action(LEFT)
         self.assertEqual(w.getFocusId(), 221)  # Active TV Shows tab.
@@ -1916,7 +1916,7 @@ class NavigationTests(unittest.TestCase):
         self.assertEqual((w.library.mode, len(w.library.rows())), ('Movies', 1))
         self.click(223)
         self.assertEqual((w.library.mode, len(w.library.rows())), ('All', 2))
-        self.assertIsNone(w._chrome.capture(224))
+        self.assertEqual(w._chrome.capture(224).command, 'recording.tab.continue')
         for _ in range(5):
             if w.getFocusId() == 303:
                 break

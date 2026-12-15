@@ -25,7 +25,7 @@ class ModelTests(unittest.TestCase):
             Channel: "key number name groups source_name inferred_source_id",
             Event: "id channel start end title description episode_title content_rating quality_rating facts archive_art",
             Recording: ("id title show season episode is_movie created duration watched resume "
-                        "namespace provenance show_id watched_known resume_known facts"),
+                        "namespace provenance show_id watched_known resume_known facts progress_program continue_position"),
             RecordingGroup: "show season is_movie recordings namespace provenance show_id",
             Job: "id title start end candidates event_ids padding_before padding_after padding_known reported_failed",
         }

@@ -662,6 +662,10 @@ class ChannelsWindow(xbmcgui.WindowXML):
                     self._select_list(self._dvr_rows, next((i for i, row in enumerate(self._dvr_rows)
                         if row.id == self._dvr_selected), self.positions.get('DVR', 0)))
             return self._dvr_rows
+        if self.library.mode == 'Continue':
+            data = self._current_data()
+            if self._live_session is None or data.loading or data.stale or data.state != DataState.READY:
+                return ()
         return self.library.rows()
 
     def _detail_text(self, text: str) -> str:

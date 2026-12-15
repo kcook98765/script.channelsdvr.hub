@@ -137,6 +137,13 @@ return to Dashboard and stale statistics with automatic refresh disabled still w
   tries the saved position reported by Channels. Choose **Play** to start from
   the beginning. If there is no usable position, Resume does not start playback.
   Hub reads the position but does not write it back to Channels.
+- **Library → Continue Watching** lists finished DVR recordings with a
+  confirmed in-range position and an explicit unwatched status. It shows the
+  saved time. Choose **Resume** or **From start**; nothing plays automatically.
+  The join uses the
+  recording and programme IDs from the same DVR, not the title. Unavailable,
+  stale, incomplete or ambiguous results are not used to offer Resume.
+  The normal library remains available if the separate progress feed fails.
 - There is no autoplay. Closing the Guide or changing the connected source does
   not automatically stop playback. Use Kodi's playback controls to stop it.
 

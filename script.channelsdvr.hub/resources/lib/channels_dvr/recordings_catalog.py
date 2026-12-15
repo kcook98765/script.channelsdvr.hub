@@ -11,4 +11,9 @@ ROWS = (
     ('recordings_sorted', 30977, '{breadcrumb} | Sort: {sort}'),
     ('recordings_untitled', 30978, 'Untitled recording'),
     ('recordings_active_tab', 30979, '> {tab}'),
+    ('recordings_continue', 31541, 'Continue Watching'),
+    ('recordings_continue_empty', 31542, 'No confirmed saved positions'),
+    ('recordings_continue_position', 31543, 'Saved at {minutes}:{seconds}'),
+    ('recordings_resume_short', 31544, 'Resume'),
+    ('recordings_start_short', 31545, 'From start'),
 )

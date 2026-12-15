@@ -36,14 +36,18 @@ def _reset_rows(w, control):
     native.reset()
 
 
-def item(gui, w, row, record, selected, art=None, *, series_owner=None):
+def item(gui, w, row, record, selected, art=None, *, series_owner=None, continue_tab=False):
     label = (record.title.strip() or w.t('recordings_untitled')) if record else row.label
     caption = kind = w.t('lib_browse_recordings')
     if record:
         kind = (w.t('lib_movie') if record.is_movie else w.t(
             'lib_episode', season=record.season if record.season is not None else '?',
             episode=record.episode if record.episode is not None else '?'))
-        caption = kind + '  ·  ' + origin_label(record.namespace, record.provenance, w.strings)
+        if continue_tab and record.continue_position is not None:
+            minutes, seconds = divmod(record.continue_position, 60)
+            caption = kind + '  ·  ' + w.t('recordings_continue_position', minutes=minutes, seconds=f'{seconds:02d}')
+        else:
+            caption = kind + '  ·  ' + origin_label(record.namespace, record.provenance, w.strings)
     li = gui.ListItem(label=label, label2=caption, offscreen=True)
     li.setProperty('IsPlayable', 'false')  # No path, player call or generic resolution.
     li.setProperty('HubSelected', '1' if selected else '0')
@@ -123,7 +127,8 @@ def _list(w, gui, rows, selected):
         target = w.getControl(control)
         target.reset()
         target.addItems([item(gui, w, row, records.get(row.id), i == index, refs[i],
-                              series_owner=records.get(row.children[0].id) if row.children else None)
+                              series_owner=records.get(row.children[0].id) if row.children else None,
+                              continue_tab=w.library.mode == 'Continue')
                          for i, row in enumerate(page)])
         target.setVisible(True)
         target.selectItem(index)

@@ -7,7 +7,7 @@ from .ui_routes import route_fence
 
 TAB_MODES = {f'recording.tab.{mode.lower()}': mode for mode in MODE_LABELS}
 TABS = {220: 'recording.tab.recent', 221: 'recording.tab.shows', 222: 'recording.tab.movies',
-        223: 'recording.tab.all'}
+        223: 'recording.tab.all', 224: 'recording.tab.continue'}
 SOURCE, SORT = 320, 321
 TOOLS = {SOURCE: ('recording.source',), SORT: ('recording.sort',)}
 ACTION_SLOTS = (301, *TOOLS, 303)  # Fixed coordinates even when some commands are unavailable.
@@ -20,6 +20,8 @@ SOURCES = {'all': 'all_sources', 'dvr': 'dvr_recordings', 'import': 'imported_me
 
 def available(w, code):
     if w.view != 'Recordings':
+        return False
+    if code == 'recording.source' and w.library.mode == 'Continue':
         return False
     if code == 'recording.sort':
         return not w.library.depth
@@ -75,5 +77,5 @@ def execute(w, gui, code, origin):
 
 def rows_status(w, rows, selected):
     status = (w.t('recording_rows_status', position=selected + 1, count=len(rows)) if rows
-              else w.t('recording_no_matches'))
+              else w.t('recordings_continue_empty' if w.library.mode == 'Continue' else 'recording_no_matches'))
     return status + w.t('results_limited') if w.library.coverage_limited else status
