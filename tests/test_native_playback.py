@@ -244,6 +244,21 @@ class MetadataTransport(unittest.TestCase):
                 PlaybackMetadataClient(CONFIG, opener=opener).prepare(replace(selection(), resume=True), 'attempt')
             self.assertEqual(caught.exception.code, 'resume_unavailable')
 
+    def test_resume_refuses_missing_programme_or_reused_file_id(self):
+        saved = dict(playback_time=42, duration=148.2, watched=False)
+        for episode, file in (
+            (dict(saved, id='file-A'), FILE),
+            (dict(saved, id='file-A', program_id='replacement'),
+             dict(FILE, Airing={'ProgramID': 'replacement'})),
+        ):
+            opener = Opener([status(), Response(file), Response([episode])])
+            picked = replace(selection(), resume=True,
+                             identity=LibraryRecording.selected(record(progress_program='p')))
+            with self.subTest(episode=episode), self.assertRaises(PlaybackError) as caught:
+                PlaybackMetadataClient(CONFIG, opener=opener).prepare(picked, 'attempt')
+            self.assertEqual(caught.exception.code, 'resume_unavailable')
+            self.assertEqual(len(opener.requests), 3)
+
     def test_live_prepare_does_not_check_global_activity_or_open_stream(self):
         for source in ('ANY', KEY.source_id):
             with self.subTest(source=source):

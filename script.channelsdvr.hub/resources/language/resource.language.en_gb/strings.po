@@ -3668,7 +3668,7 @@ msgid "Add a condition, then select Preview from loaded Guide."
 msgstr ""
 
 msgctxt "#31484"
-msgid "Conditions changed. Preview from loaded Guide to refresh."
+msgid "Updating preview from loaded Guide…"
 msgstr ""
 
 msgctxt "#31485"
@@ -3877,4 +3877,24 @@ msgstr ""
 
 msgctxt "#31545"
 msgid "From start"
+msgstr ""
+
+msgctxt "#31546"
+msgid "Saved positions unavailable"
+msgstr ""
+
+msgctxt "#31547"
+msgid "Saved positions could only be partially verified"
+msgstr ""
+
+msgctxt "#31548"
+msgid "DVR recording status is unknown."
+msgstr ""
+
+msgctxt "#31549"
+msgid "Too many inputs at once. Try the last action again."
+msgstr ""
+
+msgctxt "#31550"
+msgid "Apply or discard the pending condition before reviewing Save."
 msgstr ""

@@ -90,10 +90,10 @@ class GuideTests(unittest.TestCase):
         w = NS(library=lib, _label=labels.__setitem__, t=Mock(
             side_effect=lambda key, **_: ' | Some results are not shown' if key == 'results_limited' else key))
         with patch('channels_dvr.library_list_ui._list'):
-            render(w, NS(ListItem=object()), [object()])
+            render(w, NS(ListItem=object()), [object()], None)
             self.assertIn('Some results are not shown', labels[112])
             lib.coverage_limited = False
-            render(w, NS(ListItem=object()), [object()])
+            render(w, NS(ListItem=object()), [object()], None)
             self.assertNotIn('Some results are not shown', labels[112])
 
     def setUp(self):
@@ -795,7 +795,7 @@ class BrowserTests(unittest.TestCase):
         self.assertNotIn('Failed', demo.caption)
         self.assertNotIn('DVR status', demo.detail)
 
-    def test_known_padding_retains_exact_legacy_projection(self):
+    def test_known_padding_retains_exact_projection_with_unknown_status(self):
         job = self.repo.jobs[0]
         row = scheduled_rows(self.repo)[0]
         channels = 'Source 1 / 1 Demo News'
@@ -807,7 +807,8 @@ class BrowserTests(unittest.TestCase):
                          f"Possible listing sources/channels: {channels}\n"
                          'Matching listing: Matching listing\n'
                          'Listing matches are not verified DVR associations.\n'
-                         "This list is read only. Use Recording status for a recording verified as this add-on's.")
+                         "This list is read only. Use Recording status for a recording verified as this add-on's.\n"
+                         'DVR recording status is unknown.')
 
     def test_unknown_padding_never_readds_or_claims_zero_padding(self):
         for before, after in ((0, 0), (120, 300)):

@@ -638,6 +638,29 @@ class MetadataModelsTests(unittest.TestCase):
         self.assertFalse(scheduled_jobs([job_row(skipped=True, error="tuner conflict")], NS)
                          .items[0].reported_failed)
 
+    def test_populated_schedule_only_displays_verified_failure(self) -> None:
+        from channels_dvr.browser import scheduled_rows
+        from channels_dvr.repository import MockRepository
+        from channels_dvr.ui_text import FALLBACK
+
+        payload = [
+            job_row(id='upcoming', start_time=NOW + 60, end_time=NOW + 960),
+            job_row(id='running', recording=True, tuner_count=1),
+            job_row(id='skipped', skipped=True, reason='synthetic tuner conflict'),
+            job_row(id='failed', failed=True, error='synthetic tuner conflict'),
+            job_row(id='malformed', failed='true'),
+        ]
+        batch = scheduled_jobs(payload, NS)
+        self.assertEqual(batch.state, DataState.READY)
+        self.assertEqual([job.id for job in batch.items if job.reported_failed], ['failed'])
+        rows = scheduled_rows(MockRepository(), jobs=batch.items)
+        for row in rows:
+            with self.subTest(row=row.id):
+                label = 'scheduled_failed_detail' if row.id == 'failed' else 'scheduled_status_unknown'
+                self.assertIn(FALLBACK[label], row.detail)
+                self.assertNotIn('tuner conflict', row.detail)
+                self.assertNotIn('tuner conflict', row.caption)
+
     def test_conflicting_duplicate_jobs_do_not_claim_failure(self) -> None:
         for first, second in ((True, False), (False, True)):
             out = scheduled_jobs([job_row(failed=first), job_row(failed=second),

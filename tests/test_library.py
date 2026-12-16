@@ -672,6 +672,7 @@ class NativeLibraryPresentationTests(unittest.TestCase):
         from types import SimpleNamespace
         from unittest.mock import Mock
         from channels_dvr.library_list_ui import LIST, POSTERS, render
+        from channels_dvr.normalization import DataState
         from channels_dvr.ui_text import FALLBACK, text
 
         rec = record(continue_position=16)
@@ -680,22 +681,39 @@ class NativeLibraryPresentationTests(unittest.TestCase):
         controls = {ident: Mock() for ident in (LIST, POSTERS, 331, 332, 333)}
         w = SimpleNamespace(view='Recordings', library=browser,
                             _layout_choices={}, strings=FALLBACK,
+                            _live_session=SimpleNamespace(snapshot_warning_codes=()),
                             t=lambda key, **kw: text(FALLBACK, key, **kw),
                             _artwork_ui=Mock(), _hit_plan=[], _ensure_pool=Mock(), _label=Mock(),
                             getControl=controls.__getitem__)
         w._artwork_ui.recording_refs.return_value = (None,)
         sdk = Mock()
-        render(w, sdk, browser.rows())
+        data = SimpleNamespace(loading=False, stale=False, state=DataState.READY)
+        render(w, sdk, browser.rows(), data)
         self.assertIn('Saved at 0:16', sdk.ListItem.call_args.kwargs['label2'])
+        sdk.ListItem.return_value.setProperty.assert_any_call('HubPosterCaption', 'Saved at 0:16')
         row = browser.selected
 
         browser.update((replace(rec, continue_position=34),))
-        render(w, sdk, browser.rows())
+        w._live_session.snapshot_warning_codes = ('recording_progress_incomplete',)
+        render(w, sdk, browser.rows(), data)
         self.assertEqual(browser.selected.id, row.id)
         self.assertIn('Saved at 0:34', sdk.ListItem.call_args.kwargs['label2'])
+        sdk.ListItem.return_value.setProperty.assert_any_call('HubPosterCaption', 'Saved at 0:34')
+        w._label.assert_any_call(113, w.t('recordings_progress_incomplete'))
         self.assertEqual(sdk.ListItem.call_count, 2)
-        render(w, sdk, browser.rows())
+        render(w, sdk, browser.rows(), data)
         self.assertEqual(sdk.ListItem.call_count, 2)
+
+        browser.update((replace(rec, continue_position=None),))
+        w._live_session.snapshot_warning_codes = ('recording_progress_unavailable',)
+        render(w, sdk, browser.rows(), data)
+        w._label.assert_any_call(113, w.t('recordings_progress_unavailable'))
+        w._live_session.snapshot_warning_codes = ()
+        render(w, sdk, browser.rows(), data)
+        w._label.assert_any_call(113, w.t('recordings_continue_empty'))
+        data.stale = True
+        render(w, sdk, browser.rows(), data)
+        w._label.assert_called_with(113, w.t('recordings_progress_unavailable'))
 
     def test_toggle_preserves_row_selection_and_removes_other_native_presentation(self):
         from types import SimpleNamespace
@@ -716,20 +734,20 @@ class NativeLibraryPresentationTests(unittest.TestCase):
         url = 'https://example.test/library-thumb.png'
         w._artwork_ui.recording_refs.return_value = (url, None, None)
         sdk = Mock()
-        render(w, sdk, browser.rows())
+        render(w, sdk, browser.rows(), None)
         w._artwork_ui.recording_refs.assert_called_once()
         sdk.ListItem.return_value.setArt.assert_called_once_with({'thumb': url})
         before = browser.navigation_scope
         w._layout_choices = {'library': 'posters'}
         w._hit_plan = []
-        render(w, sdk, browser.rows())
+        render(w, sdk, browser.rows(), None)
         controls[LIST].setVisible.assert_called_with(False)
         controls[POSTERS].selectItem.assert_called_once_with(1)
         self.assertEqual([hit.rect[0] for hit in w._hit_plan], [80, 373, 666])
         self.assertIs(browser.selected, row)
         self.assertEqual(browser.navigation_scope, before)
         w._layout_choices = {'library': 'details'}
-        render(w, sdk, browser.rows())
+        render(w, sdk, browser.rows(), None)
         controls[POSTERS].setVisible.assert_called_with(False)
         controls[LIST].selectItem.assert_called_with(1)
         self.assertIs(browser.selected, row)

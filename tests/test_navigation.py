@@ -380,13 +380,14 @@ class NavigationTests(unittest.TestCase):
         patch_ready.start()
         self.addCleanup(patch_ready.stop)
 
-        def publish(*, failure=False, prime_library=True, additional_recordings=(), channels=None):
+        def publish(*, failure=False, prime_library=True, additional_recordings=(), channels=None,
+                    jobs=MetadataBatch((), DataState.EMPTY)):
             session = w._live_session
             stations = channels if channels is not None else (Channel(key, '1', 'Station', ('Favorites',)),)
             snapshot = None if failure else DevelopmentSnapshot(config.namespace, config.expected_version, now,
                 (now, now + 1800), MetadataBatch(stations, DataState.READY),
                 MetadataBatch((Event('event', key, now, now + 600, 'Programme'),), DataState.READY),
-                MetadataBatch((*additional_recordings, record), DataState.READY), MetadataBatch((), DataState.EMPTY))
+                MetadataBatch((*additional_recordings, record), DataState.READY), jobs)
             self.assertTrue(session.apply(LoadResult(session._generation, now, 1, snapshot, None)))
             w.guide = GuideController(w.repository, strings=w.strings)
             if prime_library:
@@ -1879,6 +1880,41 @@ class NavigationTests(unittest.TestCase):
         self.action(NAV_BACK)
         self.assertEqual((w.view, w.getFocusId()), ('Dashboard', 202))
 
+    def test_recordings_search_back_restores_valid_ancestor_when_season_disappears(self):
+        repo = self.seed()
+        w = self.w
+        source = repo.recordings[0]
+        surviving = replace(source, id='another-season', season=2)
+        repo.recordings = (source, surviving)
+        w.data_session = OfflineDataSession(repo, strings=w.strings)
+        self.enter('Recordings')
+        show = w.library.selected.id
+        self.click(CONTENT)
+        self.click(CONTENT)
+        self.assertEqual((w.library.depth, w.library.selected_recording()), (2, source))
+        self.click(303)
+        self.assertEqual(w._route, Route('Search', 'Recordings'))
+
+        repo.recordings = (surviving,)
+        w.data_session = OfflineDataSession(repo, strings=w.strings)
+        w.library.update(repo.recordings)
+        w.focus_id = max(SEARCH_TABS)  # Back follows the route even from a category.
+        self.post_action(NAV_BACK)
+        self.post_action(NAV_BACK)  # Captured in Search, so it cannot also pop the Library route.
+        w.process_pending()
+        self.assertEqual((w._route, w.library.depth, w.getFocusId()),
+                         (Route('Recordings'), 1, 303))
+        self.assertEqual(w.library.selected.children[0].id, repr(
+            (surviving.namespace, surviving.provenance, surviving.id)))
+        w.focus_id = SOURCE
+        self.action(NAV_BACK)
+        self.assertEqual((w.library.depth, w.library.selected.id), (0, show))
+        w.focus_id = 224
+        self.action(NAV_BACK)
+        self.assertEqual((w.view, w.getFocusId()), ('Dashboard', 202))
+        w._playback_ui.request.assert_not_called()
+        w._recording_ui.request.assert_not_called()
+
     def test_recordings_tabs_and_local_controls_have_reachable_distinct_native_ids(self):
         self.seed()
         self.enter('Recordings')
@@ -1935,6 +1971,24 @@ class NavigationTests(unittest.TestCase):
         w._recording_ui.request.assert_not_called()
         w._save_development.assert_not_called()
         w._metadata_loader.request.assert_not_called()
+
+    def test_continue_watching_withdraws_expired_row_without_user_input(self):
+        self.w, _, _, config, publish = self.pending_hub_startup('Recordings')
+        w = self.w
+        recording = Recording('saved', 'Saved episode', 'Show', 1, 1, False, 1000, 900,
+                              namespace=config.namespace, provenance='dvr', continue_position=68)
+        publish(additional_recordings=(recording,))
+        w.process_pending()
+        self.click(224)
+        self.assertEqual(w.library.selected_recording(), recording)
+        self.assertTrue(self.hits('row'))
+
+        w._live_session._clock = lambda: 3901
+        w._status_tick = None
+        w.process_pending()
+        self.assertFalse(self.hits('row'))
+        self.assertEqual(w.controls[113].properties['setLabel'], (w.t('recordings_progress_unavailable'),))
+        w._playback_ui.request.assert_not_called()
 
     def test_wheel_scrolls_guide_and_recordings_without_opening_or_moving_focus(self):
         self.seed()
@@ -3128,6 +3182,43 @@ class NavigationTests(unittest.TestCase):
         self.assertEqual((w._dvr.bookmark(), self.hits('row').keys()), original)
         self.assertEqual(w.getFocusId(), 306)
 
+    def test_scheduled_selection_and_remote_focus_follow_job_id_through_refresh(self):
+        from channels_dvr.metadata_models import scheduled_jobs
+
+        self.w, _, _, config, publish = self.pending_hub_startup('DVR')
+        w = self.w
+        now = w._live_session._horizon[0]
+        rows = [dict(id=f'job-{i}', name=f'Job {i}', start_time=now + 60, end_time=now + 900)
+                for i in range(14)]
+        publish(jobs=scheduled_jobs(rows, config.namespace))
+        w.process_pending()
+        self.action(PAGE_DOWN)
+        self.action(DOWN)
+        selected = w._dvr_selected
+        self.assertEqual((selected, w.getFocusId()), ('job-7', CONTENT))
+        self.assertIn((selected,), self.hits('row'))
+
+        w._live_session.begin(2, now, guide_windows=1)
+        w.render()
+        publish(jobs=scheduled_jobs(rows[7:] + rows[:7], config.namespace))
+        w.render()
+        self.assertEqual((w._dvr_selected, w.positions['DVR'], w.getFocusId()),
+                         (selected, 0, CONTENT))
+        self.assertIn((selected,), self.hits('row'))
+
+        w._live_session.begin(3, now, guide_windows=1)
+        publish(jobs=MetadataBatch((), DataState.OUTAGE))
+        w.render()
+        self.assertTrue(w._current_data().stale)
+        self.assertEqual((w._current_data().state, w._dvr_selected, w.getFocusId()),
+                         (DataState.OUTAGE, selected, CONTENT))
+        self.assertIn((selected,), self.hits('row'))
+        w._live_session.begin(4, now, guide_windows=1)
+        publish()
+        w.render()
+        self.assertEqual((w._current_data().state, tuple(w._rows())), (DataState.EMPTY, ()))
+        w._recording_ui.request.assert_not_called()
+
     def test_scheduled_cancel_rechecks_receipt_row_and_permission_and_defaults_to_no(self):
         self.search_fixture()
         w = self.w
@@ -4230,6 +4321,28 @@ class NavigationTests(unittest.TestCase):
                                                browse_version=version)
         self.w.process_pending()
 
+    def test_passes_selection_and_remote_focus_follow_rule_id_through_refresh(self):
+        workers, _ = self.connected_pass_fixture()
+        w = self.w
+        rows = rule_rows([dict(ID=f'rule-{i}', Name=f'Rule {i:02d}') for i in range(14)])
+        self.pass_result(workers[-1], rows)
+        self.action(DOWN)
+        self.action(PAGE_DOWN)
+        self.action(DOWN)
+        selected = w._dvr.selected().key
+        self.assertEqual((w._dvr.position, w.getFocusId()), (7, CONTENT))
+        self.assertIn((selected,), self.hits('row'))
+
+        w._dvr.request_refresh()
+        w.process_pending()
+        self.assertTrue(w._dvr.data().loading)
+        self.pass_result(workers[-1], rows[7:] + rows[:7])
+        self.assertEqual((w._dvr.selected().key, w._dvr.position, w.getFocusId()),
+                         (selected, 0, CONTENT))
+        self.assertIn((selected,), self.hits('row'))
+        for worker in workers:
+            worker.submit.assert_called_once_with('browse')
+
     def pass_studio_fixture(self, drive):
         from test_pass_studio import NOW, origin, snapshot
         from channels_dvr.pass_studio import LoadedGuide
@@ -4313,7 +4426,8 @@ class NavigationTests(unittest.TestCase):
             model._change_draft(model.draft.options(PaddingStart=30))
             self.assertIsNone(model.proposal())
             model._change_draft(model.draft.options(PaddingStart=0))
-            model.click(SAVE)
+            model.post(SAVE)
+            model.tick()
             self.assertTrue(model.finished)
             return model.result
 
@@ -4417,6 +4531,158 @@ class NavigationTests(unittest.TestCase):
         self.assertEqual(model.matches, ())
         model.click(105)
         self.assertEqual(model.active_rule(), [])
+
+    def test_pass_workspace_back_offers_discard_for_unapplied_condition(self):
+        from channels_dvr.pass_workspace_ui import CANCEL, PassWorkspace
+
+        model = PassWorkspace(Mock(), self.w, self.gui, None, lambda: True)
+        model.initialize()
+        self.dialog.input.return_value = 'Typed but unapplied'
+        model.post(103)
+        model.tick()
+        self.assertEqual(model.draft, model.initial)
+        self.dialog.yesno.side_effect = [False, True]
+        model.post(CANCEL)
+        model.tick()
+        self.assertFalse(model.finished)
+        self.assertEqual(model.value, 'Typed but unapplied')
+        model.post(CANCEL)
+        model.tick()
+        self.assertTrue(model.finished)
+        self.assertIsNone(model.result)
+        self.assertTrue(all(c.kwargs['defaultbutton'] == 10 for c in self.dialog.yesno.call_args_list))
+
+    def test_pass_workspace_save_consumes_only_current_displayed_draft(self):
+        from channels_dvr.pass_studio import PassForm
+        from channels_dvr.pass_workspace_ui import CANCEL, SAVE, PassWorkspace
+
+        w = self.w
+        allowed = True
+        w.dvr_write_allowed = lambda key: allowed and key == 'dvr_allow_pass_create'
+        model = PassWorkspace(Mock(), w, self.gui, object(), lambda: True, PassForm('advanced', 'create'))
+        model.initialize()
+        model.value = 'Fixture Games'
+        model.click(104)
+        self.assertTrue(model.proposal().new_only)
+
+        # A picker needs a new activation for any row whose meaning has changed.
+        model.post(101)
+        model.post(104)
+        model.post(SAVE)
+        model.tick()
+        model.tick()
+        self.assertEqual(model.section, 'fields')
+        self.assertIsNone(model.result)
+        self.assertCountEqual(model.active_rule(), [('Title', 'EQ', 'Fixture Games'), ('Tags', 'EQ', 'New')])
+        model.click(100)
+        self.assertIsNone(model.proposal())  # A chosen but unapplied condition is pending.
+        model.click(106)
+        self.assertIsNotNone(model.proposal())
+
+        # Back wins over a queued review and only offers to discard local changes.
+        model.post(SAVE)
+        model.post(CANCEL)
+        model.tick()
+        self.assertFalse(model.finished)
+        self.assertIsNone(model.result)
+        self.assertEqual(self.dialog.yesno.call_args.kwargs['defaultbutton'], 10)
+
+        model.post(SAVE)
+        allowed = False
+        model.tick()
+        self.assertFalse(model.finished)
+        self.assertIsNone(model.result)
+
+    def test_pass_workspace_option_samples_survive_fast_focus_changes_and_block_review(self):
+        from channels_dvr.pass_studio import PassForm
+        from channels_dvr.pass_workspace_ui import OPTIONS, RERECORD, RULES, SAVE, SLIDERS, PassWorkspace
+
+        w = self.w
+        w.dvr_write_allowed = lambda key: key == 'dvr_allow_pass_create'
+        window = Mock()
+        controls = {ident: Mock() for ident in (*SLIDERS, RERECORD)}
+        for ident, (_, values) in SLIDERS.items():
+            controls[ident].getInt.return_value = values.index(0)
+        controls[RERECORD].isSelected.return_value = False
+        window.getControl.side_effect = lambda ident: controls[ident] if ident in controls else Mock()
+        window.getFocusId.return_value = RULES  # Remote has already left both changed controls.
+        model = PassWorkspace(window, w, self.gui, object(), lambda: True, PassForm('advanced', 'create'))
+        model.initialize()
+        model.value = 'Fixture Games'
+        model.click(104)
+        model.post(OPTIONS)
+        model.post(SAVE)
+        model.tick()
+        self.assertEqual(model.section, 'options')
+        controls[140].getInt.return_value = SLIDERS[140][1].index(30)
+        controls[141].getInt.return_value = SLIDERS[141][1].index(-30)
+        model.post(RULES)
+        model.tick()
+        self.assertEqual((model.draft.payload()['PaddingStart'], model.draft.payload()['PaddingEnd']),
+                         (30, -30))
+        self.assertEqual(model.section, 'rules')
+        model.post(SAVE)
+        model.tick()
+        self.assertIsNone(model.result)
+
+    def test_pass_workspace_overflow_drops_queued_review(self):
+        from channels_dvr.pass_studio import PassForm
+        from channels_dvr.pass_workspace_ui import SAVE, PassWorkspace
+
+        w = self.w
+        w.dvr_write_allowed = lambda key: key == 'dvr_allow_pass_create'
+        model = PassWorkspace(Mock(), w, self.gui, object(), lambda: True, PassForm('advanced', 'create'))
+        model.initialize()
+        model.value = 'Fixture Games'
+        model.click(104)
+        model.post(SAVE)
+        for _ in range(20):
+            model.post(106)
+        model.tick()
+        self.assertFalse(model.finished)
+        self.assertEqual(model.notice, w.t('pass_workspace_input_retry'))
+        model.post(SAVE)
+        model.tick()
+        self.assertTrue(model.finished)
+
+    def test_pass_workspace_debounces_preview_and_distinguishes_unavailable_guide(self):
+        from channels_dvr.pass_studio import LoadedGuide, MatchPreview
+        from channels_dvr.pass_workspace_ui import MATCH, RESULTS, PassWorkspace
+
+        w = self.w
+        window = Mock()
+        self.gui.ListItem = Mock()
+        window.getFocusId.return_value = RESULTS
+        clock = [0.0]
+        guide = Mock(wraps=LoadedGuide('loading'))
+        model = PassWorkspace(window, w, self.gui, object(), lambda: True, guide=guide, clock=lambda: clock[0])
+        model.initialize()
+        model.matches = (('Prior match', '9:00'),)
+        model.paint_preview()
+        model.value = 'First title'
+        model.click(104)
+        window.setFocusId.assert_called_with(MATCH)
+        clock[0] = .2
+        model.value = 'Second title'
+        model.click(104)
+        clock[0] = .3
+        model.tick()
+        guide.preview.assert_not_called()
+        clock[0] = .5
+        model.tick()
+        guide.preview.assert_called_once()
+        self.assertEqual(guide.preview.call_args.args[0].match, 'Second title')
+        self.assertIn(w.t('pass_studio_guide_loading'), model.status)
+        for state, label in (('unavailable', 'guide_unavailable'), ('partial', 'guide_partial_empty'),
+                             ('ready', 'guide_zero')):
+            with self.subTest(state=state):
+                guide.preview.return_value = MatchPreview(state)
+                model.post(MATCH)
+                model.tick()
+                self.assertIn(w.t('pass_studio_' + label), model.status)
+        self.assertIsNone(model.result)
+        w._metadata_loader.request.assert_not_called()
+        w._recording_ui.request.assert_not_called()
 
     def draft_preview_settings(self):
         w = self.w

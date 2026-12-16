@@ -1,7 +1,7 @@
 """Kodi native player adapter. All SDK work is owner-only.
 
-Callbacks only enqueue bounded plain events. Exact recording video readback is
-an observation, not proof of a particular native session. Never control media.
+Callbacks only enqueue bounded plain events. Playing-item and locator readbacks
+are passive observations. Never control media.
 """
 
 from __future__ import annotations
@@ -14,8 +14,12 @@ import xbmc
 import xbmcgui
 
 
+_ATTEMPT_PROPERTY = 'ChannelsDvrHub.PlaybackAttempt'
+
+
 class RecordingReadback(str, Enum):
     EXACT_VIDEO = 'recording_exact_video'
+    HANDOFF_ITEM = 'recording_handoff_item_observed'
     IDLE = 'recording_player_idle'
     OTHER_ACTIVE = 'recording_other_active'
     UNKNOWN = 'recording_readback_unknown'
@@ -31,6 +35,8 @@ class NativePlayer:
         self._dispatch_attempted = False
         self._descriptor = None
         self._player = None
+        self._observed_handoff = False
+        self._retired_handoff = False
 
     def handoff(self, descriptor, *, admit=lambda: True, windowed: bool = False) -> bool | None:
         """False if refused, True if sent, None if SDK send outcome is unknown."""
@@ -67,6 +73,7 @@ class NativePlayer:
                 or (not descriptor.selection.resume and offset != 0)):
             return False
         item.setProperty('StartOffset', str(offset))
+        item.setProperty(_ATTEMPT_PROPERTY, token)
         if descriptor.art and not live:
             item.setArt(dict(descriptor.art))
         player = Observer()
@@ -94,6 +101,22 @@ class NativePlayer:
         descriptor, player = self._descriptor, self._player
         if descriptor is None or descriptor.selection.kind != 'recording' or player is None:
             return None
+        return self._readback()
+
+    def _readback(self):
+        result = self._sample()
+        if result is RecordingReadback.HANDOFF_ITEM:
+            if self._retired_handoff:
+                return RecordingReadback.OTHER_ACTIVE
+            self._observed_handoff = True
+        elif self._observed_handoff and result in (RecordingReadback.IDLE, RecordingReadback.OTHER_ACTIVE):
+            self._retired_handoff = True
+        return result
+
+    def _sample(self):
+        descriptor, player = self._descriptor, self._player
+        if descriptor is None or player is None:
+            return RecordingReadback.UNKNOWN
         try:
             playing = player.isPlaying()
             if playing is False:
@@ -106,19 +129,26 @@ class NativePlayer:
             video = player.isPlayingVideo()
             if type(video) is not bool or (not video and player.isPlayingAudio() is not True):
                 return RecordingReadback.UNKNOWN
+            get_item = getattr(player, 'getPlayingItem', None)
+            token = get_item().getProperty(_ATTEMPT_PROPERTY) if video and callable(get_item) else None
             locator = player.getPlayingFile()
             if type(locator) is not str or not locator:
                 return RecordingReadback.UNKNOWN
             confirmed_locator = player.getPlayingFile()
+            if video and callable(get_item):
+                if type(token) is not str or get_item().getProperty(_ATTEMPT_PROPERTY) != token:
+                    return RecordingReadback.UNKNOWN
             if (type(confirmed_locator) is not str or confirmed_locator != locator
                     or player.isPlayingVideo() is not video
                     or (not video and player.isPlayingAudio() is not True)
                     or player.isExternalPlayer() is not False or player.isPlaying() is not True):
                 return RecordingReadback.UNKNOWN
-            # A stable nonmatch is only 'other' for this comparison. No aliases,
-            # normalization, same-file takeover detection, or control authority.
             if video and locator == descriptor.url:
-                return RecordingReadback.EXACT_VIDEO
+                if token is None:
+                    # Matrix only supports a passive exact-locator observation.
+                    return RecordingReadback.EXACT_VIDEO
+                if token and token == descriptor.attempt:
+                    return RecordingReadback.HANDOFF_ITEM
             return RecordingReadback.OTHER_ACTIVE
         except Exception:
             return RecordingReadback.UNKNOWN  # do not expose SDK exception text
@@ -130,22 +160,18 @@ class NativePlayer:
             self._events.clear()
         descriptor = self._descriptor
         accepted = []
-        recording_sampled = False
+        sampled = False
         for token, kind in events:
             if descriptor is None or token != descriptor.attempt:
                 continue
             if kind == 'av_started':
-                if descriptor.selection.kind == 'recording':
-                    if not recording_sampled:
-                        recording_sampled = True
-                        if self.recording_readback() is RecordingReadback.EXACT_VIDEO:
-                            accepted.append('av_started_observed')
-                else:
-                    try:
-                        if self._player is not None and self._player.getPlayingFile() == descriptor.url:
-                            accepted.append(kind)
-                    except Exception:
-                        pass
+                if not sampled:
+                    sampled = True
+                    result = self._readback()
+                    if result is RecordingReadback.HANDOFF_ITEM:
+                        accepted.append('av_started' if descriptor.selection.kind == 'live' else 'av_started_observed')
+                    elif result is RecordingReadback.EXACT_VIDEO and descriptor.selection.kind == 'recording':
+                        accepted.append('av_started_observed')
             else:
                 # Terminal callbacks are advisory: Kodi's global callbacks cannot
                 # prove which URL stopped/errored. No popup or playback operation.

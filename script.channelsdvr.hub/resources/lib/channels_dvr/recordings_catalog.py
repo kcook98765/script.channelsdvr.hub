@@ -16,4 +16,6 @@ ROWS = (
     ('recordings_continue_position', 31543, 'Saved at {minutes}:{seconds}'),
     ('recordings_resume_short', 31544, 'Resume'),
     ('recordings_start_short', 31545, 'From start'),
+    ('recordings_progress_unavailable', 31546, 'Saved positions unavailable'),
+    ('recordings_progress_incomplete', 31547, 'Saved positions could only be partially verified'),
 )

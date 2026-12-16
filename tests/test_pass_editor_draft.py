@@ -70,7 +70,7 @@ class DraftDispatchTests(TestCase):
 
     def test_apply_over_limit_keeps_workspace_and_previous_draft(self):
         model = self.model(None, lambda: True)
-        model.initialized = True
+        model.initialize()
         model.section = 'rules'
         before = model.draft
         model.set_notice = Mock()
