@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.3 Alpha
+
+- Add **Library → Continue Watching** for finished DVR recordings with a verified Channels saved position. Choose Resume or From start; opening the tab never starts playback.
+- Refreshing listings updates the saved time, without losing focus on the same recording.
+- Increase the complete recording scan limit from 400 to 1,000 without replacing verified results with an incomplete scan.
+
 ## 0.4.2 Alpha
 
 - Dashboard shows storage usage when the DVR reports valid counters with reserved space. Missing or invalid counters display Unknown.
