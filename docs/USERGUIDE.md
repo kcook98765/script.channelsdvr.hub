@@ -143,7 +143,12 @@ return to Dashboard and stale statistics with automatic refresh disabled still w
   The join uses the
   recording and programme IDs from the same DVR, not the title. Unavailable,
   stale, incomplete or ambiguous results are not used to offer Resume.
-  The normal library remains available if the separate progress feed fails.
+  Continue Watching requires a complete recording scan. If the DVR has more
+  than the current browse limit of 400 returned recordings, this tab may be
+  empty. The normal library still shows the recordings Hub could read, and
+  you can try **More → Resume from Channels position** on an individual
+  recording. A failure to load the separate progress feed does not disable
+  normal library browsing.
 - There is no autoplay. Closing the Guide or changing the connected source does
   not automatically stop playback. Use Kodi's playback controls to stop it.
 

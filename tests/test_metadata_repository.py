@@ -147,6 +147,31 @@ class RecordingProgressTests(unittest.TestCase):
             self.assertIsNone(snapshot.recordings.items[0].continue_position)
             self.assertIn('recording_progress_unavailable', snapshot.recordings.warnings)
 
+    def test_default_recording_budget_allows_complete_inventory_only(self):
+        class ProgressClient(FakeClient):
+            def recording_episodes(self):
+                self.calls.append(('episodes', 0, 0))
+                return [RecordingProgressTests.episode('399')]
+
+        for total in (400, 401):
+            with self.subTest(total=total):
+                client = ProgressClient()
+                client.pages = [
+                    page(*(self.file(str(i)) for i in range(offset, offset + 100)),
+                         total=total)
+                    for offset in range(0, 400, 100)
+                ]
+                batch = load_metadata(client, time_s=NOW).recordings
+                self.assertEqual(len(batch.items), 400)
+                self.assertEqual([call for call in client.calls if call[0] == 'files'],
+                                 [('files', 100, offset) for offset in range(0, 400, 100)])
+                ready = total == 400
+                self.assertEqual(batch.state, DataState.READY if ready else DataState.PARTIAL)
+                self.assertEqual(client.calls.count(('episodes', 0, 0)), int(ready))
+                self.assertEqual([r.id for r in batch.items if r.continue_position is not None],
+                                 ['399'] if ready else [])
+                self.assertEqual('files_page_limit' in batch.warnings, not ready)
+
     def test_reloaded_or_other_dvr_does_not_inherit_progress_with_same_id(self):
         row = self.file('same')
         first, _ = self.snapshot([row], [self.episode('same')])
