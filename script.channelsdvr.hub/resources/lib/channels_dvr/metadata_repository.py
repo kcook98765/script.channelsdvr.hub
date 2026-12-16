@@ -12,11 +12,13 @@ from __future__ import annotations
 import time
 from typing import Protocol, TypeVar
 
+from dataclasses import replace
 from .python_compat import dataclass, field
 from . import metadata_models as dto
 from .metadata_http import MetadataError
 from .metadata_models import MetadataBatch
 from .models import Channel, ChannelKey, Event, Job, Recording
+from .playback_descriptors import PlaybackError, component, resume_position, rows
 from .normalization import DataState
 from .newbuild_compatibility import parse_build
 from .artwork import ArtBuilder, ArtInventory
@@ -32,7 +34,7 @@ _MALFORMED_CODES = frozenset({
 
 
 class MetadataClient(Protocol):
-    """Only the five closed reads; transport origins are deliberately absent."""
+    """Only closed reads; transport origins are deliberately absent."""
 
     @property
     def namespace(self) -> str: ...
@@ -42,6 +44,7 @@ class MetadataClient(Protocol):
     def guide_window(self, time_s: int, duration: int = 1800) -> object: ...
     def files_page(self, limit: int = 100, offset: int = 0) -> object: ...
     def scheduled_jobs(self) -> object: ...
+    def recording_episodes(self) -> object: ...
 
 
 @dataclass(frozen=True)
@@ -139,6 +142,7 @@ def collect_recordings(client: MetadataClient, *, page_size: int = 100,
                 if records[key] != item:
                     counts["conflicts"] += 1
                     _warnings(warnings, ("conflicting_file",))
+                records[key] = replace(records[key], progress_program=None)
             else:
                 records[key] = item
                 added += 1
@@ -170,6 +174,41 @@ def collect_recordings(client: MetadataClient, *, page_size: int = 100,
         warnings.append("files_page_limit")
     counts["unique"] = len(records)
     return _batch(tuple(records.values()), state, warnings, counts)
+
+
+def _join_progress(client: MetadataClient, batch: MetadataBatch[Recording]) -> MetadataBatch[Recording]:
+    # Independent optional feed. Never downgrade or replace the normal library.
+    if batch.state not in _SUCCESS or not any(r.progress_program for r in batch.items):
+        return batch
+    try:
+        episodes = rows(client.recording_episodes())
+    except (MetadataError, PlaybackError):
+        return replace(batch, warnings=(*batch.warnings, 'recording_progress_unavailable'))
+    wanted = {r.id for r in batch.items if r.progress_program and r.namespace == client.namespace}
+    selected = {}
+    for entry in episodes:
+        identity = entry.get('id')
+        if type(identity) is str and identity in wanted:
+            # Even byte-identical duplicates do not prove a unique recording.
+            selected[identity] = entry if identity not in selected else None
+    result = []
+    for record in batch.items:
+        episode = selected.get(record.id)
+        if (record.progress_program and record.namespace == client.namespace
+                and episode is not None and 'source' in episode
+                and episode['source'] != 'recordings'):
+            episode = None
+        if (record.progress_program and record.namespace == client.namespace
+                and episode is not None and episode.get('program_id') == record.progress_program):
+            try:
+                component(record.id)
+                position = resume_position(episode, {'Duration': record.duration})
+            except PlaybackError:
+                pass
+            else:
+                record = replace(record, continue_position=position)
+        result.append(record)
+    return replace(batch, items=tuple(result))
 
 
 def _guide(client: MetadataClient, all_channels: MetadataBatch[Channel],
@@ -234,10 +273,11 @@ def _guide(client: MetadataClient, all_channels: MetadataBatch[Channel],
 
 
 def load_metadata(client: MetadataClient, *, time_s: int, guide_windows: int = 1,
-                  page_size: int = 100, max_pages: int = 4) -> DevelopmentSnapshot:
+                  page_size: int = 100, max_pages: int = 10) -> DevelopmentSnapshot:
     """Explicit status first, then independent bounded resources, without retries.
 
-    At maximum this makes 17 reads, within the transport's default budget of 24.
+    A full ten-page scan, four guide slots, and optional progress use at most 18 reads,
+    within the transport's default budget of 24. Smaller libraries stop at their total.
     No implicit device/source browsing, cache replacement or GUI binding occurs.
     """
     _limits(page_size, max_pages)
@@ -270,6 +310,7 @@ def load_metadata(client: MetadataClient, *, time_s: int, guide_windows: int = 1
         jobs = MetadataBatch((), state, (warning,))
     else:
         flags = observations(raw_jobs, all_channels, jobs)
+    recordings = _join_progress(client, recordings)
     return DevelopmentSnapshot(client.namespace, version, int(time.time()),
                                (time_s, time_s + guide_windows * 1800),
                                channels, events, recordings, jobs, artwork=art.freeze(),
@@ -290,7 +331,7 @@ _SAFE_WARNINGS = frozenset({
     "missing_program_id", "unknown_guide_duration", "invalid_guide_airing",
     "conflicting_event", "invalid_files_shape", "files_total_mismatch",
     "invalid_file", "unknown_file_duration", "fractional_duration_unknown",
-    "unknown_file_watched", "unknown_file_resume", "conflicting_file",
+    "unknown_file_watched", "unknown_file_resume", "conflicting_file", "recording_progress_unavailable",
     "invalid_jobs_shape", "invalid_job", "unknown_job_channel_join",
     "unknown_job_padding", "conflicting_job",
 })

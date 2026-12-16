@@ -1,16 +1,12 @@
 # Channels DVR Hub for Kodi
 
-**0.4.2 Alpha · Unofficial Kodi Program add-on**
+**0.4.3 Alpha · Unofficial Kodi Program add-on**
 
 Channels DVR Hub connects Kodi to your existing Channels DVR. It provides a
-Dashboard, a full-screen Guide, recording browsing, scheduling and pass
-management, Search, and Settings. The same ZIP was tested on Kodi 19.5 Matrix,
-20.5 Nexus, 21.3 Omega and 22.0 Piers RC2 in disposable Linux profiles with
-synthetic data. Dashboard storage, saved connection settings and High
-Contrast pass windows were checked across all four versions. Scheduled failure
-labels and selection through refresh were checked on Kodi 21.3. Playback,
-DVR writes, Shield and real tuner conflicts were not requalified for 0.4.2.
-Use a secondary DVR where practical.
+Dashboard, a full-screen Guide, recordings, scheduling and passes, Search,
+and Settings. The supported test lanes are Kodi 19.5 Matrix, 20.5 Nexus,
+21.3 Omega, and 22.0 Piers RC2. See below for the latest changes. Use a
+secondary DVR where practical.
 
 [Changelog](CHANGELOG.md) · [Known limitations](docs/LIMITATIONS.md) ·
 [User guide](docs/USERGUIDE.md) · [Report a reproducible issue](https://github.com/kcook98765/script.channelsdvr.hub/issues)
@@ -21,10 +17,10 @@ Use a secondary DVR where practical.
 
 | Kodi version tested | In kcook-lab-repo | Manual ZIP |
 | --- | --- | --- |
-| 19.5 Matrix | See live catalog | 0.4.2 Alpha |
-| 20.5 Nexus | See live catalog | 0.4.2 Alpha |
-| 21.3 Omega | See live catalog | 0.4.2 Alpha |
-| 22.0 Piers RC2 | See live catalog | 0.4.2 Alpha |
+| 19.5 Matrix | See live catalog | 0.4.3 Alpha |
+| 20.5 Nexus | See live catalog | 0.4.3 Alpha |
+| 21.3 Omega | See live catalog | 0.4.3 Alpha |
+| 22.0 Piers RC2 | See live catalog | 0.4.3 Alpha |
 
 ### Recommended: install from kcook-lab-repo
 
@@ -36,14 +32,20 @@ expected update does not appear, choose **Check for updates** on the
 repository's information screen. The Kodi repository supplies future updates
 once your Kodi version is listed.
 
-### Alternative: install the 0.4.2 Alpha ZIP from GitHub
+### Alternative: install the 0.4.3 Alpha ZIP from GitHub
 
-Download [script.channelsdvr.hub-0.4.2.zip](https://github.com/kcook98765/script.channelsdvr.hub/releases/download/v0.4.2-alpha/script.channelsdvr.hub-0.4.2.zip)
+Download [script.channelsdvr.hub-0.4.3.zip](https://github.com/kcook98765/script.channelsdvr.hub/releases/download/v0.4.3-alpha/script.channelsdvr.hub-0.4.3.zip)
 from the release page and leave it zipped. Do not use GitHub's automatic
 **Source code** archive. In Kodi, choose **Settings → Add-ons → Install from
 zip file**, then select the downloaded ZIP. Kodi may ask you to enable
 **Unknown sources**. Open Channels DVR Hub from **Add-ons → Program add-ons**.
 For another manual update, repeat with the newer add-on ZIP.
+
+## What's new in 0.4.3 Alpha
+
+- **Library → Continue Watching** lists finished recordings with a confirmed Channels position. Resume rechecks the selected recording before playing; From start starts at the beginning. Hub does not write playback progress to the DVR.
+- Refreshing listings updates the displayed saved position and retains the selected recording when it is still available.
+- Hub now checks up to 1,000 recordings per complete scan. An incomplete scan does not replace the last verified listing.
 
 ## What's new in 0.4.2 Alpha
 

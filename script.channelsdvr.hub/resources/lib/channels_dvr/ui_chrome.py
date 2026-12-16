@@ -35,6 +35,7 @@ ACTIONS = {
 VIEW_ACTIONS = {
     ('Guide', GUIDE_WATCH): ('playback.play',), ('Guide', GUIDE_RECORD): ('guide.record', 'guide.pass_check'),
     ('Guide', DETAILS): ('guide.info',), ('Guide', GUIDE_MORE): ('guide.more',),
+    ('Recordings', SOURCE): ('recording.source', 'playback.resume'),
     ('Recordings', 303): ('search.context',), ('DVR', 306): ('search.context',),
     ('DVR', 303): ('dvr.edit_pass',), ('DVR', 308): ('dvr.new_pass',), ('Search', 304): ('search.coverage',), ('Search', 308): ('guide.archive_search',),
 }

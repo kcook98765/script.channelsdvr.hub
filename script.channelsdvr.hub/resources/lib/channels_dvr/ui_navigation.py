@@ -118,7 +118,9 @@ def command_label(w, code):
     if code in ui_recordings.LABELS:
         return label if ui_recordings.available(w, code) else None
     if code == 'playback.resume':
-        return label if view == 'Recordings' and w._playback_ui.selection(rebind=False) is not None else None
+        if view != 'Recordings' or w._playback_ui.selection(rebind=False) is None:
+            return None
+        return 'recordings_resume_short' if w.library.mode == 'Continue' else label
     if code == 'dashboard.refresh':
         return label if view == 'Dashboard' and w._live_session is not None else None
     if code == 'connection.configure' and view == 'Dashboard':
@@ -199,6 +201,8 @@ def command_label(w, code):
                 return None
             if view == 'Guide' and w._chrome.guide_region == 'pane':
                 return 'guide_watch'
+            if view == 'Recordings' and w.library.mode == 'Continue':
+                return 'recordings_start_short'
             return 'watch_short' if view in ('Guide', 'Search') else 'recording_play_compact'
         if code == 'recording.schedule':
             if (view != 'Guide' or w._live_session is None or w.demo_allowed()

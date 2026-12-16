@@ -35,6 +35,27 @@ class LibraryTests(unittest.TestCase):
         self.records = MockRepository().recordings
         self.browser = LibraryBrowser(self.records)
 
+    def test_continue_uses_only_admitted_positions_and_retains_exact_bookmark(self):
+        a = record('a', title='Same', provenance='unknown', continue_position=26)
+        b = record('b', title='Same', provenance='unknown', continue_position=27, created=120)
+        c = record('c', title='Same', resume=29)
+        d = record('d', title='Same', continue_position=1800)
+        browser = LibraryBrowser((a, b, c, d))
+        browser.set_provenance_filter('import')
+        browser.set_mode('Continue')
+        self.assertEqual([browser.recordings_by_row[r.id].id for r in browser.rows()], ['b', 'a'])
+        browser.move(1)
+        self.assertEqual(browser.selected_recording().id, 'a')
+        browser.update((replace(b, continue_position=None), replace(a, continue_position=28), c))
+        self.assertEqual(browser.selected_recording().id, 'a')
+        self.assertEqual(browser.selected_recording().continue_position, 28)
+        browser.set_mode('Recent')
+        self.assertEqual(browser.rows(), ())
+        browser.set_mode('Continue')
+        self.assertEqual(browser.selected_recording().id, 'a')
+        browser.update((replace(a, continue_position=None), c))
+        self.assertIsNone(browser.selected_recording())
+
     def test_defaults_and_fixture_true_hierarchy(self):
         b = self.browser
         self.assertEqual((b.mode, b.provenance_filter, b.position, b.depth),
@@ -646,6 +667,35 @@ class NativeLibraryPresentationTests(unittest.TestCase):
             with self.subTest(row=row.id):
                 native = item(Mock(), w, row, rec, True, series_owner=owner)
                 native.setProperty.assert_any_call('HubPosterSeries', label)
+
+    def test_continue_watching_repaints_only_when_saved_time_changes(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from channels_dvr.library_list_ui import LIST, POSTERS, render
+        from channels_dvr.ui_text import FALLBACK, text
+
+        rec = record(continue_position=16)
+        browser = LibraryBrowser((rec,))
+        browser.set_mode('Continue')
+        controls = {ident: Mock() for ident in (LIST, POSTERS, 331, 332, 333)}
+        w = SimpleNamespace(view='Recordings', library=browser,
+                            _layout_choices={}, strings=FALLBACK,
+                            t=lambda key, **kw: text(FALLBACK, key, **kw),
+                            _artwork_ui=Mock(), _hit_plan=[], _ensure_pool=Mock(), _label=Mock(),
+                            getControl=controls.__getitem__)
+        w._artwork_ui.recording_refs.return_value = (None,)
+        sdk = Mock()
+        render(w, sdk, browser.rows())
+        self.assertIn('Saved at 0:16', sdk.ListItem.call_args.kwargs['label2'])
+        row = browser.selected
+
+        browser.update((replace(rec, continue_position=34),))
+        render(w, sdk, browser.rows())
+        self.assertEqual(browser.selected.id, row.id)
+        self.assertIn('Saved at 0:34', sdk.ListItem.call_args.kwargs['label2'])
+        self.assertEqual(sdk.ListItem.call_count, 2)
+        render(w, sdk, browser.rows())
+        self.assertEqual(sdk.ListItem.call_count, 2)
 
     def test_toggle_preserves_row_selection_and_removes_other_native_presentation(self):
         from types import SimpleNamespace

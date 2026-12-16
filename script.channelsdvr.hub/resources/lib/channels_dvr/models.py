@@ -80,6 +80,10 @@ class Recording:
     watched_known: bool = True
     resume_known: bool = True
     facts: AiringFacts = field(default_factory=AiringFacts, compare=False, repr=False)
+    # Read-only discovery hints, not authority for playback. Public progress
+    # only exists after a one-server, exact-ID/programme join on the worker.
+    progress_program: str | None = field(default=None, repr=False)
+    continue_position: int | None = None
 
 
 def recording_duration(value: object) -> int | float:

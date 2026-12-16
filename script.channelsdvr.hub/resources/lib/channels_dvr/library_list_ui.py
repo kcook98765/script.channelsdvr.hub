@@ -36,14 +36,18 @@ def _reset_rows(w, control):
     native.reset()
 
 
-def item(gui, w, row, record, selected, art=None, *, series_owner=None):
+def item(gui, w, row, record, selected, art=None, *, series_owner=None, continue_tab=False):
     label = (record.title.strip() or w.t('recordings_untitled')) if record else row.label
     caption = kind = w.t('lib_browse_recordings')
     if record:
         kind = (w.t('lib_movie') if record.is_movie else w.t(
             'lib_episode', season=record.season if record.season is not None else '?',
             episode=record.episode if record.episode is not None else '?'))
-        caption = kind + '  ·  ' + origin_label(record.namespace, record.provenance, w.strings)
+        if continue_tab and record.continue_position is not None:
+            minutes, seconds = divmod(record.continue_position, 60)
+            caption = kind + '  ·  ' + w.t('recordings_continue_position', minutes=minutes, seconds=f'{seconds:02d}')
+        else:
+            caption = kind + '  ·  ' + origin_label(record.namespace, record.provenance, w.strings)
     li = gui.ListItem(label=label, label2=caption, offscreen=True)
     li.setProperty('IsPlayable', 'false')  # No path, player call or generic resolution.
     li.setProperty('HubSelected', '1' if selected else '0')
@@ -114,8 +118,11 @@ def _list(w, gui, rows, selected):
     control = POSTERS if poster_layout(w) else LIST
     refs = w._artwork_ui.recording_refs(page)
     # Slots are bound to a single admitted frame, never to arbitrary URLs.
+    continuing = w.library.mode == 'Continue'
+    progress = (tuple(records[row.id].continue_position if row.id in records else None
+                      for row in page) if continuing else ())
     key = (control, page, index, w.library.navigation_scope, refs,
-           tuple(records[row.id].facts for row in page if row.id in records))
+           tuple(records[row.id].facts for row in page if row.id in records), progress)
     old = getattr(w, '_library_list_key', None)
     if key != old:
         if old is None or old[0] != control:
@@ -123,7 +130,8 @@ def _list(w, gui, rows, selected):
         target = w.getControl(control)
         target.reset()
         target.addItems([item(gui, w, row, records.get(row.id), i == index, refs[i],
-                              series_owner=records.get(row.children[0].id) if row.children else None)
+                              series_owner=records.get(row.children[0].id) if row.children else None,
+                              continue_tab=continuing)
                          for i, row in enumerate(page)])
         target.setVisible(True)
         target.selectItem(index)

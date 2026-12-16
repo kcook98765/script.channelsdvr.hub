@@ -26,7 +26,7 @@ _Member = Tuple[Recording, Row]
 
 PAGE_ROWS = 6
 MODE_LABELS = {'Recent': 'recordings_recent', 'Shows': 'recordings_tv', 'Movies': 'movies',
-               'All': 'recordings_all'}
+               'All': 'recordings_all', 'Continue': 'recordings_continue'}
 SORT_LABELS = {'title': 'recordings_title', 'newest': 'recordings_newest', 'oldest': 'recordings_oldest'}
 
 
@@ -45,6 +45,10 @@ def _valid(record: Recording) -> bool:
         if record.duration is not None:
             recording_duration(record.duration)
     except ValueError:
+        return False
+    if record.continue_position is not None and (
+            type(record.continue_position) is not int or record.duration is None
+            or not 0 < record.continue_position < record.duration):
         return False
     return (
         isinstance(record, Recording)
@@ -132,7 +136,7 @@ class LibraryBrowser:
         return self._order(self._mode)
 
     def _order(self, mode: str) -> str:
-        return self._sorts.get(mode, 'newest' if mode == 'Recent' else 'title')
+        return self._sorts.get(mode, 'newest' if mode in ('Recent', 'Continue') else 'title')
 
     @property
     def selected(self) -> Row | None:
@@ -262,7 +266,8 @@ class LibraryBrowser:
             return self._views[context]
         mode, origin = context
         entries = tuple(entry for entry in self._index
-                        if origin == "all" or entry[0].provenance == origin)
+                        if (entry[0].continue_position is not None if mode == 'Continue'
+                            else origin == "all" or entry[0].provenance == origin))
         order = self._order(mode)
         if mode == "Shows":
             rows = self._shows(entries, order, self.strings)
@@ -334,7 +339,10 @@ class LibraryBrowser:
         # Keep the selected identity at the same screen row when the ordering
         # changes, rather than binding Back/refresh to an old provider offset.
         self._top = max(0, self._position - (offset - top))
-        origin = text(self.strings, 'all_sources') if self._filter == 'all' else provenance_label(self._filter, self.strings)
+        if self._mode == 'Continue':
+            origin = text(self.strings, 'dvr_recordings')
+        else:
+            origin = text(self.strings, 'all_sources') if self._filter == 'all' else provenance_label(self._filter, self.strings)
         root = text(self.strings, 'lib_breadcrumb', mode=text(self.strings, MODE_LABELS[self._mode]), origin=origin)
         if not path:
             root = text(self.strings, 'recordings_sorted', breadcrumb=root,

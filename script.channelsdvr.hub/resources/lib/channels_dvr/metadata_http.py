@@ -31,6 +31,7 @@ _PATHS = {
     "guide_xmltv": "/devices/ANY/guide/xmltv",
     "files_page": "/dvr/files",
     "scheduled_jobs": "/api/v1/jobs",
+    "recording_episodes": "/api/v1/episodes",
 }
 
 _STATUS_SEAL = object()
@@ -223,6 +224,10 @@ class ChannelsMetadataClient:
     def scheduled_jobs(self) -> object:
         return self._request("scheduled_jobs")
 
+    def recording_episodes(self) -> object:
+        """Read the public recording-only collection with the existing budget."""
+        return self._request("recording_episodes")
+
     def _request(self, operation: str, **params: int) -> object:
         if operation == 'verify_status':
             self._verified = False
@@ -250,6 +255,8 @@ class ChannelsMetadataClient:
                 raise MetadataError("invalid_argument") from None
             query = {"raw": "false", "sort": "date_added", "order": "desc",
                      "limit": params["limit"], "offset": params["offset"]}
+        elif operation == "recording_episodes" and not params:
+            query = {"source": "recordings"}
         elif params:
             raise MetadataError("invalid_argument") from None
         if self._remaining == 0:

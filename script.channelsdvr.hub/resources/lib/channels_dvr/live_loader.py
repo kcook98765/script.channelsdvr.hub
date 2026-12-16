@@ -235,6 +235,10 @@ class _GuardedClient:
         self._check()
         return self._client.scheduled_jobs()
 
+    def recording_episodes(self) -> object:
+        self._check()
+        return self._client.recording_episodes()
+
 
 def _default_client(config: DevelopmentConfig) -> MetadataClient:
     return ChannelsMetadataClient(config.origin, namespace=config.namespace,

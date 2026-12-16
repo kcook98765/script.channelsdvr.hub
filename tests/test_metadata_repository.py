@@ -85,6 +85,107 @@ class FakeClient:
         return self.result(self.jobs)
 
 
+class RecordingProgressTests(unittest.TestCase):
+    def snapshot(self, files, episodes, *, namespace='alpha'):
+        class ProgressClient(FakeClient):
+            def recording_episodes(self):
+                self.calls.append(('episodes', 0, 0))
+                return self.result(episodes)
+        client = ProgressClient()
+        client.namespace = namespace
+        client.pages = [page(*files, total=len(files))]
+        return load_metadata(client, time_s=NOW), client
+
+    @staticmethod
+    def file(identity, **kwargs):
+        row = file_row(identity)
+        row['Airing']['ProgramID'] = 'program-' + identity
+        return dict(row, **dict({'Completed': True, 'Processed': True}, **kwargs))
+
+    @staticmethod
+    def episode(identity, **kwargs):
+        return dict(dict(id=identity, program_id='program-' + identity, duration=900,
+                         watched=False, playback_time=68, source='recordings'), **kwargs)
+
+    def test_exact_progress_join_keeps_raw_hint_and_normal_library(self):
+        first = self.file('yes', PlaybackTime=4)
+        files = [first, self.file('wrong'), self.file('watched'), self.file('zero'),
+                 self.file('out'), self.file('near', Duration=10), self.file('duplicate'),
+                 self.file('import'), self.file('busy', Recording=True),
+                 self.file('unfinished', Completed=False), self.file('unprocessed', Processed=False)]
+        episodes = [self.episode('yes'), self.episode('wrong', program_id='program-other'),
+                    self.episode('watched', watched=True), self.episode('zero', playback_time=0),
+                    self.episode('out', playback_time=900), self.episode('near'),
+                    self.episode('duplicate'), self.episode('duplicate'),
+                    self.episode('import', source='imports'), self.episode('busy'),
+                    self.episode('unfinished'), self.episode('unprocessed')]
+        snapshot, client = self.snapshot(files, episodes)
+        self.assertEqual(client.calls.count(('episodes', 0, 0)), 1)
+        self.assertEqual(snapshot.recordings.state, DataState.READY)
+        self.assertEqual(len(snapshot.recordings.items), len(files))
+        joined, = [r for r in snapshot.recordings.items if r.continue_position is not None]
+        self.assertEqual((joined.namespace, joined.id, joined.continue_position, joined.resume),
+                         ('alpha', 'yes', 68, 4))
+        self.assertFalse(joined.watched_known)
+        self.assertEqual(joined.provenance, 'unknown')
+
+    def test_absent_watched_bool_or_invalid_time_do_not_qualify(self):
+        for patch in (dict(watched=None), dict(watched=0), dict(playback_time=True),
+                      dict(playback_time='10'), dict(playback_time=1.5), dict(duration=None)):
+            with self.subTest(patch=patch):
+                snapshot, _ = self.snapshot([self.file('same')], [self.episode('same', **patch)])
+                self.assertIsNone(snapshot.recordings.items[0].continue_position)
+
+    def test_duplicate_file_and_independent_outage_fail_closed(self):
+        row = self.file('same')
+        snapshot, _ = self.snapshot([row, row], [self.episode('same')])
+        self.assertIsNone(snapshot.recordings.items[0].continue_position)
+        for bad in (MetadataError('http_error', 503), {'items': [self.episode('same')]},
+                    [self.episode('same'), 'not a row']):
+            snapshot, _ = self.snapshot([row], bad)
+            self.assertEqual(snapshot.recordings.state, DataState.READY)
+            self.assertIsNone(snapshot.recordings.items[0].continue_position)
+            self.assertIn('recording_progress_unavailable', snapshot.recordings.warnings)
+
+    def test_default_recording_budget_allows_complete_inventory_only(self):
+        class ProgressClient(FakeClient):
+            def recording_episodes(self):
+                self.calls.append(('episodes', 0, 0))
+                return [RecordingProgressTests.episode('0')]
+
+        for total in (146, 401, 1000, 1001):
+            with self.subTest(total=total):
+                client = ProgressClient()
+                read = min(total, 1000)
+                client.windows = [[] for _ in range(4)]
+                client.pages = [
+                    page(*(self.file(str(i)) for i in range(offset, min(offset + 100, read))),
+                         total=total)
+                    for offset in range(0, read, 100)
+                ]
+                snapshot = load_metadata(client, time_s=NOW, guide_windows=4)
+                batch = snapshot.recordings
+                self.assertLessEqual(len(client.calls), 24)
+                self.assertIn(("jobs", 0, 0), client.calls)
+                self.assertEqual(len(batch.items), read)
+                self.assertEqual([call for call in client.calls if call[0] == 'files'],
+                                 [('files', 100, offset) for offset in range(0, read, 100)])
+                ready = total <= 1000
+                self.assertEqual(batch.state, DataState.READY if ready else DataState.PARTIAL)
+                self.assertEqual(client.calls.count(('episodes', 0, 0)), int(ready))
+                self.assertEqual([r.id for r in batch.items if r.continue_position is not None],
+                                 ['0'] if ready else [])
+                self.assertEqual('files_page_limit' in batch.warnings, not ready)
+
+    def test_reloaded_or_other_dvr_does_not_inherit_progress_with_same_id(self):
+        row = self.file('same')
+        first, _ = self.snapshot([row], [self.episode('same')])
+        self.assertEqual(first.recordings.items[0].continue_position, 68)
+        for namespace in ('alpha', 'beta'):
+            second, _ = self.snapshot([row], [], namespace=namespace)
+            self.assertIsNone(second.recordings.items[0].continue_position)
+
+
 class MediaArtworkAdmissionTests(unittest.TestCase):
     def test_each_media_feed_retains_only_exact_accepted_artwork(self):
         from channels_dvr.live_loader import LoadResult

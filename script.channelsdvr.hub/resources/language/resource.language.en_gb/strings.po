@@ -3858,3 +3858,23 @@ msgstr ""
 msgctxt "#31540"
 msgid "DVR status: Failed. Cause not verified."
 msgstr ""
+
+msgctxt "#31541"
+msgid "Continue Watching"
+msgstr ""
+
+msgctxt "#31542"
+msgid "No confirmed saved positions"
+msgstr ""
+
+msgctxt "#31543"
+msgid "Saved at {minutes}:{seconds}"
+msgstr ""
+
+msgctxt "#31544"
+msgid "Resume"
+msgstr ""
+
+msgctxt "#31545"
+msgid "From start"
+msgstr ""
