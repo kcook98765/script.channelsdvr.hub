@@ -668,6 +668,35 @@ class NativeLibraryPresentationTests(unittest.TestCase):
                 native = item(Mock(), w, row, rec, True, series_owner=owner)
                 native.setProperty.assert_any_call('HubPosterSeries', label)
 
+    def test_continue_watching_repaints_only_when_saved_time_changes(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from channels_dvr.library_list_ui import LIST, POSTERS, render
+        from channels_dvr.ui_text import FALLBACK, text
+
+        rec = record(continue_position=16)
+        browser = LibraryBrowser((rec,))
+        browser.set_mode('Continue')
+        controls = {ident: Mock() for ident in (LIST, POSTERS, 331, 332, 333)}
+        w = SimpleNamespace(view='Recordings', library=browser,
+                            _layout_choices={}, strings=FALLBACK,
+                            t=lambda key, **kw: text(FALLBACK, key, **kw),
+                            _artwork_ui=Mock(), _hit_plan=[], _ensure_pool=Mock(), _label=Mock(),
+                            getControl=controls.__getitem__)
+        w._artwork_ui.recording_refs.return_value = (None,)
+        sdk = Mock()
+        render(w, sdk, browser.rows())
+        self.assertIn('Saved at 0:16', sdk.ListItem.call_args.kwargs['label2'])
+        row = browser.selected
+
+        browser.update((replace(rec, continue_position=34),))
+        render(w, sdk, browser.rows())
+        self.assertEqual(browser.selected.id, row.id)
+        self.assertIn('Saved at 0:34', sdk.ListItem.call_args.kwargs['label2'])
+        self.assertEqual(sdk.ListItem.call_count, 2)
+        render(w, sdk, browser.rows())
+        self.assertEqual(sdk.ListItem.call_count, 2)
+
     def test_toggle_preserves_row_selection_and_removes_other_native_presentation(self):
         from types import SimpleNamespace
         from unittest.mock import Mock

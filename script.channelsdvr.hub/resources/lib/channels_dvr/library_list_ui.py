@@ -118,8 +118,11 @@ def _list(w, gui, rows, selected):
     control = POSTERS if poster_layout(w) else LIST
     refs = w._artwork_ui.recording_refs(page)
     # Slots are bound to a single admitted frame, never to arbitrary URLs.
+    continuing = w.library.mode == 'Continue'
+    progress = (tuple(records[row.id].continue_position if row.id in records else None
+                      for row in page) if continuing else ())
     key = (control, page, index, w.library.navigation_scope, refs,
-           tuple(records[row.id].facts for row in page if row.id in records))
+           tuple(records[row.id].facts for row in page if row.id in records), progress)
     old = getattr(w, '_library_list_key', None)
     if key != old:
         if old is None or old[0] != control:
@@ -128,7 +131,7 @@ def _list(w, gui, rows, selected):
         target.reset()
         target.addItems([item(gui, w, row, records.get(row.id), i == index, refs[i],
                               series_owner=records.get(row.children[0].id) if row.children else None,
-                              continue_tab=w.library.mode == 'Continue')
+                              continue_tab=continuing)
                          for i, row in enumerate(page)])
         target.setVisible(True)
         target.selectItem(index)
