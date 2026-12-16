@@ -273,10 +273,11 @@ def _guide(client: MetadataClient, all_channels: MetadataBatch[Channel],
 
 
 def load_metadata(client: MetadataClient, *, time_s: int, guide_windows: int = 1,
-                  page_size: int = 100, max_pages: int = 4) -> DevelopmentSnapshot:
+                  page_size: int = 100, max_pages: int = 10) -> DevelopmentSnapshot:
     """Explicit status first, then independent bounded resources, without retries.
 
-    At maximum this makes 18 reads, within the transport's default budget of 24.
+    A full ten-page scan, four guide slots, and optional progress use at most 18 reads,
+    within the transport's default budget of 24. Smaller libraries stop at their total.
     No implicit device/source browsing, cache replacement or GUI binding occurs.
     """
     _limits(page_size, max_pages)

@@ -151,25 +151,30 @@ class RecordingProgressTests(unittest.TestCase):
         class ProgressClient(FakeClient):
             def recording_episodes(self):
                 self.calls.append(('episodes', 0, 0))
-                return [RecordingProgressTests.episode('399')]
+                return [RecordingProgressTests.episode('0')]
 
-        for total in (400, 401):
+        for total in (146, 401, 1000, 1001):
             with self.subTest(total=total):
                 client = ProgressClient()
+                read = min(total, 1000)
+                client.windows = [[] for _ in range(4)]
                 client.pages = [
-                    page(*(self.file(str(i)) for i in range(offset, offset + 100)),
+                    page(*(self.file(str(i)) for i in range(offset, min(offset + 100, read))),
                          total=total)
-                    for offset in range(0, 400, 100)
+                    for offset in range(0, read, 100)
                 ]
-                batch = load_metadata(client, time_s=NOW).recordings
-                self.assertEqual(len(batch.items), 400)
+                snapshot = load_metadata(client, time_s=NOW, guide_windows=4)
+                batch = snapshot.recordings
+                self.assertLessEqual(len(client.calls), 24)
+                self.assertIn(("jobs", 0, 0), client.calls)
+                self.assertEqual(len(batch.items), read)
                 self.assertEqual([call for call in client.calls if call[0] == 'files'],
-                                 [('files', 100, offset) for offset in range(0, 400, 100)])
-                ready = total == 400
+                                 [('files', 100, offset) for offset in range(0, read, 100)])
+                ready = total <= 1000
                 self.assertEqual(batch.state, DataState.READY if ready else DataState.PARTIAL)
                 self.assertEqual(client.calls.count(('episodes', 0, 0)), int(ready))
                 self.assertEqual([r.id for r in batch.items if r.continue_position is not None],
-                                 ['399'] if ready else [])
+                                 ['0'] if ready else [])
                 self.assertEqual('files_page_limit' in batch.warnings, not ready)
 
     def test_reloaded_or_other_dvr_does_not_inherit_progress_with_same_id(self):
