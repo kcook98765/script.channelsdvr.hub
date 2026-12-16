@@ -5,7 +5,7 @@ from .kodi_compat import set_video_metadata
 from .pass_browser import display_text
 from .library import PAGE_ROWS
 from .ui_hits import Hit
-from .ui_recordings import rows_status
+from .ui_recordings import progress_notice, rows_status
 
 LIST, POSTERS = 330, 350
 TITLE = 331
@@ -38,21 +38,22 @@ def _reset_rows(w, control):
 
 def item(gui, w, row, record, selected, art=None, *, series_owner=None, continue_tab=False):
     label = (record.title.strip() or w.t('recordings_untitled')) if record else row.label
-    caption = kind = w.t('lib_browse_recordings')
+    caption = kind = poster = w.t('lib_browse_recordings')
     if record:
-        kind = (w.t('lib_movie') if record.is_movie else w.t(
+        kind = poster = (w.t('lib_movie') if record.is_movie else w.t(
             'lib_episode', season=record.season if record.season is not None else '?',
             episode=record.episode if record.episode is not None else '?'))
         if continue_tab and record.continue_position is not None:
             minutes, seconds = divmod(record.continue_position, 60)
-            caption = kind + '  ·  ' + w.t('recordings_continue_position', minutes=minutes, seconds=f'{seconds:02d}')
+            poster = w.t('recordings_continue_position', minutes=minutes, seconds=f'{seconds:02d}')
+            caption = kind + '  ·  ' + poster
         else:
             caption = kind + '  ·  ' + origin_label(record.namespace, record.provenance, w.strings)
     li = gui.ListItem(label=label, label2=caption, offscreen=True)
     li.setProperty('IsPlayable', 'false')  # No path, player call or generic resolution.
     li.setProperty('HubSelected', '1' if selected else '0')
     li.setProperty('HubFolder', '1' if row.children else '0')
-    li.setProperty('HubPosterCaption', kind)
+    li.setProperty('HubPosterCaption', poster)
     owner = record or series_owner
     series = (display_text(owner.show, 160, w.strings) if owner and not owner.is_movie else '')
     li.setProperty('HubPosterSeries', series if series and series.casefold() != label.casefold() else '')
@@ -78,7 +79,7 @@ def item(gui, w, row, record, selected, art=None, *, series_owner=None, continue
     return li
 
 
-def render(w, gui, rows):
+def render(w, gui, rows, data):
     selected = w.library.position
     if not rows:
         leave(w)
@@ -88,14 +89,15 @@ def render(w, gui, rows):
         # Unit-test adapters without Kodi's native list API retain old coverage.
         w._render_rows(rows)
     status = rows_status(w, rows, selected)
+    notice = progress_notice(w, data)
     if rows and hasattr(gui, 'ListItem'):
         limited = w.t('results_limited') if w.library.coverage_limited else ''
         w._label(112, f'{selected + 1}/{len(rows)}  ·  ' + w.library.breadcrumb + limited)
-        w._label(113, '')
+        w._label(113, notice)
         w._label(115, '')
     else:
         w._label(112, w.library.breadcrumb)
-        w._label(113, status)
+        w._label(113, notice or status)
 
 
 def _preview(w, row, record):

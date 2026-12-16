@@ -161,6 +161,19 @@ STYLE = {'textcolor', 'focusedcolor', 'disabledcolor', 'texture', 'texturefocus'
 
 
 class PassThemeTests(unittest.TestCase):
+    def test_workspace_can_leave_options_when_only_one_rule_row_is_visible(self):
+        for name in ('PassWorkspace.xml', 'PassWorkspaceContrast.xml'):
+            with self.subTest(layout=name):
+                skin = ET.parse(SKIN / '1080i' / name)
+
+                def link(control, direction, condition):
+                    return skin.find(f"./controls/control[@id='{control}']/on{direction}"
+                                     f"[@condition='{condition}']").text
+
+                self.assertEqual(link(100, 'down', '!Control.IsVisible(101)'), '111')
+                self.assertEqual(link(111, 'up', '!Control.IsVisible(106)'), '100')
+                self.assertEqual(link(111, 'up', 'Control.IsVisible(106)'), '106')
+
     def test_high_contrast_preserves_control_layout_and_routes(self):
         def structure(path):
             node = ET.parse(path).getroot()

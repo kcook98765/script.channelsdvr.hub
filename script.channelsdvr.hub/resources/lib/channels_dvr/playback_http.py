@@ -159,7 +159,7 @@ class PlaybackMetadataClient:
             episode = recording_episode(selection.identity, file, public)
             url = media_url(self.origin, '/dvr/files/' + component(selection.identity.file_id) + '/hls')
             if selection.resume:
-                start_offset = resume_position(episode, file)
+                start_offset = resume_position(episode, file, selection.identity)
             mime, pinned = 'application/vnd.apple.mpegurl', False
         else:
             require(selection.kind == 'live' and not selection.resume)

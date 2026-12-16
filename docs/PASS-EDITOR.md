@@ -73,10 +73,12 @@ open, and a timeout by delaying the review response.
 
 The preview freezes the fresh, visible-channel Guide horizon when opened,
 scans up to 4,096 loaded airings and displays up to the earliest 24 matches.
-It recomputes immediately on scope changes with bounded local work, without a
-timer or DVR call. The time range and match counts are estimates for the loaded
-listings. Missing IDs or tags, ambiguous channels and partial coverage limit
-what can be counted. Reopen the editor to see a new Guide snapshot.
+The Series and Team form recomputes immediately on scope changes. The Advanced
+workspace waits briefly after an applied rule change before refreshing. The
+preview reads the bounded local snapshot. Its time range and match counts are
+estimates for the loaded listings. Missing IDs or tags, ambiguous channels
+and partial coverage limit what can be counted. Reopen the editor to see a new
+Guide snapshot.
 
 ## Single-window advanced Pass workspace
 
@@ -86,11 +88,14 @@ and comparison, enter its value, and apply the condition without leaving the
 window. The options pane uses native stepped sliders for start padding, end
 padding and the recording limit, and a native switch for re-recording. The
 right pane shows estimates from the loaded Guide in a scrollable Kodi list.
-Edits that change the conditions clear the previous preview as stale.
+Applied edits clear the previous preview and refresh it automatically. The
+preview button also refreshes the estimate on demand.
 
 Advanced exact-title creation and editing use this same workspace. **Review
-save** is enabled only for the existing, qualified exact-title rule scope. The
-parent workflow still requires its existing permission, native review,
+save** is enabled in Recording rules for the existing, qualified exact-title
+scope after pending condition edits have been applied or discarded. Review
+save acts on the displayed draft. A queued click expires when that draft or
+its controls change. The parent workflow requires permission, native review,
 default-No confirmation, and verified read-back. Additional comparisons and
 recording options remain draft-only; they do not expand the write contract.
 In Settings, Save is disabled for the entire draft.

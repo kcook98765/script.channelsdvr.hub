@@ -1,4 +1,5 @@
 """Kodi-only form. Its sole output is a proposed draft, never a DVR action."""
+from threading import Event
 from time import monotonic
 
 import xbmc
@@ -258,22 +259,26 @@ def open_workspace(w, gui, form=None):
     if not w.initialized or w._closed:
         return None
     route, session = w._route, w._live_session
+    catalog = session._catalog_epoch if session is not None else None
     config = w._recording_ui._current_config()
 
     def current():
         return (not w._closed and w._route is route and w._live_session is session
+                and (session is None or session._catalog_epoch is catalog)
                 and w._recording_ui._current_config() == config)
+
+    ready = Event()
 
     class DraftWindow(xbmcgui.WindowXMLDialog):
         def onInit(self):
-            self.model.initialize()
+            ready.set()
 
         def onClick(self, ident):
-            self.model.queue.append(ident)
+            self.model.post(ident)
 
         def onAction(self, action):
             if action.getId() in (xbmcgui.ACTION_PREVIOUS_MENU, xbmcgui.ACTION_NAV_BACK):
-                self.model.queue.append(CANCEL)
+                self.model.post(CANCEL)
 
     def present():
         monitor = xbmc.Monitor()
@@ -284,7 +289,9 @@ def open_workspace(w, gui, form=None):
             deadline = monotonic() + 3
             window.show()
             while not model.finished and not w._closed and not monitor.abortRequested():
-                if model.initialized:
+                if ready.is_set():
+                    if not model.initialized:
+                        model.initialize()
                     model.tick()
                 elif monotonic() >= deadline:
                     raise RuntimeError('pass workspace did not initialize')

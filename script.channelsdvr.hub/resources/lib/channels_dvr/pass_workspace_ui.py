@@ -1,10 +1,13 @@
 """A single Kodi workspace; only existing qualified exact-title proposals can leave it."""
 from collections import deque
+from threading import Lock
+from time import monotonic
 
 from .kodi_compat import confirm_discard, default_no_button
 from .pass_browser import display_text
 from .pass_editor_draft import FIELDS, KEEP_COUNTS, LIMITS, OPS, PADDING, PassDraft, operator_label_key
 from .pass_studio import LoadedGuide, PassForm
+from .pass_write_permissions import CHANGE, CREATE, pass_allowed
 from .series_models import SeriesContractError
 
 ROWS = tuple(range(100, 107))
@@ -13,10 +16,12 @@ FIELDS_PAGE = 6
 SIGNED_PADDING = tuple(-n for n in reversed(PADDING) if n) + PADDING
 SLIDERS = {140: ('PaddingStart', SIGNED_PADDING), 141: ('PaddingEnd', SIGNED_PADDING), 142: ('Limit', LIMITS)}
 RERECORD = 143
+_INPUT_LIMIT = 16
+_PREVIEW_DELAY = .25
 
 
 class PassWorkspace:
-    def __init__(self, window, w, gui, config, current, form=None, guide=None):
+    def __init__(self, window, w, gui, config, current, form=None, guide=None, *, clock=monotonic):
         self.window, self.w, self.gui, self.t = window, w, gui, w.t
         self.config, self.current, self.form = config, current, form
         self.result = None
@@ -37,7 +42,14 @@ class PassWorkspace:
         self.field, self.op = 'Title', 'IN' if form is None else 'EQ'
         self.value = form.match if form is not None else ''
         self.chosen = -1
-        self.queue = deque(maxlen=16)
+        self._pending_rule = False
+        self._queue = deque()
+        self._input_lock = Lock()
+        self._layout = object()
+        self._frame = None
+        self._overflow = False
+        self._clock = clock
+        self._preview_due = None
         self.finished = self.initialized = False
         self.matches = ()
         self._painted_matches = None
@@ -56,6 +68,7 @@ class PassWorkspace:
     def set_notice(self, key=None):
         self.notice = self.t(key) if key else ''
         status = ('pass_workspace_draft_only' if self.form is None else
+                  'pass_workspace_apply_first' if self._pending_rule else
                   'pass_studio_review_notice' if self.proposal() is not None else 'pass_workspace_not_qualified')
         self.label(209, self.notice or self.t(status))
 
@@ -69,6 +82,9 @@ class PassWorkspace:
             self.label(control, self.t(key))
         self.paint()
         self.window.setFocusId(100 if self.form is None else 103)
+        if self.form is not None and self.form.match:
+            self._schedule_preview()
+            self.paint_preview()
 
     def active_rule(self):
         raw = self.draft.payload()
@@ -77,7 +93,8 @@ class PassWorkspace:
     def proposal(self):
         """Project only the existing PassForm contract, never send a draft as a write."""
         base = self.form
-        if base is None or not self.current():
+        if (base is None or self._pending_rule or self.section != 'rules' or not self.current()
+                or not pass_allowed(self.w.dvr_write_allowed, CREATE if base.mode == 'create' else CHANGE)):
             return None
         raw, initial = self.draft.payload(), self.initial.payload()
         if any(raw[k] != initial[k] for k in ('PaddingStart', 'PaddingEnd', 'KeepOnly',
@@ -110,6 +127,7 @@ class PassWorkspace:
         return candidate if base.accepts(candidate) else None
 
     def paint(self):
+        self._frame = None
         rules = self.active_rule()
         raw = self.draft.payload()
         self.label(RULES, ('› ' if self.section != 'options' else '') + self.t('pass_studio_rules'))
@@ -149,15 +167,23 @@ class PassWorkspace:
             self.label(ident, label)
             self.window.getControl(ident).setVisible(bool(label))
         self.label(SAVE, self.t('pass_workspace_save_locked' if self.form is None else 'pass_studio_review'))
-        self.window.getControl(SAVE).setEnabled(self.proposal() is not None)
+        proposed = self.proposal()
+        self.window.getControl(SAVE).setEnabled(proposed is not None)
         self.set_notice()
         self.paint_controls(raw)
         self.paint_preview()
+        visible = {RULES, OPTIONS, CANCEL, MATCH}
+        visible.update(ident for ident, label in zip(ROWS, labels) if label)
+        if proposed is not None:
+            visible.add(SAVE)
+        self._frame = (self._layout, frozenset(visible), proposed)
 
     def paint_preview(self):
         self.text(205, self.status)
         if self.matches != self._painted_matches:
             results = self.window.getControl(RESULTS)
+            if not self.matches and self.window.getFocusId() == RESULTS:
+                self.window.setFocusId(MATCH)
             results.reset()
             if self.matches:
                 results.addItems([self.gui.ListItem(label=title, label2=detail, offscreen=True)
@@ -165,8 +191,11 @@ class PassWorkspace:
             results.setVisible(bool(self.matches))
             self._painted_matches = self.matches
 
+    def _options_visible(self):
+        return self.section == 'options' and (self.form is None or self.form.mode != 'edit')
+
     def paint_controls(self, raw):
-        visible = self.section == 'options' and not (self.form is not None and self.form.mode == 'edit')
+        visible = self._options_visible()
         for ident in (*SLIDERS, RERECORD):
             control = self.window.getControl(ident)
             control.setVisible(visible)
@@ -176,26 +205,32 @@ class PassWorkspace:
         if visible:
             self.window.getControl(RERECORD).setSelected(raw['Rerecord'])
 
-    def read_control(self, ident):
-        if self.section != 'options':
-            return
-        raw = self.draft.payload()
-        if ident in SLIDERS:
-            key, values = SLIDERS[ident]
+    def _sync_options(self):
+        if not self._options_visible():
+            return True
+        options = {}
+        for ident, (key, values) in SLIDERS.items():
             index = self.window.getControl(ident).getInt()
             if type(index) is not int or not 0 <= index < len(values):
-                return
-            value = values[index]
-        elif ident == RERECORD:
-            key = 'Rerecord'
-            value = self.window.getControl(ident).isSelected()
-        else:
-            return
-        if value != raw[key]:
-            self._change_draft(self.draft.options(**{key: value}))
+                return False
+            options[key] = values[index]
+        rerecord = self.window.getControl(RERECORD).isSelected()
+        if type(rerecord) is not bool:
+            return False
+        draft = self.draft.options(**options, Rerecord=rerecord)
+        if draft != self.draft:
+            self._change_draft(draft)
             self.paint()
+        return True
+
+    def _suspend_input(self):
+        with self._input_lock:
+            self._frame = None
+            self._queue.clear()
+            self._layout = object()
 
     def edit_text(self, label, initial):
+        self._suspend_input()
         answer = self.gui.Dialog().input(self.t(label), defaultt=initial)
         return answer if isinstance(answer, str) and answer.strip() else initial
 
@@ -203,6 +238,7 @@ class PassWorkspace:
         return choices[(choices.index(old) + 1) % len(choices)] if old in choices else choices[0]
 
     def _switch(self, section, focus=100):
+        self._suspend_input()
         self.section = section
         self.paint()
         self.window.setFocusId(focus)
@@ -213,8 +249,12 @@ class PassWorkspace:
         changed_rules = tuple(draft.payload().get(op) for op in OPS) != tuple(self.draft.payload().get(op) for op in OPS)
         self.draft = draft
         if changed_rules:
-            self.matches = ()
-            self.status = self.t('pass_workspace_refresh')
+            self._schedule_preview()
+
+    def _schedule_preview(self):
+        self.matches = ()
+        self.status = self.t('pass_workspace_refresh')
+        self._preview_due = self._clock() + _PREVIEW_DELAY
 
     def _rules(self, n):
         if n == 0:
@@ -223,15 +263,20 @@ class PassWorkspace:
                 self.chosen = (self.chosen + 1) % len(rows)
                 self.field, self.op, current = rows[self.chosen]
                 self.value = '; '.join(current) if type(current) is list else str(current)
+                self._pending_rule = False
         elif n == 1:
             self.fields_page = tuple(FIELDS).index(self.field) // FIELDS_PAGE
             self._switch('fields')
             return
         elif n == 2:
-            self.op = self._cycle(FIELDS[self.field], self.op)
+            op = self._cycle(FIELDS[self.field], self.op)
+            self._pending_rule |= op != self.op
+            self.op = op
         elif n == 3:
             prompt = 'pass_draft_lists' if self.op in ('IN','NI') else 'pass_draft_value'
-            self.value = self.edit_text(prompt, self.value)
+            value = self.edit_text(prompt, self.value)
+            self._pending_rule |= value != self.value
+            self.value = value
         elif n == 4:
             raw = self.value.strip()
             value = raw.split(';') if self.op in ('IN','NI') else (
@@ -243,6 +288,7 @@ class PassWorkspace:
                 if (old_field, old_op) != (self.field, self.op):
                     draft = draft.condition(old_op, old_field, None)
             self._change_draft(draft.condition(self.op, self.field, value))
+            self._pending_rule = False
             self.chosen = next((i for i, (f, op, _) in enumerate(self.active_rule())
                                 if (f, op) == (self.field, self.op)), -1)
         elif n == 5:
@@ -251,8 +297,10 @@ class PassWorkspace:
                 field, op, _ = rows[self.chosen]
                 self._change_draft(self.draft.condition(op, field, None))
                 self.chosen = -1
+                self._pending_rule = False
         else:
             self.chosen, self.field, self.op, self.value = -1, 'Title', 'IN' if self.form is None else 'EQ', ''
+            self._pending_rule = False
         self.paint()
 
     def _options(self, n):
@@ -279,6 +327,7 @@ class PassWorkspace:
         self.paint()
 
     def preview(self):
+        self._preview_due = None
         self.matches = ()
         if self.config is None:
             self.status = self.t('connect_first')
@@ -327,45 +376,75 @@ class PassWorkspace:
                               self.safe(f'{row.channel.number} {row.channel.name}', 60))
                              for row in result.rows)
 
+    def post(self, control):
+        with self._input_lock:
+            frame = self._frame
+            if self.finished or frame is None or control not in frame[1]:
+                return
+            if control == CANCEL:
+                self._queue.clear()
+            elif self._overflow:
+                return
+            elif len(self._queue) >= _INPUT_LIMIT:
+                self._queue.clear()
+                self._overflow = True
+                return
+            self._queue.append((control, frame))
+
     def tick(self):
-        if self.queue:
-            self.click(self.queue.popleft())
         if self.finished:
             return
-        if self.section == 'options':
-            self.read_control(self.window.getFocusId())
+        options_current = self._sync_options()
+        with self._input_lock:
+            action = self._queue.popleft() if self._queue else None
+            overflow, self._overflow = self._overflow, False
+        if overflow:
+            self.set_notice('pass_workspace_input_retry')
+        if action is not None:
+            control, frame = action
+            current_frame = self._frame
+            if current_frame is not None and frame[0] is current_frame[0] and control in current_frame[1]:
+                if (options_current or control == CANCEL) and (control != SAVE or frame is current_frame):
+                    self.click(control, offer=frame[2])
+        if self.finished:
+            return
         if self.config is not None and not self.current():
+            self._preview_due = None
             stale = self.t('pass_draft_preview_stale')
             if self.matches or self.status != stale:
                 self.matches = ()
                 self.status = stale
                 self.paint_preview()
+        elif self._preview_due is not None and self._clock() >= self._preview_due:
+            self.preview()
 
-    def click(self, control):
+    def click(self, control, *, offer=None):
         if not self.initialized or self.finished:
             return
         try:
             if control == SAVE:
                 proposed = self.proposal()
-                if proposed is not None:
+                if proposed is not None and proposed == offer:
                     self.result, self.finished = proposed, True
             elif control == CANCEL:
-                if self.draft == self.initial or confirm_discard(
+                self._suspend_input()
+                if (self.draft == self.initial and not self._pending_rule) or confirm_discard(
                         self.gui.Dialog(), default_no_button(self.gui), self.t('pass_studio_discard'),
                         self.t('pass_studio_discard_text'), self.t('no'), self.t('yes')):
                     self.finished = True
+                else:
+                    self.paint()
             elif control == RULES:
                 self._switch('rules', RULES)
             elif control == OPTIONS:
                 self._switch('options', OPTIONS)
             elif control == MATCH:
                 self.preview()
-            elif control in (*SLIDERS, RERECORD):
-                self.read_control(control)
             elif control in ROWS:
                 n = ROWS.index(control)
                 if self.section == 'fields':
                     if n == FIELDS_PAGE:
+                        self._suspend_input()
                         self.fields_page = (self.fields_page + 1) % ((len(FIELDS)+FIELDS_PAGE-1)//FIELDS_PAGE)
                         self.paint()
                         self.window.setFocusId(100)
@@ -375,10 +454,13 @@ class PassWorkspace:
                             self.field = tuple(FIELDS)[i]
                             self.op = 'IN' if 'IN' in FIELDS[self.field] else FIELDS[self.field][0]
                             self.value = ''
+                            self._pending_rule = True
                             self._switch('rules', 101)
                 elif self.section == 'options':
                     self._options(n)
                 else:
                     self._rules(n)
         except (TypeError, ValueError, SeriesContractError):
+            if self._frame is None:
+                self.paint()
             self.set_notice('pass_draft_bad')

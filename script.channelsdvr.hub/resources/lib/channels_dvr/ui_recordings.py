@@ -1,5 +1,6 @@
 """Recordings-only chrome and local selectors, dispatched by the Hub owner."""
 from .library import MODE_LABELS, SORT_LABELS
+from .normalization import DataState
 from .ui_menu import command
 from .ui_modal import dialog_for, modal_input
 from .ui_routes import route_fence
@@ -73,6 +74,23 @@ def execute(w, gui, code, origin):
     chosen = command(entries, index)
     if chosen is not None and chosen != selected and current():
         _transition(w, lambda: setter(chosen), origin)
+
+
+def progress_notice(w, data):
+    if w.library.mode != 'Continue' or w._live_session is None:
+        return ''
+    if data.loading:
+        return w.t('live_loading')
+    if data.state not in (DataState.READY, DataState.EMPTY) or data.stale:
+        return w.t('recordings_progress_unavailable')
+    if data.state == DataState.EMPTY:
+        return w.t('recordings_continue_empty')
+    warnings = w._live_session.snapshot_warning_codes
+    if 'recording_progress_unavailable' in warnings:
+        return w.t('recordings_progress_unavailable')
+    if 'recording_progress_incomplete' in warnings:
+        return w.t('recordings_progress_incomplete')
+    return ''
 
 
 def rows_status(w, rows, selected):

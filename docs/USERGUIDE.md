@@ -148,7 +148,10 @@ return to Dashboard and stale statistics with automatic refresh disabled still w
   replace the last complete listing. On a fresh connection with no complete
   listing, Hub reports incomplete results rather than offering unverified
   recording actions. If just the separate progress feed fails, normal
-  library browsing still works.
+  library browsing still works and Continue Watching shows that saved positions
+  are unavailable. If individual entries cannot be verified, the tab shows
+  confirmed positions with an incomplete-results message. Saved times appear
+  in both the list and poster layouts.
 - There is no autoplay. Closing the Guide or changing the connected source does
   not automatically stop playback. Use Kodi's playback controls to stop it.
 
@@ -203,6 +206,11 @@ telemetry is not proof of a failure or healthy capture. This tool never
 tunes, schedules, uploads logs or tests remote access/provider sign-in.
 
 ## Scheduling and passes
+
+In **DVR → Scheduled**, the listing match describes the Guide association.
+Job details show Failed only when the DVR explicitly reports failure. The
+cause remains unknown. Other jobs show unknown recording status. An empty
+schedule, a failed refresh and an incomplete response have separate statuses.
 
 **DVR writes are off by default.** Open **Settings → Add-on preferences →
 DVR permissions** and enable only what you want Hub to do:

@@ -58,7 +58,7 @@ class PlaybackAdapterTests(unittest.TestCase):
             self.play.assert_not_called()
             self.item.setPath.assert_called_with(LOCATOR)
             self.item.setContentLookup.assert_called_with(False)
-            self.item.setProperty.assert_called_with('StartOffset', '0')
+            self.item.setProperty.assert_any_call('StartOffset', '0')
             self.item.setArt.assert_called_with({'thumb': 'fixture-art'})
             self.assertEqual(len(self.observers), 1)
             return True
@@ -73,7 +73,7 @@ class PlaybackAdapterTests(unittest.TestCase):
         self.assertFalse(self.native.handoff(replace(self.descriptor, selection=request)))
         self.play.assert_not_called()
         self.assertTrue(self.native.handoff(replace(self.descriptor, selection=request, start_offset=16)))
-        self.item.setProperty.assert_called_with('StartOffset', '16')
+        self.item.setProperty.assert_any_call('StartOffset', '16')
 
     def test_native_windowed_requires_literal_true(self):
         for flag in (True, False, 'true', 1):
@@ -173,6 +173,47 @@ class PlaybackAdapterTests(unittest.TestCase):
         player.onAVStarted()
         self.assertEqual(self.native.poll(), ())
         self.assertIs(self.native.recording_readback(), self.Reading.OTHER_ACTIVE)
+
+    def test_same_locator_replacement_retires_handoff_item(self):
+        player = self.start()
+        item = Mock()
+        player.getPlayingItem = Mock(return_value=item)
+        item.getProperty.return_value = self.descriptor.attempt
+        player.onAVStarted()
+        self.assertEqual(self.native.poll(), ('av_started_observed',))
+        property_key, = item.getProperty.call_args.args
+        self.item.setProperty.assert_any_call(property_key, self.descriptor.attempt)
+        self.assertIs(self.native.recording_readback(), self.Reading.HANDOFF_ITEM)
+
+        item.getProperty.return_value = ''
+        player.onAVStarted()
+        player.onPlayBackStopped()
+        self.assertEqual(self.native.poll(), ('stopped_observed',))
+        self.assertIs(self.native.recording_readback(), self.Reading.OTHER_ACTIVE)
+        item.getProperty.return_value = self.descriptor.attempt
+        player.onAVStarted()
+        self.assertEqual(self.native.poll(), ())
+        self.assertIs(self.native.recording_readback(), self.Reading.OTHER_ACTIVE)
+
+    def test_changing_token_unavailable_item_and_matrix_have_no_live_attribution(self):
+        live = PlaybackSelection('live', ChannelKey('fixture', 'source', 'station'), 1, 'Listing')
+        descriptor = replace(self.descriptor, selection=live, resolved_label='Station')
+        self.assertTrue(self.native.handoff(descriptor))
+        player = self.observers[-1]
+        player.onAVStarted()  # Matrix lacks getPlayingItem.
+        self.assertEqual(self.native.poll(), ())
+
+        item = Mock()
+        player.getPlayingItem = Mock(return_value=item)
+        for tokens in ([descriptor.attempt, 'other'], ['other', 'other'], RuntimeError('readback')):
+            with self.subTest(tokens=tokens):
+                item.getProperty.side_effect = tokens
+                player.onAVStarted()
+                self.assertEqual(self.native.poll(), ())
+        item.getProperty.side_effect = None
+        item.getProperty.return_value = descriptor.attempt
+        player.onAVStarted()
+        self.assertEqual(self.native.poll(), ('av_started',))
 
     def test_diagnostics_only_emit_closed_observation_not_locator_or_title(self):
         player = self.start()

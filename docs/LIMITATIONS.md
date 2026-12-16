@@ -27,6 +27,13 @@ independent integration. Use only an authorized DVR and permitted content.
 Provider permission and content authorization for all operations remain
 unverified. [Channels terms](https://getchannels.com/tos/) · [Server API](https://getchannels.com/docs/server-api/introduction/)
 
+The playback diagnostic can observe a Hub handoff item when Kodi returns its
+per-attempt property alongside an exact video locator. The observation is
+passive. Matrix lacks playing-item readback and reports only an exact recording
+locator match. Saving the last-played live channel requires the handoff item.
+Compact Now Playing controls remain unavailable. Native HLS retention of the
+property, audio, seek and tuner release need separate qualification.
+
 ## Backend compatibility and data
 
 The backend version floor admits valid builds `2026.08.07.0346` or newer. It is not

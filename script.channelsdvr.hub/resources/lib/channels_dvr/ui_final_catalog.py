@@ -119,6 +119,7 @@ ROWS = (
     ('scheduled_demo_policy', 30519, 'Demo listing match only; not verified against a DVR.'),
     ('scheduled_failed', 31539, 'Failed'),
     ('scheduled_failed_detail', 31540, 'DVR status: Failed. Cause not verified.'),
+    ('scheduled_status_unknown', 31548, 'DVR recording status is unknown.'),
     ('demo_preset', 30520, 'Demo search: {query}'),
     ('steps_60', 30521, '60 steps (up to 2 seconds)'),
     ('steps_600', 30522, '600 steps (up to 2 seconds)'),

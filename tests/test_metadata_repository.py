@@ -147,6 +147,30 @@ class RecordingProgressTests(unittest.TestCase):
             self.assertIsNone(snapshot.recordings.items[0].continue_position)
             self.assertIn('recording_progress_unavailable', snapshot.recordings.warnings)
 
+    def test_malformed_progress_preserves_good_positions_and_reports_incomplete(self):
+        files = [self.file('yes'), self.file('bad'), self.file('zero'), self.file('watched')]
+        episodes = [self.episode('yes'), self.episode('bad', duration=10 ** 400),
+                    self.episode('zero', playback_time=0),
+                    self.episode('watched', watched=True, playback_time=900)]
+        snapshot, _ = self.snapshot(files, episodes)
+        self.assertEqual(snapshot.recordings.state, DataState.READY)
+        self.assertIn('recording_progress_incomplete', snapshot.recordings.warnings)
+        self.assertEqual([r.continue_position for r in snapshot.recordings.items],
+                         [68, None, None, None])
+
+        for clean in ([], episodes[2:]):
+            snapshot, _ = self.snapshot(files, clean)
+            self.assertNotIn('recording_progress_incomplete', snapshot.recordings.warnings)
+            self.assertTrue(all(r.continue_position is None for r in snapshot.recordings.items))
+
+    def test_overlapping_file_ids_join_only_to_the_current_server(self):
+        files = [self.file('same')]
+        for namespace, position in (('alpha', 68), ('beta', 89)):
+            snapshot, _ = self.snapshot(files, [self.episode('same', playback_time=position)],
+                                        namespace=namespace)
+            record, = snapshot.recordings.items
+            self.assertEqual((record.namespace, record.continue_position), (namespace, position))
+
     def test_default_recording_budget_allows_complete_inventory_only(self):
         class ProgressClient(FakeClient):
             def recording_episodes(self):

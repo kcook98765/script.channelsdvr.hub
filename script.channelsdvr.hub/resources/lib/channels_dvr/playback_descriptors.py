@@ -45,12 +45,13 @@ class LibraryRecording:
     namespace: str
     provenance: str
     file_id: str
+    progress_program: str | None = field(default=None, repr=False)
 
     @classmethod
     def selected(cls, record: Recording):
         require(type(record) is Recording and record.provenance in ('dvr', 'unknown'))
         component(record.id)
-        return cls(record.namespace, record.provenance, record.id)
+        return cls(record.namespace, record.provenance, record.id, record.progress_program)
 
 
 @dataclass(frozen=True)
@@ -181,8 +182,7 @@ def recording_episode(selected, file, public_recordings):
     component(rid)
     require(type(file) is dict and type(file.get('ID')) is str and file['ID'] == rid)
     require(file.get('Completed') is True and file.get('Processed') is True)
-    duration = file.get('Duration')
-    require(type(duration) in (int, float) and math.isfinite(duration) and duration > 0)
+    require(_positive_duration(file.get('Duration')))
     require(all(k not in file or file[k] is False for k in ('Corrupt', 'Failed', 'Deleted', 'Recording')))
     matches = [r for r in rows(public_recordings) if r.get('id') == rid]
     require(len(matches) == 1)
@@ -199,11 +199,34 @@ def recording_url(origin, selected, file, public_recordings):
     return media_url(origin, '/dvr/files/' + component(selected.file_id) + '/hls')
 
 
-def resume_position(public, file):
+def _positive_duration(value):
+    try:
+        return type(value) in (int, float) and value > 0 and math.isfinite(value)
+    except OverflowError:
+        return False
+
+
+def episode_progress(public, file_duration):
+    """Return a usable offset or a confirmed absence; reject unknown progress."""
+    watched = public.get('watched')
+    if watched is True:
+        return None
     offset, duration = public.get('playback_time'), public.get('duration')
-    if (public.get('watched') is not False or type(offset) is not int
-            or type(duration) not in (float, int) or not math.isfinite(duration)
-            or not 0 < offset < min(duration, file['Duration'])):
+    if (watched is not False or type(offset) is not int or not _positive_duration(duration)
+            or not _positive_duration(file_duration) or not 0 <= offset < min(duration, file_duration)):
+        raise PlaybackError('resume_unavailable')
+    return offset or None
+
+
+def resume_position(public, file, selected):
+    programme = public.get('program_id')
+    # recording_episode has already checked agreement with the freshly read file
+    # whenever a programme is supplied. Resume also requires that evidence to exist.
+    if (type(programme) is not str or not programme.strip()
+            or selected.progress_program is not None and programme != selected.progress_program):
+        raise PlaybackError('resume_unavailable')
+    offset = episode_progress(public, file.get('Duration'))
+    if offset is None:
         raise PlaybackError('resume_unavailable')
     return offset
 

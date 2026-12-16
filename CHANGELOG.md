@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.4 Alpha
+
+- Keep verified Continue Watching entries when unrelated metadata is malformed, show saved time in poster layouts, and withdraw expired entries. Resume verifies that the selected recording and programme still match.
+- Stop attributing live playback to Hub when another item replaces it, including a replacement at the same URL where Kodi can distinguish it. No new shared-player controls.
+- Distinguish explicit failed recordings from unknown status, without guessing tuner conflicts.
+- Refresh Pass Studio previews after draft edits, reject stale clicks, and make Back and discard behavior more predictable.
+- Restore the nearest surviving Library view when returning from Search after the previous selection disappears.
+
 ## 0.4.3 Alpha
 
 - Add **Library → Continue Watching** for finished DVR recordings with a verified Channels saved position. Choose Resume or From start; opening the tab never starts playback.

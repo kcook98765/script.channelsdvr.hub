@@ -18,7 +18,7 @@ from . import metadata_models as dto
 from .metadata_http import MetadataError
 from .metadata_models import MetadataBatch
 from .models import Channel, ChannelKey, Event, Job, Recording
-from .playback_descriptors import PlaybackError, component, resume_position, rows
+from .playback_descriptors import PlaybackError, component, episode_progress, rows
 from .normalization import DataState
 from .newbuild_compatibility import parse_build
 from .artwork import ArtBuilder, ArtInventory
@@ -186,29 +186,31 @@ def _join_progress(client: MetadataClient, batch: MetadataBatch[Recording]) -> M
         return replace(batch, warnings=(*batch.warnings, 'recording_progress_unavailable'))
     wanted = {r.id for r in batch.items if r.progress_program and r.namespace == client.namespace}
     selected = {}
+    incomplete = False
     for entry in episodes:
         identity = entry.get('id')
-        if type(identity) is str and identity in wanted:
+        if type(identity) is not str or not identity.strip():
+            incomplete = True
+        elif identity in wanted:
             # Even byte-identical duplicates do not prove a unique recording.
             selected[identity] = entry if identity not in selected else None
     result = []
     for record in batch.items:
-        episode = selected.get(record.id)
-        if (record.progress_program and record.namespace == client.namespace
-                and episode is not None and 'source' in episode
-                and episode['source'] != 'recordings'):
-            episode = None
-        if (record.progress_program and record.namespace == client.namespace
-                and episode is not None and episode.get('program_id') == record.progress_program):
+        if record.progress_program and record.namespace == client.namespace and record.id in selected:
+            episode = selected[record.id]
             try:
+                if (episode is None or episode.get('source', 'recordings') != 'recordings'
+                        or episode.get('program_id') != record.progress_program):
+                    raise PlaybackError('resume_unavailable')
                 component(record.id)
-                position = resume_position(episode, {'Duration': record.duration})
+                position = episode_progress(episode, record.duration)
             except PlaybackError:
-                pass
+                incomplete = True
             else:
                 record = replace(record, continue_position=position)
         result.append(record)
-    return replace(batch, items=tuple(result))
+    warnings = (*batch.warnings, 'recording_progress_incomplete') if incomplete else batch.warnings
+    return replace(batch, items=tuple(result), warnings=warnings)
 
 
 def _guide(client: MetadataClient, all_channels: MetadataBatch[Channel],
@@ -331,7 +333,8 @@ _SAFE_WARNINGS = frozenset({
     "missing_program_id", "unknown_guide_duration", "invalid_guide_airing",
     "conflicting_event", "invalid_files_shape", "files_total_mismatch",
     "invalid_file", "unknown_file_duration", "fractional_duration_unknown",
-    "unknown_file_watched", "unknown_file_resume", "conflicting_file", "recording_progress_unavailable",
+    "unknown_file_watched", "unknown_file_resume", "conflicting_file",
+    "recording_progress_unavailable", "recording_progress_incomplete",
     "invalid_jobs_shape", "invalid_job", "unknown_job_channel_join",
     "unknown_job_padding", "conflicting_job",
 })

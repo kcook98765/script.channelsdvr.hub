@@ -114,5 +114,7 @@ def scheduled_row(job: Job, events: tuple[Event, ...], projection: ChannelProjec
                   policy=text(strings, 'scheduled_demo_policy' if demo else 'scheduled_policy'))
     if failed:
         detail = text(strings, 'scheduled_failed_detail') + '\n' + detail
+    elif not demo:
+        detail += '\n' + text(strings, 'scheduled_status_unknown')
     return Row(job.id, text(strings, 'scheduled_row', title=job.title, match=status),
                detail, headline=job.title, caption=f'{start} · {status}')

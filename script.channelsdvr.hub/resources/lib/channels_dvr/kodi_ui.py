@@ -54,6 +54,7 @@ from .ui_modal import ModalGui, dialog_for, modal_input
 from . import dvr_list_ui, library_list_ui, list_layouts, settings_grid
 from .ui_search import SearchUI
 from .ui_status import STATUS_KEYS
+from .ui_recordings import progress_notice
 from .artwork_ui import ArtworkUI, show_media_details
 from .playback_ui import PlaybackUI
 from .dashboard_ui import DashboardUI
@@ -92,6 +93,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
         self._config_save_failed = False
         self._intended_anchor: int | None = None
         self._status_tick: float | None = None
+        self._continue_notice = ''
         self.repository: MockRepository = DevelopmentRepository(0, (0, 7200))
         self.guide = GuideController(display_repository(self.repository), deferred=True)
         self._route = Route(start_view)
@@ -238,7 +240,9 @@ class ChannelsWindow(xbmcgui.WindowXML):
             if not self._closed and (changed or self._paint_pending):
                 self.render()
             self._guide_input.poll()
-        if not self._closed and self.initialized and self._live_session is not None and self.view not in ('Dashboard', 'Settings', 'Recordings'):
+        watch_status = (self.view in ('Guide', 'DVR', 'Search')
+                        or (self.view == 'Recordings' and self.library.mode == 'Continue'))
+        if not self._closed and self.initialized and self._live_session is not None and watch_status:
             now = monotonic()
             if self._status_tick is None or now - self._status_tick >= 1:
                 if self.view == 'Search':
@@ -251,8 +255,11 @@ class ChannelsWindow(xbmcgui.WindowXML):
                     paint_clock(self)
                     if self._chrome.guide_record_changed() or guide_markers_due(self):
                         self.render()
-                else:
+                elif self.view == 'DVR':
                     self._label(114, self._current_data().banner)
+                elif self.view == 'Recordings' and self.library.mode == 'Continue':
+                    if progress_notice(self, self._current_data()) != self._continue_notice:
+                        self.render()
                 self._status_tick = now
         if not self._closed:
             self._recording_ui.poll()
@@ -803,6 +810,8 @@ class ChannelsWindow(xbmcgui.WindowXML):
             self._search_ui.render()
             return
         data = self._current_data()
+        if self.view == 'Recordings':
+            self._continue_notice = progress_notice(self, data)
         if self.view == 'Guide':
             paint_guide_notice(self, data)
             keys = {'grid': 'guide_grid_keys', 'pane': 'guide_pane_keys', 'tabs': 'guide_tabs_keys'}
@@ -848,13 +857,14 @@ class ChannelsWindow(xbmcgui.WindowXML):
                               and self._guide_runtime._mode is None)
             self._label(112, self.library.breadcrumb if accepted_empty else
                         self.t('empty_view', view=view_label, status=self.t(state)))
-            self._label(113, self.t('refresh_hint') if self._live_session is not None else
-                        self.t('demo_hint') if self.demo_allowed() else self.t('connection_prompt'))
+            notice = self._continue_notice if self.view == 'Recordings' else ''
+            self._label(113, notice or (self.t('refresh_hint') if self._live_session is not None else
+                        self.t('demo_hint') if self.demo_allowed() else self.t('connection_prompt')))
             return
         if self.view == 'Guide':
             paint_guide(self, retained)
             return retained
-        library_list_ui.render(self, xbmcgui, self._rows())
+        library_list_ui.render(self, xbmcgui, self._rows(), data)
 
     def _render_rows(self, rows):
         selected = self._selected_position(rows)

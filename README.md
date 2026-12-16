@@ -1,6 +1,6 @@
 # Channels DVR Hub for Kodi
 
-**0.4.3 Alpha · Unofficial Kodi Program add-on**
+**0.4.4 Alpha · Unofficial Kodi Program add-on**
 
 Channels DVR Hub connects Kodi to your existing Channels DVR. It provides a
 Dashboard, a full-screen Guide, recordings, scheduling and passes, Search,
@@ -17,10 +17,10 @@ secondary DVR where practical.
 
 | Kodi version tested | In kcook-lab-repo | Manual ZIP |
 | --- | --- | --- |
-| 19.5 Matrix | See live catalog | 0.4.3 Alpha |
-| 20.5 Nexus | See live catalog | 0.4.3 Alpha |
-| 21.3 Omega | See live catalog | 0.4.3 Alpha |
-| 22.0 Piers RC2 | See live catalog | 0.4.3 Alpha |
+| 19.5 Matrix | See live catalog | 0.4.4 Alpha |
+| 20.5 Nexus | See live catalog | 0.4.4 Alpha |
+| 21.3 Omega | See live catalog | 0.4.4 Alpha |
+| 22.0 Piers RC2 | See live catalog | 0.4.4 Alpha |
 
 ### Recommended: install from kcook-lab-repo
 
@@ -32,14 +32,22 @@ expected update does not appear, choose **Check for updates** on the
 repository's information screen. The Kodi repository supplies future updates
 once your Kodi version is listed.
 
-### Alternative: install the 0.4.3 Alpha ZIP from GitHub
+### Alternative: install the 0.4.4 Alpha ZIP from GitHub
 
-Download [script.channelsdvr.hub-0.4.3.zip](https://github.com/kcook98765/script.channelsdvr.hub/releases/download/v0.4.3-alpha/script.channelsdvr.hub-0.4.3.zip)
+Download [script.channelsdvr.hub-0.4.4.zip](https://github.com/kcook98765/script.channelsdvr.hub/releases/download/v0.4.4-alpha/script.channelsdvr.hub-0.4.4.zip)
 from the release page and leave it zipped. Do not use GitHub's automatic
 **Source code** archive. In Kodi, choose **Settings → Add-ons → Install from
 zip file**, then select the downloaded ZIP. Kodi may ask you to enable
 **Unknown sources**. Open Channels DVR Hub from **Add-ons → Program add-ons**.
 For another manual update, repeat with the newer add-on ZIP.
+
+## What's new in 0.4.4 Alpha
+
+- Keep verified Continue Watching entries when unrelated metadata is malformed, show saved time in poster layouts, and withdraw expired entries. Resume verifies that the selected recording and programme still match.
+- Stop attributing live playback to Hub when another item replaces it, including a replacement at the same URL where Kodi can distinguish it. No new shared-player controls.
+- Distinguish explicit failed recordings from unknown status, without guessing tuner conflicts.
+- Refresh Pass Studio previews after draft edits, reject stale clicks, and make Back and discard behavior more predictable.
+- Restore the nearest surviving Library view when returning from Search after the previous selection disappears.
 
 ## What's new in 0.4.3 Alpha
 
