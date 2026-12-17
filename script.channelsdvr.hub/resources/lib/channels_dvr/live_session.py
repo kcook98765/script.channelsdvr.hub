@@ -138,6 +138,7 @@ class LiveDataSession:
         self._closed = False
         self._last_error: str | None = None
         self._last_request_count = 0
+        self.read_details = ''
         self._snapshot_warning_codes: tuple[str, ...] = ()
         self._channel_projection = ChannelProjection(strings)
         self._incarnation = object()
@@ -299,6 +300,9 @@ class LiveDataSession:
                                               snapshot.recordings, snapshot.jobs)
                           for code in batch.warnings)
             self._snapshot_warning_codes = self._safe_warnings(codes)
+        else:
+            self._snapshot_warning_codes = ()
+        self.read_details = getattr(result, 'read_details', '')
         if snapshot is not None and snapshot.version != self._version:
             coherent = self._positive(snapshot.channels) and self._positive(snapshot.events)
             if coherent and (snapshot.channels.items or not snapshot.events.items):
@@ -316,7 +320,14 @@ class LiveDataSession:
                 now = self._clock()
                 failure: DataResult = DataResult((), state, 'metadata_result_rejected')
                 self._channels.update(self._channels_query, failure, now=now, ttl=self._ttl)
-                self._recordings.update(self._recordings_query, failure, now=now, ttl=self._ttl)
+                if self._version is None:
+                    # A verified file scan can populate an empty library before
+                    # the Guide can establish a coherent session build.
+                    self._bind_recordings(snapshot.version)
+                    self._update(self._recordings, self._recordings_query,
+                                 snapshot.recordings, snapshot.fetched_at)
+                else:
+                    self._recordings.update(self._recordings_query, failure, now=now, ttl=self._ttl)
                 self._jobs.update(self._jobs_query, failure, now=now, ttl=self._ttl)
                 window = self._windows[self._horizon]
                 window.cache.update(window.query, failure, now=now, ttl=self._event_ttl)
@@ -410,10 +421,9 @@ class LiveDataSession:
         self.summaries.clear()
         self._scope = (("namespace", self._namespace), ("version", version))
         self._channels_query = Query('channels', self._scope)
-        self._recordings_query = Query('recordings', self._scope)
+        self._bind_recordings(version)
         self._jobs_query = Query('jobs', self._scope)
         self._channels = SnapshotCache()
-        self._recordings = SnapshotCache()
         self._jobs = SnapshotCache()
         self._windows = OrderedDict()
         horizon = self._horizon
@@ -422,6 +432,12 @@ class LiveDataSession:
             ('start', str(horizon[0])), ('end', str(horizon[1])))))
         self._catalog_epoch = object()
         self._version_blocked = False
+
+    def _bind_recordings(self, version: str) -> None:
+        query = Query('recordings', (("namespace", self._namespace), ("version", version)))
+        if self._recordings_query != query:
+            self._recordings_query = query
+            self._recordings = SnapshotCache()
 
     @staticmethod
     def _safe_warnings(codes: tuple[str, ...]) -> tuple[str, ...]:

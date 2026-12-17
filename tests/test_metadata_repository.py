@@ -7,6 +7,8 @@ import unittest
 from unittest.mock import patch
 
 from channels_dvr import metadata_models as dto
+from channels_dvr.live_loader import LoadResult
+from channels_dvr.live_session import LiveDataSession
 from channels_dvr.metadata_http import MetadataError
 from channels_dvr.metadata_models import MetadataBatch
 from channels_dvr.metadata_repository import (
@@ -212,9 +214,6 @@ class RecordingProgressTests(unittest.TestCase):
 
 class MediaArtworkAdmissionTests(unittest.TestCase):
     def test_each_media_feed_retains_only_exact_accepted_artwork(self):
-        from channels_dvr.live_loader import LoadResult
-        from channels_dvr.live_session import LiveDataSession
-
         version = FakeClient().status['version']
         session = LiveDataSession('synthetic', version, clock=lambda: NOW)
 
@@ -247,6 +246,78 @@ class MediaArtworkAdmissionTests(unittest.TestCase):
         load(4, guide_ok=False, other_version=True)
         self.assertIsNone(session.media_artwork('DVR'))
         self.assertIsNone(session.media_artwork('Recordings'))
+
+
+class ListingAdmissionTests(unittest.TestCase):
+    def setUp(self):
+        self.now = NOW
+        self.client = FakeClient()
+        self.client.channels = [channel('source-a'), channel('source-b')]
+        self.session = LiveDataSession(self.client.namespace, self.client.status['version'],
+                                       clock=lambda: self.now)
+
+    def apply(self, generation, windows, files):
+        self.client.windows = list(windows)
+        self.client.pages = [files]
+        with patch('channels_dvr.metadata_repository.time.time', return_value=self.now):
+            snapshot = load_metadata(self.client, time_s=NOW, guide_windows=2)
+        self.session.begin(generation, NOW, 2)
+        self.assertTrue(self.session.apply(LoadResult(generation, NOW, 2, snapshot, None)))
+        return snapshot
+
+    def test_first_incomplete_multisource_guide_does_not_hide_complete_recordings(self):
+        first = self.apply(1, ([guide('source-a'), guide('source-b')],
+                               [guide('source-a'), guide('temporarily-unlisted')]),
+                           page(file_row('first'), total=1))
+        self.assertEqual((first.events.state, self.session.guide().state),
+                         (DataState.PARTIAL, DataState.PARTIAL))
+        self.assertFalse(self.session.guide().can_browse)
+        self.assertIsNone(self.session.guide_origin)
+        self.assertIsNone(self.session.actual_version)
+        self.assertTrue(self.session._version_blocked)
+        self.assertIs(self.session.recordings().items, first.recordings.items)
+        self.assertEqual(self.session.recordings().state, DataState.READY)
+
+        # A same-build recovery can admit Guide while an independent file read fails.
+        self.now += 30
+        self.apply(2, ([guide('source-a'), guide('source-b')], []), MetadataError('network_error'))
+        self.assertIsNotNone(self.session.guide_origin)
+        self.assertIs(self.session.recordings().items, first.recordings.items)
+        self.assertEqual(self.session.recordings().updated_at, NOW)
+        self.assertTrue(self.session.recordings().stale)
+
+    def test_first_recordings_are_scoped_to_the_verified_build_even_without_guide(self):
+        windows = ([guide('source-a'), guide('temporarily-unlisted')],)
+        self.apply(1, windows, page(file_row('old'), total=1))
+        self.client.status['version'] = '2026.10.24.0621'
+        self.now += 30
+        self.apply(2, windows, MetadataError('unsupported', 404))
+        recordings = self.session.recordings()
+        self.assertEqual((recordings.state, recordings.items, recordings.updated_at),
+                         (DataState.UNSUPPORTED, (), None))
+
+    def test_first_incomplete_guide_preserves_a_verified_empty_recordings_result(self):
+        files = dict(page(), folders=[{'name': 'Synthetic empty folder'}])
+        self.apply(1, ([guide('temporarily-unlisted')],), files)
+        recordings = self.session.recordings()
+        self.assertEqual((recordings.state, recordings.items, recordings.updated_at),
+                         (DataState.EMPTY, (), NOW))
+
+    def test_partial_refresh_retains_last_known_good_guide_and_recording_age(self):
+        first = self.apply(1, ([guide('source-a'), guide('source-b')], []),
+                           page(file_row('original'), total=1))
+        self.now += 45
+        latest = self.apply(2, ([guide('source-a', title='Changed')],
+                                [guide('temporary-source')]),
+                            MetadataError('http_error', 403))
+        self.assertEqual((latest.events.state, latest.recordings.state),
+                         (DataState.PARTIAL, DataState.OUTAGE))
+        for current, accepted in ((self.session.guide(), first.events),
+                                  (self.session.recordings(), first.recordings)):
+            self.assertIs(current.items, accepted.items)
+            self.assertEqual((current.updated_at, current.age_seconds, current.stale),
+                             (NOW, 45, True))
+        self.assertIsNone(self.session.guide_origin)
 
 
 class MetadataRepositoryTests(unittest.TestCase):
@@ -418,12 +489,13 @@ class MetadataRepositoryTests(unittest.TestCase):
                 self.assertEqual([f.name for f in fields(DevelopmentSnapshot)],
                                  ["namespace", "version", "fetched_at", "horizon", "channels",
                                    "events", "recordings", "jobs", "artwork", "channel_source_ids", "guide_job_flags"])
-                art_field, source_field, flags_field = fields(DevelopmentSnapshot)[-3:]
+                art_field = fields(DevelopmentSnapshot)[-3]
                 self.assertFalse(art_field.compare)
                 self.assertFalse(art_field.repr)
-                self.assertTrue(art_field.kw_only)
-                self.assertTrue(source_field.kw_only)
-                self.assertTrue(flags_field.kw_only)
+                with self.assertRaises(TypeError):
+                    DevelopmentSnapshot(snapshot.namespace, snapshot.version, snapshot.fetched_at,
+                                        snapshot.horizon, snapshot.channels, snapshot.events,
+                                        snapshot.recordings, snapshot.jobs, snapshot.artwork)
                 self.assertEqual(snapshot.channel_source_ids, ('source-a',) if inventory else ())
                 with self.assertRaises(FrozenInstanceError):
                     setattr(snapshot, "namespace", "other")

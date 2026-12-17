@@ -13,7 +13,7 @@ from typing import Callable, Sized, Union
 
 from .python_compat import dataclass, field
 from .metadata_http import ChannelsMetadataClient, MetadataError, StatusSample, status_sample, _CODES, _origin
-from .metadata_repository import DevelopmentSnapshot, MetadataClient, load_metadata
+from .metadata_repository import DevelopmentSnapshot, MetadataClient, load_metadata, _SAFE_WARNINGS
 from .guide_limits import valid_slots
 from .guide_archive_page import ArchiveSource, fill_page, read_page
 from .operation_storage import StorageError, sqlite3
@@ -151,6 +151,7 @@ class IndexedLoadResult(LoadResult):
     index_error: str | None = None
     status_observation: "StatusObservation | None" = field(default=None, kw_only=True, repr=False)
     archive: ArchiveSource | None = field(default=None, kw_only=True, repr=False)
+    read_details: str = field(default='', kw_only=True, repr=False)
 
 
 @dataclass(frozen=True, eq=False, slots=True)
@@ -252,6 +253,38 @@ def _request_count(client: MetadataClient | None) -> int:
         return len(receipts) if isinstance(receipts, Sized) else 0
     except Exception:
         return 0
+
+
+def _read_details(snapshot: DevelopmentSnapshot | None, client: MetadataClient | None,
+                  error: str | None) -> str:
+    """Closed operation outcomes and allowlisted batch evidence for Connection status."""
+    lines = []
+    if snapshot is not None:
+        for name, batch, keys in (
+                ('channels', snapshot.channels, ()),
+                ('events', snapshot.events, ('completed_windows', 'requested_windows')),
+                ('recordings', snapshot.recordings, ('pages', 'complete')),
+                ('jobs', snapshot.jobs, ())):
+            counts = dict(batch.counts)
+            detail = ', '.join([f'items={len(batch.items)}']
+                               + [f'{key}={counts[key]}' for key in keys if type(counts.get(key)) is int])
+            lines.append(f'{name}: {batch.state.value} ({detail})')
+            if batch.state not in (DataState.READY, DataState.EMPTY):
+                warnings = ', '.join(code for code in batch.warnings if code in _SAFE_WARNINGS)
+                if warnings:
+                    lines.append(warnings)
+    if type(client) is ChannelsMetadataClient:
+        for receipt in client.receipts:
+            # The exact transport creates these scalars from fixed operation
+            # names and codes. Omit routine successful resource requests.
+            if receipt['operation'] != 'verify_status' and receipt['outcome'] == 'ok':
+                continue
+            status = receipt['status']
+            suffix = f' (HTTP {status})' if type(status) is int and 100 <= status <= 599 else ''
+            lines.append(f"{receipt['operation']}: {receipt['outcome']}{suffix}")
+    if error == 'worker_error' or (not lines and error is not None):
+        lines.append(error)
+    return '\n'.join(dict.fromkeys(lines))
 
 
 class MetadataLoader:
@@ -754,7 +787,8 @@ class MetadataLoader:
             else:
                 index_error = "index_ineligible"
         return IndexedLoadResult(*args, receipt.work_generation, receipt, source,
-                                 product, index_error, status_observation=observation)
+                                 product, index_error, status_observation=observation,
+                                 read_details=_read_details(snapshot, client, code))
 
     def _pure(self, intent: IndexInput | FixtureSubmission) -> IndexResult | None:
         source = fixture = None
