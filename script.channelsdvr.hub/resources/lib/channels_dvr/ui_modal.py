@@ -73,3 +73,6 @@ class BoundDialog:
 
     def textviewer(self, *args, **kwargs):
         return modal_call(self.window, self.dialog.textviewer, *args, **kwargs)
+
+    def notification(self, *args, **kwargs):
+        return self.dialog.notification(*args, **kwargs)  # Nonmodal, no input fence.

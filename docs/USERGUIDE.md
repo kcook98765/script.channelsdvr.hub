@@ -130,6 +130,24 @@ return to Dashboard and stale statistics with automatic refresh disabled still w
 - In Kodi's add-on settings under **Playback**, **Start video in background**
   requests windowed playback on the next admitted start. It is off by default
   (fullscreen requested). Kodi still handles playback and Stop.
+- **Playback → Recording playback method** starts at **Streaming** on both
+  new and upgraded profiles, even if a recordings root is already set.
+  To opt in, mount your Channels recordings share on this Kodi device.
+  Set **Recordings root** to the local mount directory that contains folders
+  such as `TV` and `Movies` (for example, `/mnt/<recordings-share>`), then
+  choose **Direct file**. Use an absolute POSIX filesystem path. Configure
+  share credentials in the operating system and give Kodi read access.
+  Kodi VFS URLs, including `smb://`, `nfs://` and `special://`, and Windows
+  drive or UNC paths are unsupported.
+- To verify the setup, open a finished recording from that mount in Kodi's
+  **Videos → Files**, then use the same recording's usual **Play** button in
+  Hub. Kodi can read a same-name `.edl` beside the original video and plays
+  normally when it is absent. Direct file currently accepts regular `.mpg`,
+  `.mpeg` and `.ts` files with no symlinks below the root. If Hub cannot
+  verify the file before launch, it uses the existing stream. When a root
+  was entered, a brief notification points back to the setting. An empty
+  root uses Streaming silently. Once Kodi receives playback, it owns any
+  playback error. [Kodi edit decision lists](https://kodi.wiki/view/Edit_decision_list)
 - Hub ignores saved values for the retired Guide OK settings. **Programme
   actions → Watch** starts the live playback flow and opens the confirmation
   with **No** selected by default.

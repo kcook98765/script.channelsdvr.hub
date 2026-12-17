@@ -75,6 +75,30 @@ class PlaybackAdapterTests(unittest.TestCase):
         self.assertTrue(self.native.handoff(replace(self.descriptor, selection=request, start_offset=16)))
         self.item.setProperty.assert_any_call('StartOffset', '16')
 
+    def test_direct_file_uses_same_single_native_send_and_resume_offset(self):
+        path = '/mnt/fixture-recordings/TV/Clip One.mpg'
+        descriptor = replace(self.descriptor, selection=replace(RECORDING, resume=True),
+                             url=path, mime='video/mpeg', transport='native_file', start_offset=16)
+        self.play.side_effect = RuntimeError('unknown outcome')
+        self.assertIsNone(self.native.handoff(descriptor, windowed=True))
+        self.assertFalse(self.native.handoff(descriptor))
+        self.play.assert_called_once_with(path, self.item, windowed=True)
+        self.item.setPath.assert_called_once_with(path)
+        self.item.setProperty.assert_any_call('StartOffset', '16')
+
+    def test_recordings_root_is_used_only_for_explicit_direct_file_preference(self):
+        root = '/mnt/fixture-recordings'
+        for method, value, expected in (('', root, ''), ('streaming', root, ''),
+                                        (None, root, ''), ('direct_file', '', ''),
+                                        ('direct_file', root, root)):
+            with self.subTest(method=method, value=value):
+                settings = Mock(side_effect={'recording_playback_method': method,
+                                             'recordings_root': value}.__getitem__)
+                ui = PlaybackUI(SimpleNamespace(get_setting=settings))
+                self.assertEqual(ui._recordings_root(), expected)
+                self.assertEqual(any(call.args == ('recordings_root',) for call in settings.call_args_list),
+                                 method == 'direct_file')
+
     def test_native_windowed_requires_literal_true(self):
         for flag in (True, False, 'true', 1):
             with self.subTest(flag=flag):

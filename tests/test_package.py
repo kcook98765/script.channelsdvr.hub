@@ -467,19 +467,29 @@ class PackageTests(unittest.TestCase):
         self.assertEqual(version.findtext("default"), "2026.08.07.0346")
         self.assertEqual(root.findtext(".//setting[@id='development_metadata_enabled']/default"), "false")
 
-    def test_windowed_playback_is_a_visible_boolean_opt_in(self):
+    def test_playback_settings_are_visible_and_safe_by_default(self):
         from channels_dvr.ui_text import IDS
         root = ET.parse(ADDON / 'resources/settings.xml').getroot()
         category = root.find(".//category[@id='playback']")
         self.assertEqual(category.get('label'), str(IDS['playback']))
-        settings = category.findall('./group/setting')
-        self.assertEqual({s.get('id') for s in settings}, {'playback_start_windowed'})
-        for setting in settings:
+        settings = {s.get('id'): s for s in category.findall('./group/setting')}
+        self.assertEqual(set(settings), {'playback_start_windowed', 'recording_playback_method', 'recordings_root'})
+        for setting in settings.values():
             self.assertEqual(setting.get('label'), str(IDS[setting.get('id')]))
-            self.assertEqual(setting.get('type'), 'boolean')
-            self.assertEqual(setting.findtext('default'), 'false')
             self.assertEqual(setting.findtext('level'), '0')
-            self.assertEqual(setting.find('control').get('type'), 'toggle')
+        windowed = settings['playback_start_windowed']
+        self.assertEqual(windowed.get('type'), 'boolean')
+        self.assertEqual(windowed.findtext('default'), 'false')
+        self.assertEqual(windowed.find('control').get('type'), 'toggle')
+        method = settings['recording_playback_method']
+        self.assertEqual(method.get('type'), 'string')
+        self.assertEqual(method.findtext('default'), 'streaming')
+        self.assertEqual([(n.get('label'), n.text) for n in method.findall('constraints/options/option')],
+                         [(str(IDS['recording_streaming']), 'streaming'),
+                          (str(IDS['recording_direct_file']), 'direct_file')])
+        root_setting = settings['recordings_root']
+        self.assertEqual(root_setting.findtext('default'), '')
+        self.assertEqual(root_setting.findtext('constraints/allowempty'), 'true')
 
     def test_combined_english_catalog_matches_all_active_localization_ids(self):
         from channels_dvr.ui_text import FALLBACK, IDS
@@ -649,8 +659,8 @@ class PackageTests(unittest.TestCase):
                 # Full-HD gallery captures are bounded separately; no broader asset exception.
                 screenshots = {ADDON / 'resources/screenshots' / (name + '.png')
                                for name in ('guide', 'dashboard', 'theme-preview', 'passes')}
-                # A narrow localization allowance covers Guide picker and cache labels.
-                special = {ADDON / 'resources/language/resource.language.en_gb/strings.po': 80 * 1024,
+                # A narrow localization allowance covers the visible settings and Guide labels.
+                special = {ADDON / 'resources/language/resource.language.en_gb/strings.po': 81 * 1024,
                            LIB / 'kodi_ui.py': 49 * 1024,
                            **dict.fromkeys(screenshots, 256 * 1024),
                            **dict.fromkeys(THEME_STILLS, 80 * 1024)}
