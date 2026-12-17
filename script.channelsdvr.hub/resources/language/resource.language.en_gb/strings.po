@@ -3898,3 +3898,7 @@ msgstr ""
 msgctxt "#31550"
 msgid "Apply or discard the pending condition before reviewing Save."
 msgstr ""
+
+msgctxt "#31551"
+msgid "Latest listing read (redacted)"
+msgstr ""

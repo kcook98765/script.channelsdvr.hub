@@ -1,5 +1,7 @@
 """Synthetic transport contracts only: explicit fakes, never sockets or Kodi."""
 
+from __future__ import annotations
+
 from email.message import Message
 import json
 import socket
@@ -13,6 +15,9 @@ from urllib.request import Request
 from channels_dvr.metadata_http import (
     ChannelsMetadataClient, MetadataError, _NoRedirect,
 )
+from channels_dvr.live_loader import _read_details
+from channels_dvr.metadata_repository import load_metadata
+from channels_dvr.normalization import DataState
 
 
 ORIGIN = "https://metadata.example"
@@ -121,6 +126,46 @@ class MetadataHttpTests(unittest.TestCase):
         self.assertEqual(str(caught.exception), code)
         self.assertTrue(caught.exception.__suppress_context__)
         return caught.exception
+
+    def test_redacted_listing_details_distinguish_status_from_each_resource(self):
+        private = 'private-source-token'
+        lineup = FakeResponse(json.dumps([dict(id='1', source_id=private,
+                                               number='1', name=private)]).encode('utf-8'))
+        cases = (
+            (FakeResponse(status=404), FakeResponse(status=501), DataState.UNSUPPORTED,
+             DataState.UNSUPPORTED, 'unsupported (HTTP 404)', 'unsupported (HTTP 501)'),
+            (FakeResponse(status=401), FakeResponse(status=403), DataState.OUTAGE,
+             DataState.OUTAGE, 'http_error (HTTP 401)', 'http_error (HTTP 403)'),
+            (URLError(private), FakeResponse(b'<form>login</form>', content_type='text/html'),
+             DataState.OUTAGE, DataState.MALFORMED, 'network_error', 'content_type (HTTP 200)'),
+            (FakeResponse(b'{}'), FakeResponse(b'[]'), DataState.MALFORMED,
+             DataState.MALFORMED, 'invalid_guide_shape', 'invalid_files_page'),
+        )
+        for guide, files, guide_state, files_state, guide_detail, files_detail in cases:
+            with self.subTest(guide=guide_detail, files=files_detail):
+                # The fake HTTP responses are single-use, including the lineup.
+                client, opener = self.client(status_response(version=VERSION),
+                                             FakeResponse(lineup.body), guide, files, FakeResponse(),
+                                             verified=False)
+                snapshot = load_metadata(client, time_s=1_800_000_000)
+                self.assertEqual((snapshot.events.state, snapshot.recordings.state),
+                                 (guide_state, files_state))
+                summary = _read_details(snapshot, client, None)
+                for evidence in ('verify_status: ok (HTTP 200)', guide_detail, files_detail,
+                                 f'events: {guide_state.value}', f'recordings: {files_state.value}'):
+                    self.assertIn(evidence, summary)
+                for secret in (private, ORIGIN, '<form>', 'sort=date_added'):
+                    self.assertNotIn(secret, summary)
+                self.assertEqual([urlsplit(request.full_url).path for request, _ in opener.calls],
+                                 ['/status', '/api/v1/channels', '/devices/ANY/guide',
+                                  '/dvr/files', '/api/v1/jobs'])
+                self.assertTrue(all(request.get_method() == 'GET' for request, _ in opener.calls))
+
+    def test_status_auth_failure_stops_listing_reads(self):
+        client, opener = self.client(FakeResponse(status=401), verified=False)
+        error = self.error('http_error', lambda: load_metadata(client, time_s=1_800_000_000))
+        self.assertEqual(_read_details(None, client, error.code), 'verify_status: http_error (HTTP 401)')
+        self.assertEqual(len(opener.calls), 1)
 
     def test_origin_rejects_unsafe_authorities(self) -> None:
         origins = ["", " ", "http://", "ftp://metadata.example", "https://user:secret@metadata.example",

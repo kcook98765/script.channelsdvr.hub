@@ -50,3 +50,18 @@ def status_text(w):
     elif not passed:
         body += '\n' + w.t('minimum_build_failed')
     return body + '\n\n' + w.t('minimum_build_policy')
+
+
+def read_details(w):
+    session = w._live_session
+    if (session is None or session.loading or w._guide_runtime._mode is not None
+            or w._development_blocked is not None or w.transient_demo_mode is True):
+        return ''
+    try:
+        if (w.get_setting('development_metadata_enabled') is not True
+                or w._saved_config() != w._development_config):
+            return ''
+    except (RuntimeError, AttributeError, TypeError, ValueError):
+        return ''
+    details = getattr(session, 'read_details', '')
+    return w.t('latest_listing_read') + '\n' + details if details else ''

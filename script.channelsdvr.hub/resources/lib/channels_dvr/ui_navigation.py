@@ -372,8 +372,9 @@ def _execute_workflow(w, gui, selected, origin):
         from .dvr_health import show
         show(w, gui)
     elif selected == 'connection.diagnostics':
-        from .build_status_ui import status_text
-        body = '\n\n'.join((status_text(w), w._artwork_ui.diagnostic_text(), w._playback_ui.diagnostic_text()))
+        from .build_status_ui import read_details, status_text
+        body = '\n\n'.join(filter(None, (status_text(w), read_details(w), w._artwork_ui.diagnostic_text(),
+                                         w._playback_ui.diagnostic_text())))
         dialog_for(w, gui).textviewer(w.t('connection_diagnostics'), body)
     elif selected == 'settings.preferences':
         settings(w)
@@ -481,7 +482,7 @@ def settings(w):
 
 
 def execute_connection(w, gui, selected):
-    from .build_status_ui import status_text
+    from .build_status_ui import read_details, status_text
     if selected == 'connection.configure':
         w._configure_development()
     elif selected == 'connection.connect':
@@ -526,9 +527,9 @@ def execute_connection(w, gui, selected):
             body += '\n\n' + artwork.diagnostic_text()
         body += '\n\n' + w._playback_ui.diagnostic_text()
         from .pass_ui import _programme_scope
+        body = '\n\n'.join(filter(None, (body, read_details(w), status_text(w), w.t('disconnect_help'))))
         _programme_scope(w.path, w.t('connection_status'),
-                          body + '\n\n' + status_text(w) + '\n\n' + w.t('disconnect_help'), w.strings,
-                          modal_owner=w)
+                          body, w.strings, modal_owner=w)
     elif selected == 'connection.disconnect':
         # Explicit connection action only. Demo never alters this saved preference.
         if w._addon is not None and not w._save_development(enabled=False):
