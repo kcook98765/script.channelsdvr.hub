@@ -1189,7 +1189,7 @@ class UITests(unittest.TestCase):
         self.results = [ManagerView('prepare_scoped', error='network')]
         self.ui.poll()
         self.assertEqual([operation for operation, _ in self.calls], ['prepare_scoped'])
-        self.assertEqual(self.shown, [FALLBACK['series_stopped']])
+        self.assertEqual(self.shown, [FALLBACK['dvr_pass_review_refresh']])
 
     def test_disconnect_before_result_revokes_ui(self):
         self.answers = [0]

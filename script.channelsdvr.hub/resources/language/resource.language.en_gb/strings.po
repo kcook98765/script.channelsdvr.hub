@@ -2239,6 +2239,14 @@ msgctxt "#30987"
 msgid "Intent cleared; not sent."
 msgstr ""
 
+msgctxt "#30998"
+msgid "Pass review unavailable. Check the DVR connection and refresh DVR data in Settings."
+msgstr ""
+
+msgctxt "#30999"
+msgid "Pass Studio is read-only on this DVR build. Use the Channels web pass editor."
+msgstr ""
+
 msgctxt "#30988"
 msgid "Scheduled recordings"
 msgstr ""
@@ -3039,6 +3047,10 @@ msgctxt "#30678"
 msgid "No matching teams in this DVR guide. Try another name."
 msgstr ""
 
+msgctxt "#30679"
+msgid "Use the Channels web pass editor to change this rule or choose a visible channel."
+msgstr ""
+
 msgctxt "#31255"
 msgid "Guide source"
 msgstr ""
@@ -3736,7 +3748,7 @@ msgid "Start another condition"
 msgstr ""
 
 msgctxt "#31494"
-msgid "Only the verified exact-title options can be saved here. Other changes are preview-only."
+msgid "Choose an exact title to review Save. Other rules are preview-only."
 msgstr ""
 
 msgctxt "#31495"
@@ -3929,4 +3941,16 @@ msgstr ""
 
 msgctxt "#31551"
 msgid "Latest listing read (redacted)"
+msgstr ""
+
+msgctxt "#31552"
+msgid "This condition already exists. Select it in the condition list to edit it."
+msgstr ""
+
+msgctxt "#31553"
+msgid "Change the exact title and apply it to review Save."
+msgstr ""
+
+msgctxt "#31554"
+msgid "Restore the original recording options to review Save."
 msgstr ""

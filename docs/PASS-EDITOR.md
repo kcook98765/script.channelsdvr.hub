@@ -7,6 +7,13 @@ verified rule and profile ownership. The existing worker verifies the build, per
 ownership and fresh rule, then seals the proposal for a separate default-No
 confirmation. It owns dispatch, readback and receipts.
 
+Pass Studio requires a fresh pass list on a supported DVR build. Kodi 19
+keeps pass editing read-only. After a verified Save, the Passes list refreshes
+and restores the initiating button if it is available for the same selection
+and you have stayed there. If a write may have landed but readback fails,
+focus returns to the Passes tab. Check **Settings → Maintenance → Pass status**
+before trying again.
+
 **Settings → Maintenance → Try pass editor** opens the local advanced
 workspace. Guide-based Series creation still starts from the Guide Record
 button. Use **Pass actions** on the selected pass to review signed padding.
@@ -90,15 +97,23 @@ padding and the recording limit, and a native switch for re-recording. The
 right pane shows estimates from the loaded Guide in a scrollable Kodi list.
 Applied edits clear the previous preview and refresh it automatically. The
 preview button also refreshes the estimate on demand.
+To change a condition that already exists, select it in the condition list.
 
 Advanced exact-title creation and editing use this same workspace. **Review
 save** is enabled in Recording rules for the existing, qualified exact-title
 scope after pending condition edits have been applied or discarded. Review
-save acts on the displayed draft. A queued click expires when that draft or
+save is one Down press from **Preview from loaded Guide** when enabled. Press
+Up from **Review save** to return to Preview. Review save acts on the displayed
+draft. A queued click expires when that draft or
 its controls change. The parent workflow requires permission, native review,
 default-No confirmation, and verified read-back. Additional comparisons and
 recording options remain draft-only; they do not expand the write contract.
 In Settings, Save is disabled for the entire draft.
+
+After a verified create, close the result to return to the refreshed **DVR →
+Passes** list. Choosing **No** at DVR confirmation returns to Passes without
+saving the proposal. Inside the editor, choosing **No** at the discard prompt
+keeps the draft open.
 
 ## Release preview scope
 

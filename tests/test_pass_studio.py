@@ -161,6 +161,18 @@ STYLE = {'textcolor', 'focusedcolor', 'disabledcolor', 'texture', 'texturefocus'
 
 
 class PassThemeTests(unittest.TestCase):
+    def test_workspace_preview_reaches_only_the_available_footer_action(self):
+        skins = (Path(__file__).resolve().parents[1] / 'script.channelsdvr.hub' /
+                 'resources' / 'skins' / 'Default' / '1080i')
+        for name in ('PassWorkspace.xml', 'PassWorkspaceContrast.xml'):
+            with self.subTest(skin=name):
+                controls = ET.parse(skins / name).getroot().find('controls')
+                self.assertEqual(controls.findtext("./control[@id='104']/onright"), '120')
+                preview = controls.find("./control[@id='120']")
+                self.assertEqual([(link.get('condition'), link.text) for link in preview.findall('ondown')],
+                                 [('Control.IsEnabled(110)', '110'), ('!Control.IsEnabled(110)', '111')])
+                self.assertEqual(controls.findtext("./control[@id='110']/onup"), '120')
+
     def test_workspace_can_leave_options_when_only_one_rule_row_is_visible(self):
         for name in ('PassWorkspace.xml', 'PassWorkspaceContrast.xml'):
             with self.subTest(layout=name):
