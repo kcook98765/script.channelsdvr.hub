@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from functools import partial
 from threading import Condition, Thread
 
 from .playback_descriptors import PlaybackDescriptor, PlaybackError, PlaybackSelection
 from .playback_http import PlaybackMetadataClient
+from .recording_files import probe_recording
 
 
 @dataclass(frozen=True)
@@ -15,6 +17,7 @@ class PlaybackResult:
     attempt: str
     descriptor: PlaybackDescriptor | None = None
     error: str | None = None
+    direct_fallback: bool = False
 
 
 class PlaybackWorker:
@@ -29,12 +32,12 @@ class PlaybackWorker:
         self._thread = Thread(target=self._run, name='channels-playback-metadata', daemon=True)
         self._thread.start()
 
-    def submit(self, selection, attempt):
+    def submit(self, selection, attempt, *, recordings_root=''):
         with self._condition:
             if self._closed:
                 return False
             self._current = attempt
-            self._pending = (selection, attempt)
+            self._pending = (selection, attempt, recordings_root)
             self._result = None
             self._condition.notify()
             return True
@@ -65,12 +68,23 @@ class PlaybackWorker:
                 if self._closed:
                     return
                 assert self._pending is not None
-                selection, attempt = self._pending
+                selection, attempt, root = self._pending
                 self._pending = None
             try:
-                client = self._factory(self.config, lambda: self._cancelled(attempt))
-                descriptor = client.prepare(selection, attempt)
-                result = PlaybackResult(selection, attempt, descriptor)
+                cancelled = partial(self._cancelled, attempt)
+                client = self._factory(self.config, cancelled)
+                direct = selection.kind == 'recording' and type(root) is str and bool(root)
+                path = None
+                if direct:
+                    descriptor = client.prepare(selection, attempt, include_recording_path=True)
+                    path = probe_recording(root, descriptor.recording_path, cancelled)
+                    descriptor = replace(descriptor, recording_path=None)
+                    if path is not None:
+                        url, mime = path
+                        descriptor = replace(descriptor, url=url, mime=mime, transport='native_file')
+                else:
+                    descriptor = client.prepare(selection, attempt)
+                result = PlaybackResult(selection, attempt, descriptor, direct_fallback=direct and path is None)
             except PlaybackError as exc:
                 result = PlaybackResult(selection, attempt, error=exc.code)
             except Exception:

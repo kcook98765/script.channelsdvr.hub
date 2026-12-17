@@ -2327,6 +2327,34 @@ msgctxt "#30717"
 msgid "Channels has no usable resume position for this recording. Nothing started. Choose Play to start from the beginning."
 msgstr ""
 
+msgctxt "#30718"
+msgid "Recording playback method"
+msgstr ""
+
+msgctxt "#30719"
+msgid "Streaming is the default. Choose Direct file after setting up a recordings mount on this device."
+msgstr ""
+
+msgctxt "#30720"
+msgid "Streaming"
+msgstr ""
+
+msgctxt "#30721"
+msgid "Direct file"
+msgstr ""
+
+msgctxt "#30722"
+msgid "Recordings root"
+msgstr ""
+
+msgctxt "#30723"
+msgid "Enter the local mount path on this device, such as /mnt/<recordings-share>. Keep share credentials in your operating system."
+msgstr ""
+
+msgctxt "#30724"
+msgid "Streaming this recording. Check the recordings root in Playback settings."
+msgstr ""
+
 msgctxt "#31024"
 msgid "Home"
 msgstr ""

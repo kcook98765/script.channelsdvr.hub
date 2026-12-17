@@ -9,8 +9,9 @@ from uuid import uuid4
 from .models import ChannelKey
 from .normalization import DataState
 from .pass_browser import display_text
-from .playback_descriptors import PlaybackSelection, LibraryRecording, LiveProviderScope, PlaybackError
-from .playback_worker import PlaybackWorker
+from .playback_descriptors import (PlaybackDescriptor, PlaybackSelection, LibraryRecording,
+                                   LiveProviderScope, PlaybackError)
+from .playback_worker import PlaybackResult, PlaybackWorker
 from .ui_modal import guarded_confirmation
 from .ui_text import text
 
@@ -130,6 +131,16 @@ class PlaybackUI:
         except (AttributeError, RuntimeError, TypeError, ValueError):
             return False
 
+    def _recordings_root(self):
+        try:
+            if self.window.get_setting('recording_playback_method') == 'direct_file':
+                root = self.window.get_setting('recordings_root')
+                if type(root) is str and root.strip():
+                    return root
+        except (AttributeError, RuntimeError, TypeError, ValueError):
+            pass
+        return ''
+
     def request(self, gui, *, resume=False):
         self.window._dispatcher.assert_owner()
         if not self.window._owns_playback_foreground():
@@ -150,7 +161,8 @@ class PlaybackUI:
         token = str(uuid4())
         # Include current view + exact snapshot lease; refresh/view changes revoke.
         context = (self.window.view, items, self.window._dispatcher.capture_playback_input())
-        if self.worker.submit(selection, token):
+        root = self._recordings_root() if selection.kind == 'recording' else ''
+        if self.worker.submit(selection, token, recordings_root=root):
             self._pending = (selection, token, context)
             self.state = 'preparing'
         else:
@@ -287,6 +299,10 @@ class PlaybackUI:
         result = self.worker.poll() if self.worker is not None else None
         if result is not None and pending is not None and self._current(pending):
             selection, token, _ = pending
+            if type(result) is not PlaybackResult:
+                self.cancel()
+                self.state = 'metadata_rejected'
+                return
             if result.attempt != token or result.selection != selection:
                 return
             descriptor = result.descriptor
@@ -296,7 +312,8 @@ class PlaybackUI:
                 key = 'resume_unavailable' if self.state == 'resume_unavailable' else 'play_failed'
                 gui.Dialog().ok(w.t('playback'), w.t(key))
                 return
-            if descriptor.selection != selection or descriptor.attempt != token:
+            if (type(descriptor) is not PlaybackDescriptor or descriptor.selection != selection
+                    or descriptor.attempt != token):
                 self.cancel()
                 self.state = 'metadata_rejected'
                 return
@@ -360,6 +377,13 @@ class PlaybackUI:
                     gui.Dialog().ok(w.t('playback'), w.t('play_failed'))
             finally:
                 w._dispatcher.cancel_playback_input(lease)
+            if (self.state == 'handoff' and selection.kind == 'recording'
+                    and result.direct_fallback is True):
+                try:
+                    gui.Dialog().notification(w.t('playback'), w.t('recording_direct_fallback'),
+                                              time=4500, sound=False)
+                except (AttributeError, RuntimeError, TypeError, ValueError):
+                    pass  # The stream was already handed off exactly once.
         if self.player is not None:
             for state in self.player.poll():
                 if self._pending is None and self.state != 'handoff_unknown':

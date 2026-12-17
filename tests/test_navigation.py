@@ -116,7 +116,7 @@ class NavigationTests(unittest.TestCase):
     def setUp(self):
         self.front = 10000
         self.native_dialog = 9999  # Omega WINDOW_INVALID: no active modal.
-        self.dialog = SimpleNamespace(select=Mock(return_value=-1), textviewer=Mock(), ok=Mock(),
+        self.dialog = SimpleNamespace(select=Mock(return_value=-1), textviewer=Mock(), ok=Mock(), notification=Mock(),
                                       input=Mock(return_value=''), yesno=Mock(return_value=False))
         self.gui = SimpleNamespace(WindowXML=WindowXML, WindowXMLDialog=WindowXML, ControlLabel=Control, ControlImage=Control, ControlButton=Control,
                                    getCurrentWindowId=lambda: self.front, Dialog=lambda: self.dialog, INPUT_ALPHANUM=0,
@@ -2326,6 +2326,64 @@ class NavigationTests(unittest.TestCase):
                                      for c in w._addon.getSettingBool.call_args_list), 1)
                 self.assertEqual(w.getFocusId(), focus)
                 self.assertIs(w._route, route)
+
+    def test_recording_method_is_opt_in_on_the_existing_play_button(self):
+        valid_root = '/mnt/fixture-recordings'
+        cases = (('', valid_root, ''), ('streaming', valid_root, ''),
+                 ('unknown', valid_root, ''), ('direct_file', '', ''),
+                 ('direct_file', valid_root, valid_root))
+        for method, root, expected in cases:
+            with self.subTest(method=method, root=root):
+                self.w = w = self.window()
+                worker, player, start = self.playback_fixture()
+                values = {'recording_playback_method': method, 'recordings_root': root}
+                w._addon.getSettingString = Mock(side_effect=lambda key: values.get(key, ''))
+                w.render()
+                self.assertEqual(w._chrome.capture(301).command, 'playback.play')
+                worker.submit.assert_not_called()
+                self.click(301)
+                worker.submit.assert_called_once()
+                self.assertEqual(worker.submit.call_args.kwargs, {'recordings_root': expected})
+                self.assertEqual(any(call.args == ('recordings_root',)
+                                     for call in w._addon.getSettingString.call_args_list),
+                                 method == 'direct_file')
+                self.assertFalse(worker.submit.call_args.args[0].resume)
+                descriptor = self.prepare_playback_result(
+                    worker, **({'url': expected + '/TV/fixture.mpg', 'transport': 'native_file'}
+                               if expected else {}))
+                w.process_pending()
+                w.process_pending()
+                player.handoff.assert_called_once()
+                start.assert_called_once_with(descriptor)
+                self.dialog.notification.assert_not_called()
+
+    def test_direct_file_fallback_notifies_only_after_one_admitted_stream(self):
+        worker, player, start = self.playback_fixture()
+        w = self.w
+        w._addon.getSettingString = lambda key: {
+            'recording_playback_method': 'direct_file', 'recordings_root': '/mnt/fixture'}.get(key, '')
+        self.click(301)
+        descriptor = self.prepare_playback_result(worker)
+        worker.poll.return_value = replace(worker.poll.return_value, direct_fallback=True)
+        w.process_pending()
+        w.process_pending()
+        player.handoff.assert_called_once()
+        start.assert_called_once_with(descriptor)
+        self.dialog.notification.assert_called_once_with(w.t('playback'), w.t('recording_direct_fallback'),
+                                                        time=4500, sound=False)
+
+    def test_live_play_never_reads_recording_playback_settings(self):
+        worker, _, _ = self.playback_fixture('Guide')
+        w = self.w
+        w._addon.getSettingString = Mock(side_effect=lambda key: {
+            'recording_playback_method': 'direct_file', 'recordings_root': '/mnt/fixture'}.get(key, ''))
+        self.click(CONTENT)
+        self.click(GUIDE_WATCH)
+        worker.submit.assert_called_once()
+        self.assertEqual(worker.submit.call_args.args[0].kind, 'live')
+        self.assertEqual(worker.submit.call_args.kwargs, {'recordings_root': ''})
+        self.assertTrue({'recording_playback_method', 'recordings_root'}.isdisjoint(
+            call.args[0] for call in w._addon.getSettingString.call_args_list))
 
     def test_guide_two_exact_mouse_hits_focus_details_for_the_clicked_airing(self):
         worker, player, _ = self.guide_pane_fixture()
