@@ -370,10 +370,9 @@ class ChannelsWindow(xbmcgui.WindowXML):
     def get_setting(self, key: str) -> str | bool:
         toggles = ('development_metadata_enabled', 'ShowDeveloperTools',
                    'playback_start_windowed', 'guide_local_library_match', 'hub_header_clock', 'hub_header_temperature', 'guide_match_sources', *WRITE_KEYS)
-        if key not in (*toggles, 'server_origin', 'server_expected_version',
-                       'recording_playback_method', 'recordings_root',
-                       'dashboard_refresh_minutes', 'guide_refresh_hours', 'guide_cache_days', 'hub_startup_view', 'hub_channel_preferences',
-                       'hub_theme', 'hub_guide_source', 'hub_guide_origin_labels'):
+        if key not in (*toggles, 'server_origin', 'server_expected_version', 'recording_playback_method',
+                       'recordings_root', 'dashboard_refresh_minutes', 'guide_refresh_hours', 'guide_cache_days',
+                       'hub_startup_view', 'hub_channel_preferences', 'hub_theme', 'hub_guide_source', 'hub_guide_origin_labels'):
             raise ValueError("Unknown owned setting")
         if self._addon is None:
             return key in ('hub_header_clock', 'guide_match_sources') if key in toggles else ""

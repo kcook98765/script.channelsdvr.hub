@@ -10,6 +10,7 @@ import runpy
 import sys
 from tempfile import TemporaryDirectory
 from threading import Event as Signal, get_ident
+from time import monotonic, sleep, time
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
@@ -390,6 +391,73 @@ class NavigationTests(unittest.TestCase):
                 patch.object(sys, 'argv', ['default.py']):
             runpy.run_path(str(ADDON / 'default.py'), run_name='__main__')
         self.assertEqual(opened[0].native_close, 1)
+
+    def test_kodi_entry_keeps_cold_recordings_when_guide_is_incomplete(self):
+        from test_metadata_repository import FakeClient, file_row, guide, page
+
+        config = DevelopmentConfig.from_address('192.0.2.10')
+        addon = SimpleNamespace(getAddonInfo=lambda _: str(ADDON),
+                               getSettingString=lambda key: config.origin if key == 'server_origin' else '',
+                               getSettingBool=lambda key: key == 'development_metadata_enabled')
+        case = self
+
+        class EntryWindow(self.adapter.ChannelsWindow):
+            def show(window):
+                opened.append(window)
+                case.front = 13017
+                window._metadata_loader._client_factory = lambda _: client
+                window._dashboard_ui.worker.request = case.forbidden('Dashboard transport')
+                window._recording_ui.request = case.forbidden('recording mutation')
+                window._playback_ui.request = case.forbidden('unsolicited playback')
+                window.onInit()
+
+        def drive(_wait):
+            self.w, = opened
+            session = self.w._live_session
+            if session is None or not session.read_details:
+                self.assertLess(monotonic(), deadline, 'Cold listing read did not complete')
+                sleep(.005)
+                return False
+            self.assertEqual(self.w.view, destination)
+            self.assertFalse(session.guide().can_browse)
+            self.assertIsNone(session.guide_origin)
+            self.assertIsNone(session.actual_version)
+            self.assertEqual(session.recordings().state, DataState.READY)
+            if destination == 'Guide':
+                self.assertIsNone(self.w.selected_indexed_event())
+                self.assertNotIn(GUIDE_WATCH, self.w._chrome.available())
+                self.enter('Recordings')
+            self.click(220)  # Recent recordings.
+            row, = self.w._rows()
+            self.assertEqual(self.w.library.recordings_by_row[row.id].id, 'cold-file')
+            self.settings_group('maintenance')
+            self.click(self.hits('row')[('connection.diagnostics',)])
+            _, details = self.dialog.textviewer.call_args.args
+            self.assertIn('Latest listing read (redacted)', details)
+            self.assertIn('events: partial', details)
+            self.assertIn('recordings: ready', details)
+            self.assertNotIn(config.origin, details)
+            return True
+
+        monitor = SimpleNamespace(abortRequested=lambda: False, waitForAbort=drive)
+        for destination in ('Guide', 'Recordings'):
+            with self.subTest(destination=destination):
+                client = FakeClient()
+                client.namespace = config.namespace
+                client.windows = [[guide('temporarily-unlisted', start=int(time()))]]
+                client.pages = [page(file_row('cold-file'), total=1)]
+                opened = []
+                deadline = monotonic() + 4
+                self.dialog.textviewer.reset_mock()
+                with patch.object(self.adapter, 'ChannelsWindow', EntryWindow), \
+                        patch.object(self.adapter.xbmc, 'Monitor', return_value=monitor, create=True), \
+                        patch.dict(sys.modules, {'xbmcaddon': SimpleNamespace(Addon=lambda _: addon),
+                                                 'channels_dvr.kodi_ui': self.adapter}), \
+                        patch.object(sys, 'path', sys.path.copy()), \
+                        patch.object(sys, 'argv', ['default.py', destination]):
+                    runpy.run_path(str(ADDON / 'default.py'), run_name='__main__')
+                self.dialog.textviewer.assert_called_once()
+                self.assertEqual(opened[0].native_close, 1)
 
     def pending_hub_startup(self, preference, *, explicit=None, saved=None, enabled=True, profile=None):
         config = DevelopmentConfig.from_address('192.0.2.10')
@@ -1096,8 +1164,8 @@ class NavigationTests(unittest.TestCase):
         self.seed()
         self.enter('Guide')
         w = self.w
-        with (patch.object(w, 'render', wraps=w.render) as render,
-              patch.object(w.guide, 'vertical', wraps=w.guide.vertical) as move):
+        with patch.object(w, 'render', wraps=w.render) as render, \
+                patch.object(w.guide, 'vertical', wraps=w.guide.vertical) as move:
             for action in (DOWN, DOWN, UP, DOWN):
                 self.post_action(action)
             w.process_pending()
@@ -1654,10 +1722,11 @@ class NavigationTests(unittest.TestCase):
         runtime.result = IndexResult(1, source, source, product)
         runtime.context = runtime._context(source)
         runtime.context.applied = True  # Metadata advanced while the old controller is still installed.
-        with (patch.object(type(runtime), 'ready', ready), patch.object(w, 'utc_now', return_value=now),
-              patch.object(w._metadata_loader, 'owns_result', return_value=True),
-              patch.object(w._metadata_loader, 'replace_display', return_value=object()),
-              patch.object(w._metadata_loader, 'commit_retirement')):
+        with patch.object(type(runtime), 'ready', ready), \
+                patch.object(w, 'utc_now', return_value=now), \
+                patch.object(w._metadata_loader, 'owns_result', return_value=True), \
+                patch.object(w._metadata_loader, 'replace_display', return_value=object()), \
+                patch.object(w._metadata_loader, 'commit_retirement'):
             self.assertFalse(runtime.ready)
             w.render()
             self.dialog.select.side_effect = lambda _, labels: labels.index(w.t('now'))
@@ -2489,7 +2558,7 @@ class NavigationTests(unittest.TestCase):
                 start.assert_called_once_with(descriptor)
                 self.dialog.notification.assert_not_called()
 
-    def test_direct_file_fallback_notifies_only_after_one_admitted_stream(self):
+    def test_direct_file_fallback_notifies_once_without_losing_fullscreen_return_focus(self):
         worker, player, start = self.playback_fixture()
         w = self.w
         w._addon.getSettingString = lambda key: {
@@ -2503,6 +2572,12 @@ class NavigationTests(unittest.TestCase):
         start.assert_called_once_with(descriptor)
         self.dialog.notification.assert_called_once_with(w.t('playback'), w.t('recording_direct_fallback'),
                                                         time=4500, sound=False)
+        w.focus_id = CONTENT  # Kodi resets the default focus on fullscreen return.
+        w.onInit()
+        w.process_pending()
+        self.assertEqual(w.getFocusId(), 301)
+        self.dialog.notification.assert_called_once()
+        player.handoff.assert_called_once()
 
     def test_live_play_never_reads_recording_playback_settings(self):
         worker, _, _ = self.playback_fixture('Guide')
@@ -4145,8 +4220,8 @@ class NavigationTests(unittest.TestCase):
         ui._current_config = lambda: config
         ui.pane_action = lambda _: RecordingAction('guide_cancel_rec', True, 'job')
         ui._get_worker = Mock()
-        with (patch('channels_dvr.recording_ui.review_pass_cancellation') as review,
-              patch('channels_dvr.recording_ui.dialog_for') as dialog):
+        with patch('channels_dvr.recording_ui.review_pass_cancellation') as review, \
+                patch('channels_dvr.recording_ui.dialog_for') as dialog:
             review.return_value = False
             ui.request_pass_check()
             review.assert_called_once()
@@ -4654,7 +4729,8 @@ class NavigationTests(unittest.TestCase):
             return model.result
 
         self.pass_studio_fixture(lambda _: self.fail('Legacy form must not open for exact title'))
-        with patch('channels_dvr.pass_studio_ui.open_workspace', side_effect=drive) as open_workspace, \
+        studio = sys.modules['channels_dvr.pass_studio_ui']
+        with patch.object(studio, 'open_workspace', side_effect=drive) as open_workspace, \
              patch('channels_dvr.series_manager_worker.SeriesManagerWorker', return_value=worker):
             w.onClick(308)
             w.process_pending()

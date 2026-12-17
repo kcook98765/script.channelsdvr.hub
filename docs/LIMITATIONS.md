@@ -1,5 +1,19 @@
 # Limitations and acceptance status
 
+## 0.4.5 Alpha
+
+- A verified first recording-file scan can populate Recordings while Guide is
+  incomplete. Guide still requires complete data and its existing checks for
+  actions. The exact cause of the forum reporter's Guide failure is unknown.
+- Direct file is opt-in and testing to date covers Linux with an OS-mounted
+  POSIX root. Kodi VFS URLs such as `smb://` and `nfs://`, and Windows drive or
+  UNC paths are unsupported. Streaming remains the default even with a root
+  set. Kodi owns commercial handling and reads a supported adjacent `.edl` file.
+- Passes stays read-only on Matrix. Supported Pass Studio writes on other lanes
+  require fresh review, explicit consent and provider readback.
+- Playback return focus is separate from playback completion. Background EOF,
+  real tuner behavior, Shield and real DVR writes remain unqualified.
+
 ## 0.3.1 ALPHA acceptance
 
 Kodi 21 Omega is the only supported distribution lane. Managed native tests

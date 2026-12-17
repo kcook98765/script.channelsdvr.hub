@@ -51,7 +51,7 @@ class PackageTests(unittest.TestCase):
         root = ET.parse(ADDON / "addon.xml").getroot()
         self.assertEqual(root.tag, "addon")
         self.assertEqual(root.get("id"), "script.channelsdvr.hub")
-        self.assertEqual(root.get("version"), "0.4.4")
+        self.assertEqual(root.get("version"), "0.4.5")
         self.assertEqual([(n.get("addon"), n.get("version")) for n in root.findall("requires/import")],
                          [("xbmc.python", "3.0.0")])
         entries = {n.get("point"): n for n in root.findall("extension")}
@@ -660,7 +660,7 @@ class PackageTests(unittest.TestCase):
                 screenshots = {ADDON / 'resources/screenshots' / (name + '.png')
                                for name in ('guide', 'dashboard', 'theme-preview', 'passes')}
                 # A narrow localization allowance covers Playback settings, Guide and Pass Studio labels.
-                special = {ADDON / 'resources/language/resource.language.en_gb/strings.po': 81 * 1024,
+                special = {ADDON / 'resources/language/resource.language.en_gb/strings.po': 82 * 1024,
                            LIB / 'kodi_ui.py': 49 * 1024,
                            **dict.fromkeys(screenshots, 256 * 1024),
                            **dict.fromkeys(THEME_STILLS, 80 * 1024)}
