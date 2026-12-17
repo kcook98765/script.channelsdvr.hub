@@ -209,11 +209,12 @@ class SeriesManagerUI:
             self._event = event
             self._queue(generation, 'prepare', event=event)
 
-    def new_scoped(self):
+    def new_scoped(self, *, dvr=None):
         generation = self._begin()
         if generation is None or not pass_allowed(self._write_allowed, CREATE):
             return False
 
+        self._dvr = dvr
         choice = self._new_choice(generation, 'pass_draft_family', ('pass_draft_team', 'pass_draft_advanced'))
         if choice is None:
             return False
@@ -390,7 +391,9 @@ class SeriesManagerUI:
         if type(result) is not ManagerView:
             return
         self._pending, self._confirmed = False, None
-        if dvr is not None:
+        scoped_review = (confirmed is None and result.error is None
+                         and result.operation in {'team_search', 'prepare_scoped'})
+        if dvr is not None and not scoped_review:
             if confirmed is not None:
                 if result.operation != confirmed:
                     result = ManagerView(confirmed, error='pending')
@@ -470,6 +473,8 @@ class SeriesManagerUI:
     def _error_key(error):
         return {'pending': 'dvr_series_pending', 'storage': 'profile_blocked', 'activity': 'series_activity',
                 'capacity': 'series_capacity', 'expired': 'error_expired',
+                'stale': 'dvr_pass_changed', 'source': 'dvr_pass_review_refresh',
+                'network': 'dvr_pass_review_refresh', 'unsupported': 'series_edit_unsupported',
                 'unchanged': 'series_name_unchanged',
                 'dvr_operation_disabled': 'dvr_operation_disabled'}.get(error, 'series_stopped')
 

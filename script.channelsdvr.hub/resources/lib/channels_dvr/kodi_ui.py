@@ -212,6 +212,9 @@ class ChannelsWindow(xbmcgui.WindowXML):
             elif not self._owns_input():
                 continue
             else:
+                self._chrome.playback_return = None
+                if self.view == 'DVR':
+                    self._dvr.note_input()
                 self._guide_runtime.note_input()
                 previous = self._hub_session.input_state()
                 if kind == 'guide_direction':
@@ -774,6 +777,8 @@ class ChannelsWindow(xbmcgui.WindowXML):
                 paint_source_notice(self)
             self._chrome.render(xbmcgui, tuple(self._hit_plan))
             self._render_memo.finish(self, xbmcgui)
+            if self.view == 'DVR':
+                self._dvr.restore_focus()
             self._guide_input.after_render(retained)
             self._paint_pending = False
         finally:

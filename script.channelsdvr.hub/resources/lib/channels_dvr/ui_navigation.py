@@ -87,9 +87,7 @@ def command_label(w, code):
     if code == 'dvr.cancel_recording':
         return label if view == 'DVR' and w._recording_ui.scheduled_cancel_job() is not None else None
     if code == 'dvr.new_pass':
-        from .pass_write_permissions import CREATE
-        return label if (view == 'DVR' and w._dvr.passes and not w._dvr.child
-                         and w._dvr.config() is not None and w.dvr_write_allowed(CREATE)) else None
+        return label if w._dvr.can_create() else None
     if code in ('dvr.manage', 'dvr.advanced', 'dvr.edit_pass'):
         if view != 'DVR' or not w._dvr.passes or w._dvr.child:
             return None
@@ -391,7 +389,7 @@ def _execute_workflow(w, gui, selected, origin):
         developer_menu(w, gui)
     elif selected == 'dvr.new_pass':
         if command_label(w, selected) is not None:
-            w._series_manager(gui).new_scoped()
+            w._dvr.request(w._series_manager(gui), create=True, origin=origin)
     elif selected == 'dvr.advanced':
         w._dvr.show(dialog_for(w, gui), advanced=True)
     elif selected == 'dvr.cancel_recording':
@@ -400,7 +398,9 @@ def _execute_workflow(w, gui, selected, origin):
         if selected == 'dvr.status' and w._recording_ui._current_config() is None:
             dialog_for(w, gui).ok(w.t('dvr_series_status'), w.t('connect_first'))
         else:
-            w._dvr.request(w._series_manager(gui), status=selected == 'dvr.status', edit=selected == 'dvr.edit_pass')
+            edit = selected == 'dvr.edit_pass'
+            w._dvr.request(w._series_manager(gui), status=selected == 'dvr.status', edit=edit,
+                           origin=origin if edit else None)
     elif selected == 'playback.resume':
         w._playback_ui.request(ModalGui(w, gui), resume=True)
     elif selected == 'playback.play':

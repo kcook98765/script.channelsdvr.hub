@@ -256,9 +256,9 @@ class SeriesManagerCommands:
         self.dispatch_possible = False
         try:
             return self._execute(operation, token=token, confirmed=confirmed, name=name, padding=padding)
-        except SeriesContractError:
+        except SeriesContractError as error:
             self.store.quarantine()
-            raise ManagerError('schema') from None
+            raise ManagerError('stale' if error.code == 'stale_reference' else 'schema') from None
         except ManagerError as error:
             if error.code in {'schema', 'stale', 'source'} and self.store.root.get('pending') is not None:
                 self.store.quarantine()

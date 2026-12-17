@@ -18,6 +18,7 @@ SLIDERS = {140: ('PaddingStart', SIGNED_PADDING), 141: ('PaddingEnd', SIGNED_PAD
 RERECORD = 143
 _INPUT_LIMIT = 16
 _PREVIEW_DELAY = .25
+DRAFT_ONLY_OPTIONS = ('PaddingStart', 'PaddingEnd', 'KeepOnly', 'KeepNum', 'Limit', 'Rerecord')
 
 
 class PassWorkspace:
@@ -41,7 +42,9 @@ class PassWorkspace:
         self.section, self.fields_page = 'rules', 0
         self.field, self.op = 'Title', 'IN' if form is None else 'EQ'
         self.value = form.match if form is not None else ''
-        self.chosen = -1
+        # The value row edits the existing Title immediately on entry.
+        self.chosen = next((i for i, (field, op, _) in enumerate(self.active_rule())
+                            if field == 'Title' and op == 'EQ'), -1)
         self._pending_rule = False
         self._queue = deque()
         self._input_lock = Lock()
@@ -67,10 +70,29 @@ class PassWorkspace:
 
     def set_notice(self, key=None):
         self.notice = self.t(key) if key else ''
-        status = ('pass_workspace_draft_only' if self.form is None else
-                  'pass_workspace_apply_first' if self._pending_rule else
-                  'pass_studio_review_notice' if self.proposal() is not None else 'pass_workspace_not_qualified')
-        self.label(209, self.notice or self.t(status))
+        self.label(209, self.notice or self.t(self._save_hint()))
+
+    def _options_changed(self, raw):
+        initial = self.initial.payload()
+        return any(raw[k] != initial[k] for k in DRAFT_ONLY_OPTIONS)
+
+    def _save_hint(self):
+        if self.form is None:
+            return 'pass_workspace_draft_only'
+        if not self.current():
+            return 'dvr_pass_review_refresh'
+        if not self._write_allowed():
+            return 'dvr_operation_disabled'
+        if self._pending_rule:
+            return 'pass_workspace_apply_first'
+        if self.proposal() is not None:
+            return 'pass_studio_review_notice'
+        raw = self.draft.payload()
+        if self._options_changed(raw):
+            return 'pass_workspace_restore_options'
+        if self.form.mode == 'edit' and self.draft == self.initial:
+            return 'pass_workspace_change_title'
+        return 'pass_workspace_not_qualified'
 
     def initialize(self):
         if self.initialized:
@@ -90,15 +112,17 @@ class PassWorkspace:
         raw = self.draft.payload()
         return [(field, op, value) for op in OPS for field, value in (raw.get(op) or {}).items()]
 
+    def _write_allowed(self):
+        return pass_allowed(self.w.dvr_write_allowed, CREATE if self.form.mode == 'create' else CHANGE)
+
     def proposal(self):
         """Project only the existing PassForm contract, never send a draft as a write."""
         base = self.form
-        if (base is None or self._pending_rule or self.section != 'rules' or not self.current()
-                or not pass_allowed(self.w.dvr_write_allowed, CREATE if base.mode == 'create' else CHANGE)):
+        if (base is None or self._pending_rule or self.section != 'rules'
+                or not self.current() or not self._write_allowed()):
             return None
-        raw, initial = self.draft.payload(), self.initial.payload()
-        if any(raw[k] != initial[k] for k in ('PaddingStart', 'PaddingEnd', 'KeepOnly',
-                                              'KeepNum', 'Limit', 'Rerecord')):
+        raw = self.draft.payload()
+        if self._options_changed(raw):
             return None
         try:
             conditions = self.draft.preview_conditions()
@@ -278,11 +302,15 @@ class PassWorkspace:
             self._pending_rule |= value != self.value
             self.value = value
         elif n == 4:
+            rows = self.active_rule()
+            if any(i != self.chosen and (field, op) == (self.field, self.op)
+                   for i, (field, op, _) in enumerate(rows)):
+                self.set_notice('pass_workspace_duplicate')
+                return
             raw = self.value.strip()
             value = raw.split(';') if self.op in ('IN','NI') else (
                     int(raw) if self.field in ('SeasonNumber','EpisodeNumber') else raw)
             draft = self.draft
-            rows = self.active_rule()
             if 0 <= self.chosen < len(rows):
                 old_field, old_op, _ = rows[self.chosen]
                 if (old_field, old_op) != (self.field, self.op):
@@ -408,6 +436,9 @@ class PassWorkspace:
                     self.click(control, offer=frame[2])
         if self.finished:
             return
+        if (self._frame is not None and self._frame[2] is not None
+                and (not self.current() or not self._write_allowed())):
+            self.paint()
         if self.config is not None and not self.current():
             self._preview_due = None
             stale = self.t('pass_draft_preview_stale')

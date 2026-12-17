@@ -166,11 +166,11 @@ class NavigationTests(unittest.TestCase):
         self.assertFalse(w._paint_pending)
 
     def test_pass_toolbar_offers_short_create_only_with_permission(self):
-        w = self.window('DVR')
-        w._dvr.tab = 'dvr.passes'
-        w._dvr.config = lambda: object()
-        w._dvr.manageable = lambda: None
+        workers, rows = self.connected_pass_fixture()
+        w = self.w
         w.dvr_write_allowed = lambda key: key == 'dvr_allow_pass_create'
+        self.assertNotIn(308, w._chrome.available())
+        self.pass_result(workers[-1], rows)
         self.assertEqual(w._chrome.available()[308], ('dvr.new_pass', 'series_new_short'))
         w.dvr_write_allowed = lambda _: False
         self.assertNotIn(308, w._chrome.available())
@@ -339,6 +339,57 @@ class NavigationTests(unittest.TestCase):
                 with patch.object(sys, 'argv', ['default.py', *arguments]):
                     runpy.run_path(str(ADDON / 'default.py'), run_name='__main__')
                 launch.assert_called_with(str(ADDON), addon, start_view=view)
+
+    def test_settings_entry_runs_owner_loop_and_restores_back_landings(self):
+        addon = SimpleNamespace(getAddonInfo=lambda _: str(ADDON), getSettingString=lambda _: '',
+                               getSettingBool=lambda _: False)
+        opened = []
+        inputs = iter(('launch', 'settings', 'move', 'enter', 'group', 'enter', 'group', 'dashboard', 'exit'))
+        case = self
+
+        class EntryWindow(self.adapter.ChannelsWindow):
+            def show(self):
+                opened.append(self)
+                case.front = 13017
+                self.onInit()
+
+        def drive(_wait):
+            w, = opened
+            phase = next(inputs)
+            if phase == 'launch':
+                self.assertEqual((w._route, w.getFocusId()), (Route('Dashboard'), 308))
+                w.onAction(SimpleNamespace(getId=lambda: UP))
+                w.onAction(SimpleNamespace(getId=lambda: LEFT))
+            elif phase == 'settings':
+                self.assertEqual((w._route, w.getFocusId()), (Route('Dashboard'), 205))
+                w.onClick(205)
+            elif phase == 'move':
+                self.assertEqual((w._route, w.getFocusId()), (Route('Settings'), CONTENT))
+                w.onAction(SimpleNamespace(getId=lambda: LEFT))
+                w.onAction(SimpleNamespace(getId=lambda: DOWN))
+            elif phase == 'enter':
+                self.assertEqual((w._route, w.getFocusId()), (Route('Settings'), CONTENT))
+                w.onClick(CONTENT)
+            elif phase == 'group':
+                self.assertEqual(w._route.settings_group, 'settings.maintenance')
+                w.onAction(SimpleNamespace(getId=lambda: NAV_BACK))
+            elif phase == 'dashboard':
+                self.assertEqual((w._route, w.getFocusId()), (Route('Settings'), CONTENT))
+                w.onAction(SimpleNamespace(getId=lambda: NAV_BACK))
+            elif phase == 'exit':
+                self.assertEqual((w._route, w.getFocusId()), (Route('Dashboard'), 205))
+                w.onAction(SimpleNamespace(getId=lambda: NAV_BACK))
+            return False
+
+        monitor = SimpleNamespace(abortRequested=lambda: False, waitForAbort=drive)
+        with patch.object(self.adapter, 'ChannelsWindow', EntryWindow), \
+                patch.object(self.adapter.xbmc, 'Monitor', return_value=monitor, create=True), \
+                patch.dict(sys.modules, {'xbmcaddon': SimpleNamespace(Addon=lambda _: addon),
+                                         'channels_dvr.kodi_ui': self.adapter}), \
+                patch.object(sys, 'path', sys.path.copy()), \
+                patch.object(sys, 'argv', ['default.py']):
+            runpy.run_path(str(ADDON / 'default.py'), run_name='__main__')
+        self.assertEqual(opened[0].native_close, 1)
 
     def pending_hub_startup(self, preference, *, explicit=None, saved=None, enabled=True, profile=None):
         config = DevelopmentConfig.from_address('192.0.2.10')
@@ -1915,6 +1966,36 @@ class NavigationTests(unittest.TestCase):
         w._playback_ui.request.assert_not_called()
         w._recording_ui.request.assert_not_called()
 
+    def test_recordings_search_back_falls_to_root_when_the_show_disappears(self):
+        repo = self.seed()
+        w = self.w
+        original = repo.recordings[0]
+        other = replace(original, id='same-title-file', show_id='different-show')
+        repo.recordings = (original,)
+        w.data_session = OfflineDataSession(repo, strings=w.strings)
+        self.enter('Recordings')
+        self.click(CONTENT)
+        self.click(CONTENT)
+        self.assertEqual(w.library.selected_recording(), original)
+        self.action(LEFT)
+        for _ in range(6):
+            if w.getFocusId() == 303:
+                break
+            self.action(RIGHT)
+        self.assertEqual(w.getFocusId(), 303)
+        self.click(303)
+        self.assertEqual(w._route, Route('Search', 'Recordings'))
+
+        repo.recordings = (other,)
+        w.data_session = OfflineDataSession(repo, strings=w.strings)
+        w.library.update(repo.recordings)
+        self.action(BACK)
+        self.assertEqual((w._route, w.library.depth, w.getFocusId()), (Route('Recordings'), 0, 303))
+        self.assertIsNone(w.library.selected_recording())
+        self.action(BACK)
+        self.assertEqual((w._route, w.getFocusId()), (Route('Dashboard'), 202))
+        w._playback_ui.request.assert_not_called()
+
     def test_recordings_tabs_and_local_controls_have_reachable_distinct_native_ids(self):
         self.seed()
         self.enter('Recordings')
@@ -2326,6 +2407,57 @@ class NavigationTests(unittest.TestCase):
                                      for c in w._addon.getSettingBool.call_args_list), 1)
                 self.assertEqual(w.getFocusId(), focus)
                 self.assertIs(w._route, route)
+                if value is True:
+                    w.focus_id = CONTENT
+                    w.onInit()
+                    w.process_pending()
+                    self.assertEqual(w.getFocusId(), CONTENT)
+
+    def test_fullscreen_recording_remembers_play_once_for_the_same_selection(self):
+        for intervening in ('none', 'input', 'snapshot'):
+            with self.subTest(intervening=intervening):
+                self.w = w = self.window()
+                worker, player, start = self.playback_fixture()
+                row = w.library.selected.id
+                self.click(301)
+                descriptor = self.prepare_playback_result(worker)
+                w.process_pending()
+                if intervening == 'input':
+                    self.action(LEFT)
+                elif intervening == 'snapshot':
+                    w._live_session._catalog_epoch = object()
+
+                # Native WindowXML reapplies its default focus before onInit.
+                w.focus_id = CONTENT
+                w.onInit()
+                w.process_pending()
+                self.assertEqual(w.library.selected.id, row)
+                self.assertEqual(w.getFocusId(), 301 if intervening == 'none' else CONTENT)
+                w.focus_id = CONTENT
+                w.onInit()
+                w.process_pending()
+                self.assertEqual(w.getFocusId(), CONTENT)
+                start.assert_called_once_with(descriptor)
+                player.handoff.assert_called_once()
+
+    def test_fullscreen_live_return_restores_watch_pane_on_same_airing(self):
+        worker, player, start = self.watch_live_fixture()
+        w = self.w
+        airing = w.guide.bookmark()
+        self.dialog.yesno.return_value = True
+        self.prepare_playback_result(worker)
+        w.process_pending()
+        self.assertEqual(worker.submit.call_count, 2)
+        descriptor = self.prepare_playback_result(worker)
+        w.process_pending()
+        w.focus_id = CONTENT
+        w.onInit()
+        w.process_pending()
+        self.assertEqual((w.getFocusId(), w.guide.bookmark()), (GUIDE_WATCH, airing))
+        self.action(NAV_BACK)
+        self.assertEqual((w.getFocusId(), w.guide.bookmark()), (CONTENT, airing))
+        start.assert_called_once_with(descriptor)
+        player.handoff.assert_called_once()
 
     def test_guide_two_exact_mouse_hits_focus_details_for_the_clicked_airing(self):
         worker, player, _ = self.guide_pane_fixture()
@@ -4343,6 +4475,38 @@ class NavigationTests(unittest.TestCase):
         for worker in workers:
             worker.submit.assert_called_once_with('browse')
 
+    def test_edit_return_restores_the_action_after_refresh_until_the_user_moves(self):
+        workers, rows = self.connected_pass_fixture()
+        w = self.w
+        w.dvr_write_allowed = lambda key: key == 'dvr_allow_pass_changes'
+        self.pass_result(workers[-1], rows)
+        manager = Mock()
+        with patch.object(w, '_series_manager', return_value=manager):
+            self.click(303)
+            row, _, finished = manager.request_dvr.call_args.args
+            finished(ManagerView('scope'))
+            w.process_pending()
+            self.assertEqual(w.getFocusId(), 231)
+            self.pass_result(workers[-1], rows[::-1])
+            self.assertEqual((w._dvr.selected().key, w.getFocusId()), (row.key, 303))
+
+            self.click(303)
+            _, _, finished = manager.request_dvr.call_args.args
+            finished(ManagerView('scope'))
+            w.process_pending()
+            self.action(LEFT)
+            self.assertEqual(w.getFocusId(), 230)
+            self.pass_result(workers[-1], rows)
+            self.assertEqual((w._dvr.selected().key, w.getFocusId()), (row.key, 230))
+
+            self.click(303)
+            _, _, finished = manager.request_dvr.call_args.args
+            w.focus_id = CONTENT  # Kodi may apply the XML default after closing a child.
+            finished(ManagerView('scope', error='pending'))
+            w.process_pending()
+            self.assertEqual((w._dvr.selected().key, w.getFocusId()), (row.key, 231))
+            self.assertNotIn(303, w._chrome.presented)
+
     def pass_studio_fixture(self, drive):
         from test_pass_studio import NOW, origin, snapshot
         from channels_dvr.pass_studio import LoadedGuide
@@ -4448,6 +4612,18 @@ class NavigationTests(unittest.TestCase):
         self.assertEqual(self.dialog.yesno.call_args.kwargs['defaultbutton'], 10)
         self.assertEqual(worker.submit.call_args.args, ('create',))
         self.assertEqual(worker.submit.call_args.kwargs, dict(token='sealed-create', confirmed=True))
+        worker.submit.reset_mock()
+        worker.poll.return_value = ManagerView('create')
+        with patch.object(w._series_ui, '_show', return_value=True) as show:
+            w.process_pending()
+        show.assert_called_once_with(w._series_ui._generation, w.t('dvr_series_verified'))
+        worker.submit.assert_not_called()  # Stay on Passes, without opening the manager list.
+        self.assertEqual((w._route, w.getFocusId()), (Route('DVR'), 308))
+        self.assertEqual(w._dvr.notice, 'dvr_series_verified')
+        w.process_pending()
+        self.assertNotIn(308, w._chrome.presented)
+        self.pass_result(workers[-1], rows)
+        self.assertEqual(w.getFocusId(), 308)
 
     def test_dvr_edit_pass_one_toggle_updates_preview_and_worker_owns_confirmation(self):
         workers, rows = self.connected_pass_fixture()
@@ -4624,6 +4800,75 @@ class NavigationTests(unittest.TestCase):
         model.post(SAVE)
         model.tick()
         self.assertIsNone(model.result)
+
+    def test_pass_workspace_explains_how_to_recover_the_same_title(self):
+        from channels_dvr.pass_studio import PassForm
+        from channels_dvr.pass_workspace_ui import PassWorkspace
+
+        w = self.w
+        w.dvr_write_allowed = lambda key: key == 'dvr_allow_pass_create'
+        model = PassWorkspace(Mock(), w, self.gui, object(), lambda: True, PassForm('advanced', 'create'))
+        model.initialize()
+        model.value = 'Fixture Games'
+        model.click(104)
+        original = model.draft
+        self.assertIsNotNone(model.proposal())
+        model.draft = original.options(PaddingStart=30)
+        self.assertIsNone(model.proposal())
+        self.assertEqual(model._save_hint(), 'pass_workspace_restore_options')
+        model.draft = original
+        self.assertEqual(model.proposal().match, 'Fixture Games')
+        model.op = 'IN'
+        model.click(104)
+        self.assertIsNone(model.proposal())
+        self.assertEqual(model._save_hint(), 'pass_workspace_not_qualified')
+        model.draft = original
+        self.assertEqual(model.proposal().match, 'Fixture Games')
+
+    def test_pass_workspace_editing_operator_replaces_original_title_only(self):
+        from channels_dvr.pass_studio import PassForm
+        from channels_dvr.pass_workspace_ui import PassWorkspace
+
+        w = self.w
+        w.dvr_write_allowed = lambda key: True
+        form = PassForm('advanced', 'edit', match='Fixture Games', new_only=True)
+        model = PassWorkspace(Mock(), w, self.gui, object(), lambda: True, form)
+        model.initialize()
+        self.assertEqual(model.active_rule()[model.chosen], ('Title', 'EQ', 'Fixture Games'))
+        model.click(102)
+        while model.op != 'IN':
+            model.click(102)
+        model.click(104)
+        conditions = model.draft.preview_conditions()
+        self.assertEqual(conditions['EQ'], {'Tags': 'New'})
+        self.assertEqual(conditions['IN'], {'Title': 'Fixture Games'})
+        self.assertIsNone(model.proposal())
+        self.assertEqual(model._save_hint(), 'pass_workspace_not_qualified')
+
+    def test_pass_workspace_duplicate_condition_keeps_the_existing_rule(self):
+        from channels_dvr.pass_studio import PassForm
+        from channels_dvr.pass_workspace_ui import PassWorkspace
+
+        w = self.w
+        w.dvr_write_allowed = lambda _: True
+        window = Mock()
+        model = PassWorkspace(window, w, self.gui, object(), lambda: True, PassForm('advanced', 'create'))
+        model.initialize()
+        model.value = 'Original fixture title'
+        model.click(104)
+        initial = model.draft
+        model.click(106)
+        self.dialog.input.return_value = 'Different fixture title'
+        model.click(103)
+        model.click(104)
+        self.assertEqual(model.draft, initial)
+        self.assertEqual(model.notice, w.t('pass_workspace_duplicate'))
+        self.assertIsNone(model.proposal())
+        for _ in model.active_rule():
+            model.click(100)
+            if model.field == 'Title':
+                break
+        self.assertEqual(model.proposal().match, 'Original fixture title')
 
     def test_pass_workspace_overflow_drops_queued_review(self):
         from channels_dvr.pass_studio import PassForm
@@ -4969,6 +5214,7 @@ class NavigationTests(unittest.TestCase):
     def test_pass_read_states_never_offer_controls_from_unsupported_or_old_data(self):
         workers, rows = self.connected_pass_fixture()
         w = self.w
+        w.dvr_write_allowed = lambda _: True
         for index, (error, state) in enumerate((('network', DataState.OUTAGE), ('source', DataState.UNSUPPORTED),
                                                ('schema', DataState.MALFORMED), (None, DataState.EMPTY))):
             workers[index].poll.return_value = ManagerView('browse', error=error, observed_at=w.utc_now())
@@ -4976,17 +5222,23 @@ class NavigationTests(unittest.TestCase):
             self.assertEqual(w._current_data().state, state)
             self.assertFalse(self.hits('row'))
             self.assertIsNone(command_label(w, 'dvr.manage'))
+            self.assertIsNone(command_label(w, 'dvr.new_pass'))
+            self.assertIsNone(command_label(w, 'dvr.edit_pass'))
             self.settings_refresh()
             self.assertTrue(w._current_data().loading)
         self.pass_result(workers[4], rows)
         stamp = w._current_data().updated_at
         self.assertIsNotNone(command_label(w, 'dvr.manage'))
+        self.assertIsNotNone(command_label(w, 'dvr.new_pass'))
+        self.assertIsNotNone(command_label(w, 'dvr.edit_pass'))
         w.focus_writes.clear()
         w.utc_now = lambda: stamp + 61
         w.process_pending()
         self.assertTrue(w._current_data().stale)
         self.assertTrue(self.hits('row'))
         self.assertIsNone(command_label(w, 'dvr.manage'))
+        self.assertIsNone(command_label(w, 'dvr.new_pass'))
+        self.assertIsNone(command_label(w, 'dvr.edit_pass'))
         self.assertEqual(w.focus_writes, [])
 
     def test_guide_more_never_offers_series_when_disconnected_or_in_demo(self):

@@ -209,6 +209,34 @@ class RecordingProgressTests(unittest.TestCase):
             second, _ = self.snapshot([row], [], namespace=namespace)
             self.assertIsNone(second.recordings.items[0].continue_position)
 
+    def test_local_history_does_not_restore_a_position_lost_in_fresh_progress(self):
+        from channels_dvr.hub_bookmarks import BookmarkScope, HubBookmarks, decode_bookmarks, encode_bookmarks
+        from channels_dvr.library import LibraryBrowser, recording_key
+
+        file = self.file('same', PlaybackTime=42)
+        first, _ = self.snapshot([file], [self.episode('same')])
+        saved, = first.recordings.items
+        source = BookmarkScope('alpha', '0' * 64)
+        key = recording_key(saved)
+        history = HubBookmarks(source, recordings_category='Continue', recording_selection=key)
+        raw = encode_bookmarks(history)
+        restored = decode_bookmarks(source, raw)
+        self.assertEqual(saved.continue_position, 68)
+        self.assertEqual(restored.matching_recording_row(source, [repr(key)]), repr(key))
+        for episode in (self.episode('same', playback_time='68'),
+                        self.episode('same', playback_time=900),
+                        self.episode('same', watched=True), self.episode('other')):
+            with self.subTest(episode=episode):
+                fresh, _ = self.snapshot([file], [episode])
+                browser = LibraryBrowser(fresh.recordings.items)
+                browser.set_mode('Continue')
+                self.assertEqual(browser.rows(), ())
+                self.assertIsNone(restored.matching_recording_row(source, (row.id for row in browser.rows())))
+                self.assertEqual(encode_bookmarks(restored), raw)
+                browser.set_mode('Recent')
+                self.assertEqual(browser.selected_recording().resume, 42)
+                self.assertIsNone(browser.selected_recording().continue_position)
+
 
 class MediaArtworkAdmissionTests(unittest.TestCase):
     def test_each_media_feed_retains_only_exact_accepted_artwork(self):

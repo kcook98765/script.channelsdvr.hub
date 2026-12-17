@@ -56,16 +56,12 @@ class WindowChrome:
         self.layout = object()
         self.hits = ContentHits(window)
         self.selection: ButtonActivation | None = None
+        self.playback_return: ButtonActivation | None = None
         self.dashboard_rail_origin = None
         self.reset_guide()
 
     def reset(self, *, resume=False):
-        self.memo.reset()
-        self.presented = MappingProxyType({})
-        self.selection = None
-        self.layout = object()
-        self.hits.clear()
-        self.dashboard_rail_origin = None
+        playback, self.playback_return = self.playback_return, None
         focus = None
         if resume:
             saved = getattr(self.w, '_video_info_return', None)
@@ -73,6 +69,16 @@ class WindowChrome:
             if saved is not None and saved[0] is self.w._route:
                 focus = saved[1]
                 self.w._guide_runtime.note_input()
+            elif playback is not None and playback.matches(
+                    self._activation(playback.control_id, playback.command, playback.label_key)):
+                focus = playback.control_id
+                self.w._guide_runtime.note_input()
+        self.memo.reset()
+        self.presented = MappingProxyType({})
+        self.selection = None
+        self.layout = object()
+        self.hits.clear()
+        self.dashboard_rail_origin = None
         self.reset_guide(focus)
         return focus
 

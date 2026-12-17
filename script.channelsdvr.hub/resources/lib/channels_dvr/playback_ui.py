@@ -348,8 +348,13 @@ class PlaybackUI:
                         and (selection.kind != 'live' or (type(consent) is _LiveConsent
                              and consent.binding is self._binding and self._clock() < consent.expires_at))
                         and w._dispatcher.commit_playback(lease))
-                outcome = self.player.handoff(descriptor, admit=admit,
-                                              windowed=self._preference('playback_start_windowed'))
+                windowed = self._preference('playback_start_windowed')
+                focus = w._chrome.capture(w._chrome.focus()) if not windowed else None
+                outcome = self.player.handoff(descriptor, admit=admit, windowed=windowed)
+                if outcome is True and focus is not None and focus.command == 'playback.play':
+                    # WindowXML reinitializes after Kodi returns from fullscreen.
+                    # Keep only the exact published action, for presentation on return.
+                    w._chrome.playback_return = focus
                 if outcome is True and selection.kind == 'live':
                     self._live_bookmark = (w._live_session, w._development_config, selection.identity)
                 self.state = ('handoff' if outcome is True else
