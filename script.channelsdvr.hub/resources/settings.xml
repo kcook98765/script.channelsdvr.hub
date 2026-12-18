@@ -252,6 +252,11 @@
           <constraints><allowempty>true</allowempty></constraints>
           <control type="edit" format="string"/>
         </setting>
+        <setting id="recordings_setup" type="action" label="30739" help="30740">
+          <level>0</level>
+          <data>RunScript($ID,setup-recordings)</data>
+          <control type="button" format="action"/>
+        </setting>
         <setting id="playback_start_windowed" type="boolean" label="30714">
           <level>0</level>
           <default>false</default>

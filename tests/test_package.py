@@ -473,7 +473,8 @@ class PackageTests(unittest.TestCase):
         category = root.find(".//category[@id='playback']")
         self.assertEqual(category.get('label'), str(IDS['playback']))
         settings = {s.get('id'): s for s in category.findall('./group/setting')}
-        self.assertEqual(set(settings), {'playback_start_windowed', 'recording_playback_method', 'recordings_root'})
+        self.assertEqual(set(settings), {'playback_start_windowed', 'recording_playback_method',
+                                         'recordings_root', 'recordings_setup'})
         for setting in settings.values():
             self.assertEqual(setting.get('label'), str(IDS[setting.get('id')]))
             self.assertEqual(setting.findtext('level'), '0')
@@ -488,8 +489,15 @@ class PackageTests(unittest.TestCase):
                          [(str(IDS['recording_streaming']), 'streaming'),
                           (str(IDS['recording_direct_file']), 'direct_file')])
         root_setting = settings['recordings_root']
+        self.assertEqual(root_setting.get('type'), 'string')
         self.assertEqual(root_setting.findtext('default'), '')
         self.assertEqual(root_setting.findtext('constraints/allowempty'), 'true')
+        self.assertEqual(root_setting.find('control').attrib, {'type': 'edit', 'format': 'string'})
+        setup = settings['recordings_setup']
+        self.assertEqual(setup.get('type'), 'action')
+        self.assertEqual(setup.findtext('data'), 'RunScript($ID,setup-recordings)')
+        self.assertEqual(setup.find('control').attrib, {'type': 'button', 'format': 'action'})
+        self.assertIsNone(setup.find('control/close'))
 
     def test_combined_english_catalog_matches_all_active_localization_ids(self):
         from channels_dvr.ui_text import FALLBACK, IDS
@@ -706,6 +714,8 @@ class PackageTests(unittest.TestCase):
                         self.assertIn(node.args[0].value, allowed)
                     elif path == LIB / 'list_layouts.py' and qualified == 'addon.setSettingString':
                         self.assertEqual(ast.unparse(node), "addon.setSettingString('hub_list_layouts', value)")
+                    elif path == LIB / 'recordings_setup.py' and qualified == 'addon.setSettingString':
+                        self.assertEqual(ast.unparse(node), "addon.setSettingString('recordings_root', path)")
                     elif path == LIB / 'playback_native.py' and qualified == 'player.play':
                         # Exactly the reviewed direct script adapter, not a global
                         # exemption for Player/play/resolvers/builtins elsewhere.

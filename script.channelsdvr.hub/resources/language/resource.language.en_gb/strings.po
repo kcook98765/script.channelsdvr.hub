@@ -1991,6 +1991,42 @@ msgctxt "#30738"
 msgid "Live playback handoff to Kodi could not be verified. Check Kodi’s player before trying again."
 msgstr ""
 
+msgctxt "#30739"
+msgid "Set up recordings folder…"
+msgstr ""
+
+msgctxt "#30740"
+msgid "Pick a mounted folder or a Kodi Videos source with a local POSIX path."
+msgstr ""
+
+msgctxt "#30741"
+msgid "Browse mounted folders"
+msgstr ""
+
+msgctxt "#30742"
+msgid "Choose a Kodi Videos source"
+msgstr ""
+
+msgctxt "#30744"
+msgid "No supported Kodi Videos sources. Browse to the mount or add it in Videos → Files → Add videos."
+msgstr ""
+
+msgctxt "#30745"
+msgid "Direct file needs a mounted POSIX folder such as /mnt/recordings. Use Streaming if this device cannot access one."
+msgstr ""
+
+msgctxt "#30746"
+msgid "Kodi could not list that folder. Check its mount and read permissions."
+msgstr ""
+
+msgctxt "#30747"
+msgid "Folder readable. Look for a Channels recording in Videos → Files. Select OK in Playback settings to save."
+msgstr ""
+
+msgctxt "#30748"
+msgid "Try again or enter the mounted path in Recordings root."
+msgstr ""
+
 msgctxt "#30900"
 msgid "Dashboard"
 msgstr ""
@@ -2412,7 +2448,7 @@ msgid "Recordings root"
 msgstr ""
 
 msgctxt "#30723"
-msgid "Enter the local mount path on this device, such as /mnt/<recordings-share>. Keep share credentials in your operating system."
+msgid "Browse or enter a mounted path such as /mnt/recordings. Keep share credentials in the operating system."
 msgstr ""
 
 msgctxt "#30724"
