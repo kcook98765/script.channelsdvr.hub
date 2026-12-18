@@ -49,6 +49,7 @@ def read_page(config, source, start, check):
 
 def adopt_archive(self, result, context):
     """Owner admission for browse-only data; never call LiveDataSession.apply."""
+    from .guide_cache_policy import scroll_relevant
     from .guide_index import matches_input
     from .live_loader import RetirementBundle
     w = self.window
@@ -63,8 +64,9 @@ def adopt_archive(self, result, context):
             and current is not None and current.days == result.archive.days
             and matches_input(page, src)):
         if context.viewport_scroll:
-            # A rapid reversal or burst may already have passed this result.
-            if src.horizon[0] <= w.guide.viewport < src.horizon[1]:
+            # Preserve a better current page after repeated input or reversal.
+            if scroll_relevant(w.guide, src.horizon,
+                               dense=len(result.archive.channels) >= COMPACT_ARCHIVE_MIN_CHANNELS):
                 return self._adopt(result, page, src)
         else:
             anchor = self._staged_anchor(context, src.horizon)

@@ -1541,6 +1541,81 @@ class NavigationTests(unittest.TestCase):
         self.assertEqual(w.guide.viewport,end-3600)
         self.assertIsNone(w.guide.selected_event())
 
+    def test_dense_guide_owner_drains_busy_scroll_then_requests_only_latest_view(self):
+        self.w, publish, stations = self.source_filter_window({'server_origin': '192.0.2.10'})
+        w = self.w
+        publish(stations)
+        g, rt = w.guide, w._guide_runtime
+        start, end = g.repository.horizon
+        rt.poll = type(rt).poll.__get__(rt)
+        rt.prepare = Mock()
+        rt.automatic_refresh = Mock()
+        w._chrome.initialize_focus(CONTENT)
+        w._request_live.reset_mock()
+        cursor = g.selection.anchor
+
+        def hold_request(anchor, **kwargs):
+            rt.context = rt._context(MetadataSubmission(2, 2, w._live_session.incarnation, object(), 0))
+
+        with patch('channels_dvr.guide_cache_policy.time_range', return_value=(start, end+86400)), \
+                patch('channels_dvr.guide_cache_policy.COMPACT_ARCHIVE_MIN_CHANNELS', 2), \
+                patch.object(rt, 'request', side_effect=hold_request) as requested:
+            for action in (RIGHT, RIGHT, LEFT, RIGHT):
+                self.post_action(action)
+            w.process_pending()
+            self.assertEqual((g.viewport, g.selection.anchor), (start+3600, cursor+3600))
+            requested.assert_called_once_with(start+1800, focus=cursor+1800,
+                                              background=True, prefer_cache=True, scroll=True)
+            rt.context = None  # Borrowed stale job retired; no old command is replayed.
+            w.process_pending()
+            self.assertEqual(requested.call_count, 2)
+            requested.assert_called_with(start+3600, focus=cursor+3600,
+                                         background=True, prefer_cache=True, scroll=True)
+            self.assertEqual((g.viewport, g.selection.anchor, w.getFocusId()),
+                             (start+3600, cursor+3600, CONTENT))
+        w._request_live.assert_not_called()
+        w._playback_ui.request.assert_not_called()
+
+    def test_cached_scroll_adoption_rejects_regression_and_keeps_the_live_session(self):
+        from channels_dvr.guide_archive_page import ArchiveSource
+
+        self.w, publish, stations = self.source_filter_window({'server_origin': '192.0.2.10'})
+        w = self.w
+        publish(stations)
+        g, rt, live = w.guide, w._guide_runtime, w._live_session
+        start, end = g.repository.horizon
+        viewport = start+1800
+        g.restore_slot(viewport, viewport+60)
+        g.timeline_limit = end+86400
+        previous = g.bookmark()
+        archive = ArchiveSource('/tmp/synthetic', live.actual_version, w.repository.channels, start, 3, True)
+
+        def deliver(horizon):
+            ident = object()
+            receipt = MetadataSubmission(2, 2, live.incarnation, ident, 0)
+            events = tuple(Event('preview', c.key, horizon[0], horizon[1], c.name) for c in stations)
+            src = IndexInput(events, archive.channels, w._development_config.namespace,
+                             archive.version, horizon, start, 2, ident, live.incarnation)
+            rt.context = rt._context(receipt)
+            rt.context.viewport_scroll = True
+            rt.context.archive = archive
+            rt.result = IndexedLoadResult(2, horizon[0], 4, None, None, work_generation=2,
+                receipt=receipt, index_source=src, index_product=build_index(src), archive=archive)
+            return rt._consume()
+
+        with patch.object(rt, '_archive_source', return_value=archive):
+            self.assertFalse(deliver((start-1800, end-1800)))
+            self.assertIs(w.guide, g)
+            self.assertEqual(w.guide.bookmark(), previous)
+            self.assertIsNone(rt.result)
+            self.assertIsNone(rt.context)
+            self.assertTrue(deliver((viewport, viewport+7200)))
+        self.assertTrue(rt.cached_display)
+        self.assertIs(w._live_session, live)
+        self.assertEqual(live._generation, 1)
+        self.assertEqual((w.guide.viewport, w.guide.selection.anchor), (viewport, viewport+60))
+        self.assertFalse(rt.selected())
+
     def test_guide_source_picker_preserves_focus_collection_and_time_across_reopen(self):
         prefs = {'server_origin': '192.0.2.10'}
         self.w, publish, stations = self.source_filter_window(prefs)
