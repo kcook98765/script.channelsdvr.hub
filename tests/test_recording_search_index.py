@@ -191,6 +191,25 @@ class FullRecordingIndexTests(TestCase):
         result = self.wait(index)
         self.assertEqual((result.items, result.status, result.stale), ((), 'changed', True))
 
+    def test_seen_only_and_in_page_duplicate_identities_are_both_quarantined(self):
+        provider = Provider(650)
+        malformed = {'ID': '0', 'CreatedAt': NOW}
+        repeated = {'ID': '350', 'CreatedAt': NOW, 'Airing': {'Title': 'Same duplicate'}}
+        provider.override.update({
+            0: malformed,
+            100: {'ID': '0', 'CreatedAt': NOW, 'Airing': {'Title': 'Previously invalid'}},
+            350: repeated,
+            399: repeated,
+        })
+        index = self.new(provider)
+        index.request(config(), BUILD, 'synthetic')
+        result = self.wait(index)
+        self.assertEqual((result.indexed, result.total, result.complete, result.status),
+                         (646, 650, False, 'partial'))
+        with sqlite3.connect(self.path) as db:
+            saved = db.execute("SELECT COUNT(*) FROM index_recordings WHERE id IN ('0','350')").fetchone()
+        self.assertEqual(saved, (0,))
+
     def test_new_query_during_scan_does_not_restart_and_switch_fences_receipts(self):
         provider = Provider(310)
         entered, release = Event(), Event()

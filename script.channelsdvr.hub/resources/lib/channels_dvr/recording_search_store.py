@@ -11,6 +11,7 @@ CACHE_NAME = 'recording-search-v1.sqlite3'
 MAX_BYTES = 64 * 1024 * 1024
 MAX_ROWS = 50000
 RESULT_LIMIT = 100
+_WRITE_PAGE_LIMIT = 100
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS index_control (
     id INTEGER PRIMARY KEY CHECK(id=1),
@@ -104,29 +105,43 @@ class RecordingSearchStore:
         return control
 
     def append(self, bank, token, entries):
-        """Insert one validated page. Duplicate IDs remove either occurrence."""
-        added = removed = 0
+        """Stage one validated page, quarantining every occurrence of duplicate IDs."""
+        # Normalize the bounded provider page before taking the SQLite writer
+        # lock. Keep seen-only IDs even when their metadata could not be saved.
+        page = {}
         invalid = False
+        for position, (identity, row) in enumerate(entries):
+            if position >= _WRITE_PAGE_LIMIT:
+                raise ValueError('recording index write page is oversized')
+            if identity is None:
+                invalid = True
+                continue
+            if identity in page:
+                row = None
+            invalid |= row is None
+            page[identity] = row
+
         with self.db:
             self.db.execute('BEGIN IMMEDIATE')
             self._assert_writer(bank, token)
-            for identity, row in entries:
-                if identity is None:
-                    invalid = True
-                    continue
-                first = self.db.execute(
-                    'INSERT OR IGNORE INTO index_seen VALUES(?,?)', (bank, identity)).rowcount
-                if not first:
-                    invalid = True
-                    removed += self.db.execute(
-                        'DELETE FROM index_recordings WHERE bank=? AND id=?', (bank, identity)).rowcount
-                elif row is None:
-                    invalid = True
-                else:
-                    self.db.execute('INSERT INTO index_recordings VALUES(?,?,?,?,?,?,?,?,?,?)',
-                                    (bank, identity, *row))
-                    added += 1
-        return added - removed, invalid
+            if not page:
+                return 0, invalid
+            args = ','.join('?' for _ in page)
+            existing = tuple(i for (i,) in self.db.execute(
+                f'SELECT id FROM index_seen WHERE bank=? AND id IN ({args})', (bank, *page)))
+            old = set(existing)
+            fresh = tuple((i, row) for i, row in page.items() if i not in old)
+            self.db.executemany('INSERT INTO index_seen VALUES(?,?)',
+                                ((bank, i) for i, _ in fresh))
+            added = self.db.executemany('INSERT INTO index_recordings VALUES(?,?,?,?,?,?,?,?,?,?)',
+                                        ((bank, i, *row) for i, row in fresh if row is not None)).rowcount
+            removed = 0
+            if existing:
+                duplicate_args = ','.join('?' for _ in existing)
+                removed = self.db.execute(
+                    f'DELETE FROM index_recordings WHERE bank=? AND id IN ({duplicate_args})',
+                    (bank, *existing)).rowcount
+        return added - removed, bool(invalid or existing)
 
     def freeze(self, bank, token, scope, indexed, total, complete, limited, observed, *, publish, check):
         """Promote complete or usable partial stage. Never downgrade good same-scope data."""
