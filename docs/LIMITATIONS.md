@@ -1,5 +1,30 @@
 # Limitations and acceptance status
 
+## Large recording libraries (local #55 candidate)
+
+- Recordings starts with up to 1,600 validated entries (or fewer when a read
+  fails or the 3-second soft scan deadline stops further page requests). Guide
+  and scheduled jobs are requested first. An in-flight request can finish
+  after the deadline.
+- In Recordings, **Load older** appears when Hub can validate the current
+  newest-first prefix. Each press can add up to 300, to a 5,000-entry session
+  limit. **Stop loading**, leaving Recordings, a refresh or changing servers
+  makes the in-flight result obsolete. Read-only pagination does not change
+  any recordings on the DVR.
+- A partial list says how many recordings were validated; the server total
+  appears only when confirmed by the pages read. Partial results are for
+  browsing. Playback and resume keep their existing qualification rules.
+  An incomplete refresh does not replace a previous complete list.
+- Channels offset paging does not promise an atomic snapshot. Load older
+  rejects duplicate IDs, inconsistent totals or shifted head/tail anchors;
+  it cannot detect every concurrent change in an unscanned range. Artwork or
+  resume positions for any added rows may be unavailable until a regular
+  complete refresh; continuation does not perform a new progress join.
+- Recordings metadata stays in Hub memory. There is no disk cache for recording
+  titles, artwork references or other metadata. A disk cache would need a
+  separate plan for DVR/installation identity, stale reads, bounded storage
+  and privacy; Kodi's existing Guide cache is unchanged.
+
 ## 0.4.5 Alpha
 
 - A verified first recording-file scan can populate Recordings while Guide is

@@ -154,3 +154,24 @@ class OlderRecordingTests(TestCase):
         self.client.files_page = fail
         with self.assertRaises(MetadataError):
             extend(self.client, '1.0', self.prefix, len(self.rows), self.cancel)
+
+    def test_owner_stop_and_server_switch_discard_pending_result(self):
+        from channels_dvr.recordings_older import OlderRecordings
+        from types import SimpleNamespace
+        received = []
+        session = SimpleNamespace(
+            recordings_cursor=lambda: ('1.0', len(self.rows), self.prefix),
+            accept_older_recordings=lambda *args: received.append(args))
+        window = SimpleNamespace(view='Recordings', _live_session=session,
+                                 _development_config='a', _development_blocked=None,
+                                 _clear_search_cache=lambda: None)
+        ctrl = OlderRecordings(window)
+        self.assertEqual(ctrl.label(), 'recordings_load_older')
+        for stop in (lambda: ctrl.action(), lambda: setattr(window, '_development_config', 'b')):
+            ctrl.thread, ctrl.cancel, ctrl.intent = object(), type(self.cancel)(), ctrl._current()
+            self.assertEqual(ctrl.label(), 'recordings_stop_older')
+            stop()
+            ctrl.results.put(('', ('unexpected',)))
+            self.assertTrue(ctrl.poll())
+            self.assertEqual(received, [])
+            self.assertIsNone(ctrl.thread)
