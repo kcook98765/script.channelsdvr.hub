@@ -384,6 +384,12 @@ If that read is still pending, the current Guide stays in place and one
 Right press at the boundary is remembered. If the DVR cannot supply the wider window within the
 read limits, Hub falls back to its shorter Guide window.
 
+In **Settings → Add-on preferences → Hub**, **Show sync progress** is on by
+default. The status line reports active Guide, Recordings, or recording-index
+work where it applies. Counts are shown when Hub can measure them. Turn the
+setting off to hide active progress without hiding failures, stale results, or
+incomplete coverage. It does not cancel syncing.
+
 In Kodi's add-on settings under **Hub**, **Guide refresh** defaults to daily.
 Automatic refresh runs while Hub is open and idle. It keeps the previous Guide
 if the background read fails. **Refresh listings** remains available in Hub's

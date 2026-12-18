@@ -1,5 +1,18 @@
 # Limitations and acceptance status
 
+## Large channel lineups
+
+- Initial Guide acquisition, validation and indexing do more work as the
+  channel count and programme density grow. Once the Guide is loaded, it
+  renders a visible slice; it does not draw every channel on every move.
+- The initial Guide uses short time windows. Wider reads may exceed the 4 MiB
+  per-response limit or the separate 24,000-event day budget even though
+  short windows work. Hub keeps or falls back to verified shorter coverage;
+  the limits are not a maximum count of channels. Filtering in the Hub Guide
+  changes its local view, not how many rows the server returns.
+- The optional sync-progress display does not change what Hub downloads or
+  verifies. Hiding active progress leaves coverage and failure warnings visible.
+
 ## Large recording libraries (local #55 candidate)
 
 - Libraries reporting 5,000 recordings or fewer start with up to 1,600 validated
