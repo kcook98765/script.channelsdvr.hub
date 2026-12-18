@@ -139,6 +139,12 @@ def collect_recordings(client: MetadataClient, *, page_size: int = 100,
         page = dto.files_page(payload, client.namespace, art=art)
         _warnings(warnings, page.warnings)
         counts["invalid_rows"] += dict(page.counts).get("invalid_rows", 0)
+        # An all-conflict page can be malformed while still identifying prior
+        # rows that no longer have a trustworthy identity.
+        page_rejected = getattr(page, 'rejected_ids', ())
+        rejected.update(page_rejected)
+        for identity in page_rejected:
+            records.pop((client.namespace, 'unknown', identity), None)
         if page.state == DataState.MALFORMED:
             state = DataState.PARTIAL if records else DataState.MALFORMED
             break
@@ -146,10 +152,6 @@ def collect_recordings(client: MetadataClient, *, page_size: int = 100,
         if total is None:
             total = reported
             counts["total"] = total
-        page_rejected = getattr(page, 'rejected_ids', ())
-        rejected.update(page_rejected)
-        for identity in page_rejected:
-            records.pop((client.namespace, 'unknown', identity), None)
         added = 0
         for item in page.items:
             if item.id in rejected:
