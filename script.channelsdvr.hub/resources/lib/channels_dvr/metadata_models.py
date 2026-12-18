@@ -505,7 +505,8 @@ def files_page(payload: object, namespace: str, *, art: ArtBuilder | None = None
                 recording.namespace, recording.provenance, recording.id))))
     counts["recordings"] = len(recordings)
     result = _batch(list(recordings.values()), counts, warnings, partial=partial)
-    return (_RecordingPage(result.items, result.state, result.warnings, result.counts, frozenset(rejected))
+    return (_RecordingPage(result.items, result.state, result.warnings, result.counts,
+                           rejected_ids=frozenset(rejected))
             if rejected else result)
 
 
