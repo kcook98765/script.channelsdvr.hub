@@ -573,6 +573,20 @@ class MetadataRepositoryTests(unittest.TestCase):
                          [("guide", NOW + i * 1800, 1800) for i in range(4)])
         self.assertEqual(snapshot.horizon, (NOW, NOW + 7200))
 
+    def test_progress_counts_do_not_advance_for_failed_windows_or_pages(self):
+        client = self.client
+        client.windows = [[guide()], MetadataError('network_error')]
+        client.pages = [page(file_row('first'), total=5), page(file_row('second'), total=5),
+                        MetadataError('network_error')]
+        measurements = []
+        snapshot = load_metadata(client, time_s=NOW, guide_windows=4, page_size=1,
+                                 progress=lambda *args: measurements.append(args))
+        self.assertEqual(measurements, [
+            ('live_loading',), ('sync_guide_count', 0, 4), ('sync_guide_count', 1, 4),
+            ('sync_recordings',), ('sync_recordings_count', 1), ('sync_recordings_count', 2)])
+        self.assertEqual(snapshot.recordings.state, DataState.PARTIAL)
+        self.assertEqual(snapshot.events.state, DataState.PARTIAL)
+
     def test_guide_failure_stops_sequence_and_resources_are_independent(self) -> None:
         for failure, expected in ((MetadataError("unsupported"), DataState.UNSUPPORTED),
                                   (MetadataError("network_error"), DataState.OUTAGE),

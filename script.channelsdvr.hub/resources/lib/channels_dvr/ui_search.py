@@ -16,6 +16,7 @@ from .search_projection import (MAX_LISTING_RECORDS, GuideScope, GuideSnapshot, 
                                 ListingCoverage, PassEntry, PassId, ProgrammeId, RecordingId,
                                 ScheduledId, SearchCategory, SearchHit, project_search)
 from .session import Presentation
+from .sync_status import enabled
 from .ui_recording_index import RecordingIndexUI
 from .ui_menu import command, group_label, select
 from .ui_modal import dialog_for, modal_input
@@ -346,7 +347,7 @@ class SearchUI:
         for group in page.groups:
             c = group.coverage
             states = [key for flag, key in ((not group.has_snapshot and not (compact and c.unavailable), 'cache_none'),
-                      (c.loading, 'live_loading'), (c.stale, 'dashboard_stale'),
+                      (c.loading and (self._shown_record_index is None or enabled(w)), 'live_loading'), (c.stale, 'dashboard_stale'),
                       (c.partial, 'search_partial'), (c.unavailable, 'unavailable'),
                       (c.capped, 'search_capped'), (group.truncated, 'truncated')) if flag]
             if group.has_snapshot:

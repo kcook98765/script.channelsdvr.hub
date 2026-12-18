@@ -4062,3 +4062,31 @@ msgstr ""
 msgctxt "#31932"
 msgid "Current page only"
 msgstr ""
+
+msgctxt "#31940"
+msgid "Show sync progress"
+msgstr ""
+
+msgctxt "#31941"
+msgid "Show activity while Hub reads listings. Coverage and errors stay visible."
+msgstr ""
+
+msgctxt "#31942"
+msgid "Guide: {count}/{total} windows checked"
+msgstr ""
+
+msgctxt "#31943"
+msgid "Preparing saved Guide listings…"
+msgstr ""
+
+msgctxt "#31944"
+msgid "Reading recordings…"
+msgstr ""
+
+msgctxt "#31945"
+msgid "Reading latest recordings: {count} checked"
+msgstr ""
+
+msgctxt "#31946"
+msgid "Reading recordings: {count}/{total} checked"
+msgstr ""

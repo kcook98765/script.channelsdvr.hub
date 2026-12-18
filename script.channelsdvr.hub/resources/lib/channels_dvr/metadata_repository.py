@@ -95,7 +95,8 @@ def _batch(items: tuple[T, ...], state: DataState, warnings: list[str],
 
 
 def collect_recordings(client: MetadataClient, *, page_size: int = 100,
-                       max_pages: int = 4, art: ArtBuilder | None = None) -> MetadataBatch[Recording]:
+                       max_pages: int = 4, art: ArtBuilder | None = None,
+                       progress=lambda *args: None) -> MetadataBatch[Recording]:
     """Scan at most 1600 raw rows; advance offsets by raw, not deduplicated, rows.
 
     pages counts attempted reads, total is the first valid reported total, and
@@ -187,6 +188,7 @@ def collect_recordings(client: MetadataClient, *, page_size: int = 100,
             warnings.append("files_no_progress")
             break
         offset += len(rows)
+        progress('sync_recordings_count', len(records))
         if offset > total:
             warnings.append("files_total_mismatch")
             break
@@ -245,7 +247,8 @@ def _join_progress(client: MetadataClient, batch: MetadataBatch[Recording]) -> M
 
 def _guide(client: MetadataClient, all_channels: MetadataBatch[Channel],
            visible: MetadataBatch[Channel], time_s: int,
-            windows: int, art: ArtBuilder | None = None) -> MetadataBatch[Event]:
+            windows: int, art: ArtBuilder | None = None,
+            progress=lambda *args: None) -> MetadataBatch[Event]:
     starts, duration = guide_batches(time_s, windows)
     counts = dict(requested_windows=len(starts), completed_windows=0, rows=0,
                   events=0, visible_filtered=0, duplicates=0, conflicts=0)
@@ -260,6 +263,7 @@ def _guide(client: MetadataClient, all_channels: MetadataBatch[Channel],
     events: dict[tuple[ChannelKey, str, int], Event] = {}
     state = DataState.EMPTY
     partial = False
+    progress('sync_guide_count', 0, len(starts))
     for start in starts:
         try:
             payload = client.guide_window(start, duration=duration)
@@ -302,13 +306,15 @@ def _guide(client: MetadataClient, all_channels: MetadataBatch[Channel],
             state = DataState.PARTIAL if events else page.state
             break
         counts["completed_windows"] += 1
+        progress('sync_guide_count', counts['completed_windows'], len(starts))
         state = DataState.PARTIAL if partial else DataState.READY if events else DataState.EMPTY
     counts["events"] = len(events)
     return _batch(tuple(events.values()), state, warnings, counts)
 
 
 def load_metadata(client: MetadataClient, *, time_s: int, guide_windows: int = 1,
-                  page_size: int = 100, max_pages: int = RECORDING_PAGE_CAP) -> DevelopmentSnapshot:
+                  page_size: int = 100, max_pages: int = RECORDING_PAGE_CAP,
+                  progress=lambda *args: None) -> DevelopmentSnapshot:
     """Explicit status first, then independent bounded resources, without retries.
 
     Guide and jobs run before up to 16 recording pages. At most 24 reads
@@ -319,6 +325,7 @@ def load_metadata(client: MetadataClient, *, time_s: int, guide_windows: int = 1
     if (type(time_s) is not int or time_s < 0 or type(guide_windows) is not int
             or not valid_slots(guide_windows)):
         raise MetadataError("invalid_argument")
+    progress('live_loading')
     status = client.verify_status()  # MetadataError must propagate unchanged.
     if (not isinstance(status, dict) or status.get("identity_verified") is not True
             or not isinstance(status.get("version"), str) or not status["version"]):
@@ -335,7 +342,7 @@ def load_metadata(client: MetadataClient, *, time_s: int, guide_windows: int = 1
         all_channels = dto.public_channels(payload, client.namespace, include_hidden=True,
                                            quarantine_conflicts=True)
         channels = dto.public_channels(payload, client.namespace, art=art, quarantine_conflicts=True)
-    events = _guide(client, all_channels, channels, time_s, guide_windows, art)
+    events = _guide(client, all_channels, channels, time_s, guide_windows, art, progress)
     flags = NO_FLAGS
     try:
         raw_jobs = client.scheduled_jobs()
@@ -348,7 +355,8 @@ def load_metadata(client: MetadataClient, *, time_s: int, guide_windows: int = 1
         # ambiguous entries must not lend a false unique-number proof.
         if not all_channels.quarantined:
             flags = observations(raw_jobs, all_channels, jobs)
-    recordings = collect_recordings(client, page_size=page_size, max_pages=max_pages, art=art)
+    progress('sync_recordings')
+    recordings = collect_recordings(client, page_size=page_size, max_pages=max_pages, art=art, progress=progress)
     recordings = _join_progress(client, recordings)
     return DevelopmentSnapshot(client.namespace, version, int(time.time()),
                                (time_s, time_s + guide_windows * 1800),

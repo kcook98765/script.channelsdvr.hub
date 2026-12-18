@@ -66,7 +66,7 @@ def _same_rows(a, b):
     return a == b and all(x.facts == y.facts for x, y in zip(a, b))
 
 
-def extend(client, version, prefix, total, cancel, *, clock=monotonic):
+def extend(client, version, prefix, total, cancel, *, clock=monotonic, progress=lambda *args: None):
     """Read up to 300 more rows; reject any sign of an offset shift.
 
     Re-read both ends of the accepted prefix before the slice and re-read the
@@ -84,6 +84,7 @@ def extend(client, version, prefix, total, cancel, *, clock=monotonic):
     seen = {r.id for r in prefix}
     additions = []
     end = min(total, MAX_VISIBLE)
+    planned = min(PAGE_ROWS, max(0, end - start))
     for _ in range(SLICE_PAGES):
         offset = start + len(additions)
         if offset >= end:
@@ -93,6 +94,7 @@ def extend(client, version, prefix, total, cancel, *, clock=monotonic):
                 raise Shifted()
             seen.add(item.id)
             additions.append(item)
+        progress(len(additions), planned)
     prove(0, head)
     return tuple(additions)
 
@@ -124,7 +126,7 @@ class RecordingWindow:
         return tuple(result)
 
 
-def read_window(client, cursor, target, cancel, *, clock=monotonic):
+def read_window(client, cursor, target, cancel, *, clock=monotonic, progress=lambda *args: None):
     """Read one adjoined/jump window, without retaining a catalogue-wide index."""
     if type(target) is not int or all(target != offset for _, offset in cursor.choices()):
         raise Shifted()
@@ -150,6 +152,7 @@ def read_window(client, cursor, target, cancel, *, clock=monotonic):
                 raise Shifted()
             seen.add(row.id)
             result.append(row)
+        progress(len(result), min(PAGE_ROWS, cursor.total - target))
     prove(0, cursor.head)
     status()
     return tuple(result), art.freeze()
@@ -163,6 +166,7 @@ class OlderRecordings:
         self.cancel = None
         self.intent = None
         self.target = None
+        self._progress = None
         self.blocked = None
         self.notice = ''
         self.notice_scope = None
@@ -187,6 +191,15 @@ class OlderRecordings:
         return (current is not None and old is not None
                 and current[0] is old[0] and current[1:4] == old[1:4]
                 and current[4] is old[4] and current[5:] == old[5:])
+
+    @property
+    def listing_progress(self):
+        if self.intent is None or self.cancel is None or self.cancel.is_set():
+            return None
+        progress = self._progress
+        if progress is not None and progress[0] is self.cancel:
+            return 'sync_recordings_page', progress[1], progress[2]
+        return 'sync_recordings', None, None
 
     def label(self):
         current = self._current()
@@ -220,13 +233,16 @@ class OlderRecordings:
         _, config, version, total, prefix = current[:5]
         cancel, results = Event(), self.results
 
+        def progress(count, planned):
+            self._progress = cancel, count, planned  # one immutable, token-bound scalar
+
         def worker():
             try:
                 client = ChannelsMetadataClient(config.origin, namespace=config.namespace,
                                                 expected_version=config.expected_version,
                                                 request_budget=8 if scope is not None else 7, timeout=2)
-                result = ('', read_window(client, scope, target, cancel) if scope is not None
-                          else extend(client, version, prefix, total, cancel))
+                result = ('', read_window(client, scope, target, cancel, progress=progress) if scope is not None
+                          else extend(client, version, prefix, total, cancel, progress=progress))
             except Shifted:
                 result = ('recordings_older_changed', ())
             except Cancelled:

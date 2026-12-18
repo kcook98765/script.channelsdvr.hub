@@ -320,6 +320,7 @@ class MetadataLoader:
         self._retirement: _Retirement | None = None
         self._final_retirement: _Retirement | None = None
         self._inflight = False
+        self._listing_progress = None
         self._closed = False
         self._stale_results = 0
         self._thread: Thread | None = None
@@ -615,6 +616,22 @@ class MetadataLoader:
         self._condition.notify_all()
 
     @property
+    def listing_progress(self):
+        with self._condition:
+            receipt = self._metadata_receipt
+            current = self._active
+            if (type(current) is _Intent and current.receipt is receipt and not self._closed
+                    and receipt.work_generation == self._work_generation):
+                return self._listing_progress
+            return None
+
+    def _progress(self, intent, key, count=None, total=None):
+        with self._condition:
+            if (self._active is intent and intent.receipt is self._metadata_receipt
+                    and intent.receipt.work_generation == self._work_generation):
+                self._listing_progress = key, count, total
+
+    @property
     def busy(self) -> bool:
         with self._condition:
             return self._inflight
@@ -723,6 +740,7 @@ class MetadataLoader:
         try:
             self._check(intent.receipt.work_generation)
             if intent.archive is not None:
+                self._progress(intent, 'sync_guide_cache')
                 receipt = intent.receipt
                 archive = intent.archive
                 try:
@@ -738,6 +756,7 @@ class MetadataLoader:
                     page = None
                 if page is not None:
                     events, horizon = page
+                    self._progress(intent, 'preparing_guide')
                     source = IndexInput(events, archive.channels, intent.config.namespace,
                         archive.version, horizon, archive.now, receipt.work_generation,
                         receipt.ticket, receipt.owner)
@@ -750,7 +769,8 @@ class MetadataLoader:
             client = self._client_factory(intent.config)
             guarded = _GuardedClient(client, lambda: self._check(intent.receipt.work_generation))
             snapshot = load_metadata(guarded, time_s=intent.time_s,
-                                     guide_windows=intent.guide_windows)
+                                     guide_windows=intent.guide_windows,
+                                     progress=lambda *args: self._progress(intent, *args))
             self._check(intent.receipt.work_generation)
         except _Cancelled:
             return None
@@ -782,6 +802,7 @@ class MetadataLoader:
                                     snapshot.fetched_at, receipt.work_generation,
                                     receipt.ticket, receipt.owner, intent.generation)
                 try:
+                    self._progress(intent, 'preparing_guide')
                     product, index_error = self._prepare(source, receipt.index_revision)
                 except _Cancelled:
                     return None
@@ -837,6 +858,7 @@ class MetadataLoader:
                 if intent is not None:
                     self._pending = None
                     valid = not self._closed and self._work(intent) == self._work_generation
+                    self._listing_progress = None
                     self._active = intent if valid else None
                     self._active_index_revision = self._pending_index_revision
                     self._inflight = valid

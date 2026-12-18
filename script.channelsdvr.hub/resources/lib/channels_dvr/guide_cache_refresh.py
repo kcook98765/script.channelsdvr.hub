@@ -73,6 +73,11 @@ class IdleGuideCache:
         self._days = None
         self.status = 'off'
 
+    @property
+    def active(self):
+        return (self._thread is not None and self._thread.is_alive()
+                and self._stop is not None and not self._stop.is_set())
+
     def cancel(self):
         if self._stop is not None:
             self._stop.set()

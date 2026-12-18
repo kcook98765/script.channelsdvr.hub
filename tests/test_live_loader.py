@@ -237,6 +237,23 @@ class LiveLoaderTests(unittest.TestCase):
         self.assertIsNone(loader.poll())
         self.assertEqual((loader.busy, loader.pending), (False, False))
 
+    def test_listing_progress_counts_only_finished_windows_and_clears_on_new_intent(self):
+        first, second = FakeClient('jobs'), FakeClient('files')
+        loader = self.loader(first, second)
+        loader.request(CONFIG, NOW)
+        self.assertTrue(first.entered['jobs'].wait(WAIT))
+        self.assertEqual(loader.listing_progress, ('sync_guide_count', 4, 4))
+        loader.request(CONFIG, NOW + 1800)
+        self.assertIsNone(loader.listing_progress)
+        first.release.set()
+        self.assertTrue(second.entered['files'].wait(WAIT))
+        self.assertEqual(loader.listing_progress, ('sync_recordings', None, None))
+        loader.cancel()
+        self.assertIsNone(loader.listing_progress)
+        second.release.set()
+        self.idle(loader)
+        self.assertIsNone(loader.listing_progress)
+
     def test_latest_pending_coalesces_without_extra_factories_or_threads(self) -> None:
         initial, latest = FakeClient("status"), FakeClient()
         loader = self.loader(initial, latest)

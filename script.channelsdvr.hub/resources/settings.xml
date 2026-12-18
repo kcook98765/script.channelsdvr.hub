@@ -31,6 +31,9 @@
     </category>
     <category id="hub" label="30119">
       <group id="1">
+        <setting id="show_sync_progress" type="boolean" label="31940" help="31941">
+          <level>0</level><default>true</default><control type="toggle"/>
+        </setting>
         <setting id="guide_cache_days" type="string" label="31528" help="31529">
           <level>0</level>
           <default>3</default>

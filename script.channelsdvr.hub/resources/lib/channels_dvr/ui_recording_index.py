@@ -1,5 +1,6 @@
 """Owner-thread bridge for opt-in, read-only whole-recordings search."""
 from .models import Recording
+from .sync_status import enabled
 from .search import normalize_query
 from .search_projection import SearchCategory
 
@@ -84,7 +85,13 @@ class RecordingIndexUI:
             return ''
         w, result = self.w, self.result
         if result is None:
-            return w.t('record_index_unavailable' if self.failed else 'record_index_building')
+            return (w.t('record_index_unavailable') if self.failed else
+                    w.t('record_index_building') if enabled(w) else '')
+        if result.building and not enabled(w):
+            notices = [w.t('record_index_partial')] if not result.complete and result.indexed else []
+            if result.stale:
+                notices.append(w.t('record_index_stale'))
+            return ' | '.join(notices)
         count = (w.t('record_index_count', count=result.indexed, total=result.total)
                  if result.total is not None else w.t('record_index_count_unknown', count=result.indexed))
         state = ('record_index_building' if result.building else

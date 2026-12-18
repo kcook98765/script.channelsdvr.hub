@@ -1135,12 +1135,56 @@ class NavigationTests(unittest.TestCase):
         self.seed()
         self.enter('Guide')
         w = self.w
+        w._addon.getSettingBool = lambda key: key in ('ShowDeveloperTools', 'show_sync_progress')
         for scenario, expected in (('healthy', ''), ('loading', 'live_loading'),
                                    ('partial', 'live_partial'), ('outage', 'live_outage')):
             with self.subTest(scenario=scenario):
                 w.data_session.choose(scenario)
                 w.render()
                 self.assertEqual(w.controls[114].properties['setLabel'], (w.t(expected) if expected else '',))
+
+    def test_guide_sync_notice_uses_real_counts_and_hide_leaves_errors(self):
+        self.seed()
+        self.enter('Guide')
+        w = self.w
+        w._addon.getSettingBool = lambda key: key in ('ShowDeveloperTools', 'show_sync_progress')
+        w._metadata_loader = SimpleNamespace(listing_progress=('sync_guide_count', 2, 4),
+                                             close=lambda: None)
+        w.data_session.choose('loading')
+        w.render()
+        self.assertEqual(w.controls[114].properties['setLabel'], ('Guide: 2/4 windows checked',))
+        w._addon.getSettingBool = lambda key: key == 'ShowDeveloperTools'
+        w.render()
+        self.assertEqual(w.controls[114].properties['setLabel'], ('',))
+        w.data_session.choose('outage')
+        w.render()
+        self.assertEqual(w.controls[114].properties['setLabel'], (w.t('live_outage'),))
+
+    def test_recording_page_progress_preserves_browse_and_coverage_when_hidden(self):
+        from channels_dvr.sync_status import status_tick
+        w = self.w
+        self.playback_fixture()
+        w._addon.getSettingBool = lambda key: key in ('development_metadata_enabled', 'show_sync_progress')
+        normal = w._live_session.recordings()
+        source = SimpleNamespace(**dict(vars(normal), coverage_notice='Partial recording coverage'))
+        w._live_session.recordings = lambda: source
+        older = w._recording_ui.older
+        older.intent, older.cancel = object(), Signal()
+        older._progress = older.cancel, 100, 300
+        w.render()
+        row, focus = w.library.selected, w.getFocusId()
+        self.assertEqual(w.controls[116].properties['setLabel'], ('Reading recordings: 100/300 checked',))
+        self.assertIn('Partial recording coverage', w.controls[113].properties['setLabel'][0])
+        older._progress = older.cancel, 200, 300
+        w._status_tick = None
+        status_tick(w)
+        self.assertEqual(w.controls[116].properties['setLabel'], ('Reading recordings: 200/300 checked',))
+        self.assertIs(w.library.selected, row)
+        self.assertEqual(w.getFocusId(), focus)
+        w._addon.getSettingBool = lambda key: key == 'development_metadata_enabled'
+        w.render()
+        self.assertEqual(w.controls[116].properties['setLabel'], ('',))
+        self.assertIn('Partial recording coverage', w.controls[113].properties['setLabel'][0])
 
     def test_guide_typed_info_is_the_only_programme_details_button(self):
         self.seed()
@@ -3347,6 +3391,7 @@ class NavigationTests(unittest.TestCase):
         worker, player, start = self.playback_fixture()
         live, config = w._live_session, w._development_config
         live.actual_version = '2026.10.24.0621'
+        w._addon.getSettingBool = lambda key: key in ('development_metadata_enabled', 'show_sync_progress')
         w._recording_ui._programme_profile = lambda: '/tmp/kodi-hub-index-fixture'
         index = Mock(request=Mock(return_value=True), poll=Mock(return_value=None))
         w._search_ui.record_index.factory = Mock(return_value=index)
@@ -3400,6 +3445,21 @@ class NavigationTests(unittest.TestCase):
         descriptor = self.prepare_playback_result(worker)
         w.process_pending()
         start.assert_called_once_with(descriptor)
+
+    def test_index_progress_can_hide_updates_without_hiding_index_limit_or_stale(self):
+        w = self.w
+        index, result, _, _, _ = self.indexed_search_fixture()
+        w._addon.getSettingBool = lambda key: key == 'development_metadata_enabled'
+        w.render()
+        self.assertNotIn('Indexing recordings', w.controls[114].properties['setLabel'][0])
+        self.publish_recording_index(index, result)
+        self.assertNotIn('5251 of 9000', w.controls[114].properties['setLabel'][0])
+        self.assertIn('Index incomplete', w.controls[114].properties['setLabel'][0])
+        limited = SimpleNamespace(**dict(vars(result), building=False, stale=True, status='limit', limited=True))
+        self.publish_recording_index(index, limited)
+        status = w.controls[114].properties['setLabel'][0]
+        self.assertIn('Index at limit', status)
+        self.assertIn('Showing older results', status)
 
     def test_recordings_index_discards_stale_wrong_query_and_invalidates_preparing_play(self):
         w = self.w

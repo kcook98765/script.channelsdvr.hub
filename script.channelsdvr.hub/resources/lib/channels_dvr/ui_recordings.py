@@ -109,7 +109,8 @@ def progress_notice(w, data):
     if w.library.mode != 'Continue' or w._live_session is None:
         return ''
     if data.loading:
-        return w.t('live_loading')
+        from .sync_status import enabled
+        return w.t('live_loading') if enabled(w) else ''
     if data.state not in (DataState.READY, DataState.EMPTY) or data.stale:
         return w.t('recordings_progress_unavailable')
     if data.state == DataState.EMPTY:
