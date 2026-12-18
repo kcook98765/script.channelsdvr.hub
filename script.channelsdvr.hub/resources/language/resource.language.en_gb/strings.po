@@ -3958,3 +3958,15 @@ msgstr ""
 msgctxt "#31901"
 msgid "Conflicting channels were left out of the Guide. The remaining channels can still load; no channel identity was guessed."
 msgstr ""
+
+msgctxt "#31902"
+msgid "Incomplete recordings: {count} of {total} reported loaded"
+msgstr ""
+
+msgctxt "#31903"
+msgid "Incomplete recordings: {count} loaded; total unconfirmed"
+msgstr ""
+
+msgctxt "#31904"
+msgid "Update incomplete; showing the last complete recording list"
+msgstr ""

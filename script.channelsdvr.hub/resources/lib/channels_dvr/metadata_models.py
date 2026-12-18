@@ -7,7 +7,7 @@ Warnings and count keys are static codes; input values only enter model fields.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 import math
 from typing import Generic, TypeVar, cast
 
@@ -29,6 +29,12 @@ class MetadataBatch(Generic[T]):
     counts: tuple[tuple[str, int], ...] = ()
     # Internal full-key exclusions; never emitted in diagnostics.
     quarantined: frozenset[ChannelKey] = frozenset()
+
+
+@dataclass(frozen=True)
+class _RecordingPage(MetadataBatch[Recording]):
+    # Private identity evidence for the recording collector; never diagnostics.
+    rejected_ids: frozenset[str] = field(default_factory=frozenset, compare=False, repr=False)
 
 
 def _object(value: object) -> dict[str, object]:
@@ -423,6 +429,7 @@ def files_page(payload: object, namespace: str, *, art: ArtBuilder | None = None
     if partial:
         _warn(warnings, "files_total_mismatch")
     recordings: dict[str, Recording] = {}
+    rejected: set[str] = set()
     for value in rows:
         try:
             row = _object(value)
@@ -479,20 +486,27 @@ def files_page(payload: object, namespace: str, *, art: ArtBuilder | None = None
         if not resume_known:
             counts["unknown_resume"] += 1
             _warn(warnings, "unknown_file_resume")
+        if recording_id in rejected:
+            counts["duplicates"] += 1
+            continue
         if recording_id in recordings:
             counts["duplicates"] += 1
-            if recordings[recording_id] != recording:
+            old = recordings[recording_id]
+            if old != recording or old.facts != recording.facts:
                 counts["conflicts"] += 1
                 _warn(warnings, "conflicting_file")
                 partial = True
-            recordings[recording_id] = replace(recordings[recording_id], progress_program=None)
+                rejected.add(recording_id)
+                del recordings[recording_id]
             continue
         recordings[recording_id] = recording
         if art is not None:
             art.add(recording_key(recording), airing.get('Image'), ('Recordings', repr((
                 recording.namespace, recording.provenance, recording.id))))
     counts["recordings"] = len(recordings)
-    return _batch(list(recordings.values()), counts, warnings, partial=partial)
+    result = _batch(list(recordings.values()), counts, warnings, partial=partial)
+    return (_RecordingPage(result.items, result.state, result.warnings, result.counts, frozenset(rejected))
+            if rejected else result)
 
 
 def scheduled_jobs(payload: object, namespace: str, *, art: ArtBuilder | None = None) -> MetadataBatch[Job]:

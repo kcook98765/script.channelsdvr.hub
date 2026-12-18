@@ -179,10 +179,10 @@ class RecordingProgressTests(unittest.TestCase):
                 self.calls.append(('episodes', 0, 0))
                 return [RecordingProgressTests.episode('0')]
 
-        for total in (146, 401, 1000, 1001):
+        for total in (146, 401, 1000, 1001, 1600, 1601, 5000, 10000):
             with self.subTest(total=total):
                 client = ProgressClient()
-                read = min(total, 1000)
+                read = min(total, 1600)
                 client.windows = [[] for _ in range(4)]
                 client.pages = [
                     page(*(self.file(str(i)) for i in range(offset, min(offset + 100, read))),
@@ -196,7 +196,7 @@ class RecordingProgressTests(unittest.TestCase):
                 self.assertEqual(len(batch.items), read)
                 self.assertEqual([call for call in client.calls if call[0] == 'files'],
                                  [('files', 100, offset) for offset in range(0, read, 100)])
-                ready = total <= 1000
+                ready = total <= 1600
                 self.assertEqual(batch.state, DataState.READY if ready else DataState.PARTIAL)
                 self.assertEqual(client.calls.count(('episodes', 0, 0)), int(ready))
                 self.assertEqual([r.id for r in batch.items if r.continue_position is not None],
@@ -373,9 +373,9 @@ class MetadataRepositoryTests(unittest.TestCase):
         batch = collect_recordings(self.client, page_size=2)
         self.assertEqual(self.client.calls, [("files", 2, 0), ("files", 2, 2)])
         self.assertEqual([r.id for r in batch.items], ["a", "b", "c"])
-        self.assertEqual(batch.state, DataState.READY)
+        self.assertEqual(batch.state, DataState.PARTIAL)
         self.assertEqual(dict(batch.counts)["raw_rows"], 4)
-        self.assertEqual(dict(batch.counts)["complete"], 1)
+        self.assertEqual(dict(batch.counts)["complete"], 0)
 
     def test_repeated_ids_stop_even_at_apparent_terminal_offset(self) -> None:
         self.client.pages = [page(file_row(), total=2), page(file_row(), total=2)]
@@ -384,12 +384,12 @@ class MetadataRepositoryTests(unittest.TestCase):
         self.assertIn("files_no_progress", batch.warnings)
         self.assertEqual(dict(batch.counts)["complete"], 0)
 
-    def test_conflicting_duplicates_first_wins_and_are_partial(self) -> None:
+    def test_conflicting_duplicates_are_quarantined_and_partial(self) -> None:
         self.client.pages = [page(file_row(), total=2),
                              page(file_row(title="Different"), total=2)]
         batch = collect_recordings(self.client, page_size=1)
         self.assertEqual(batch.state, DataState.PARTIAL)
-        self.assertEqual(batch.items[0].title, "Synthetic")
+        self.assertEqual(batch.items, ())
         self.assertEqual(dict(batch.counts)["conflicts"], 1)
         self.assertIn("conflicting_file", batch.warnings)
 
@@ -482,7 +482,7 @@ class MetadataRepositoryTests(unittest.TestCase):
         for value in (True, False, 0, -1, 101, 1.0, "2"):
             with self.subTest(value=value), self.assertRaises(MetadataError):
                 collect_recordings(self.client, page_size=value)  # type: ignore[arg-type]
-        for value in (True, 0, 11, 2.0):
+        for value in (True, 0, 17, 2.0):
             with self.assertRaises(MetadataError):
                 collect_recordings(self.client, max_pages=value)  # type: ignore[arg-type]
         self.assertEqual(self.client.calls, [])
@@ -537,7 +537,7 @@ class MetadataRepositoryTests(unittest.TestCase):
                     visible_filtered=0, duplicates=0, conflicts=0))
                 self.assertEqual(snapshot.recordings.state, DataState.EMPTY)
                 self.assertEqual(snapshot.jobs.state, DataState.EMPTY)
-                self.assertEqual([c[0] for c in client.calls], ["status", "channels", "files", "jobs"])
+                self.assertEqual([c[0] for c in client.calls], ["status", "channels", "jobs", "files"])
                 self.assertIn("guide_no_visible_channels", json.dumps(safe_snapshot_summary(snapshot)))
 
     def test_populated_snapshot_preserves_unknown_flags(self) -> None:
@@ -553,7 +553,7 @@ class MetadataRepositoryTests(unittest.TestCase):
         self.assertFalse(snapshot.jobs.items[0].padding_known)
         self.assertEqual(snapshot.jobs.items[0].candidates, ())
         self.assertEqual([c[0] for c in self.client.calls],
-                         ["status", "channels", "guide", "files", "jobs"])
+                         ["status", "channels", "guide", "jobs", "files"])
 
     def test_four_windows_clip_join_full_keys_dedup_and_first_wins(self) -> None:
         self.client.channels = [channel(), channel("source-b", hidden=True), channel("source-c")]

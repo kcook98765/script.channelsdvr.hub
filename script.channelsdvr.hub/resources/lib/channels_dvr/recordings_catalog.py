@@ -18,4 +18,7 @@ ROWS = (
     ('recordings_start_short', 31545, 'From start'),
     ('recordings_progress_unavailable', 31546, 'Saved positions unavailable'),
     ('recordings_progress_incomplete', 31547, 'Saved positions could only be partially verified'),
+    ('recordings_partial_total', 31902, 'Incomplete recordings: {count} of {total} reported loaded'),
+    ('recordings_partial_count', 31903, 'Incomplete recordings: {count} loaded; total unconfirmed'),
+    ('recordings_previous_complete', 31904, 'Update incomplete; showing the last complete recording list'),
 )

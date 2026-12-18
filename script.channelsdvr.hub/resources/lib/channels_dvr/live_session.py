@@ -26,7 +26,7 @@ from .models import Channel, Event, Job, Recording
 from .normalization import DataResult, DataState
 from .paging import Query
 from .repository import MockRepository
-from .session import Presentation
+from .session import Presentation, RecordingsPresentation
 from .ui_text import FALLBACK, text
 from .ui_status import listing_warning_details, status_banner
 from .newbuild_compatibility import version_admitted
@@ -128,7 +128,8 @@ class LiveDataSession:
         self._recordings_query = Query("recordings", self._scope)
         self._jobs_query = Query("jobs", self._scope)
         self._channels: SnapshotCache[Channel] = SnapshotCache()
-        self._recordings: SnapshotCache[Recording] = SnapshotCache()
+        self._recordings: SnapshotCache[Recording] = SnapshotCache(allow_partial=True)
+        self._recordings_total: int | None = None
         self._jobs: SnapshotCache[Job] = SnapshotCache()
         self._windows: OrderedDict[tuple[int, int], _Window] = OrderedDict()
         self._generation: int | None = None
@@ -325,8 +326,7 @@ class LiveDataSession:
                     # A verified file scan can populate an empty library before
                     # the Guide can establish a coherent session build.
                     self._bind_recordings(snapshot.version)
-                    self._update(self._recordings, self._recordings_query,
-                                 snapshot.recordings, snapshot.fetched_at)
+                    self._update_recordings(snapshot.recordings, snapshot.fetched_at)
                 else:
                     self._recordings.update(self._recordings_query, failure, now=now, ttl=self._ttl)
                 self._jobs.update(self._jobs_query, failure, now=now, ttl=self._ttl)
@@ -355,7 +355,7 @@ class LiveDataSession:
                                 and channel_view.updated_at == now)
             if channel_accepted:
                 self._catalog_epoch = object()
-            recordings_view = self._update(self._recordings, self._recordings_query, snapshot.recordings, now)
+            recordings_view = self._update_recordings(snapshot.recordings, now)
             jobs_view = self._update(self._jobs, self._jobs_query, snapshot.jobs, now)
             # Pair each artwork inventory with the exact accepted DTO tuple. A
             # different feed or rejected partial page cannot replace that pair.
@@ -363,8 +363,9 @@ class LiveDataSession:
                 for view_name, batch, accepted in (
                         ('Recordings', snapshot.recordings, recordings_view),
                         ('DVR', snapshot.jobs, jobs_view)):
-                    if (self._positive(batch) and accepted.items is batch.items
-                            and accepted.updated_at == now):
+                    if ((self._positive(batch) or (
+                            view_name == 'Recordings' and accepted.incomplete))
+                            and accepted.items is batch.items and accepted.updated_at == now):
                         self._media_art[view_name] = (accepted.items, snapshot.artwork)
             view = self._update(window.cache, window.query, snapshot.events, now, ttl=self._event_ttl)
             if view.state in _SUCCESS:
@@ -438,7 +439,19 @@ class LiveDataSession:
         query = Query('recordings', (("namespace", self._namespace), ("version", version)))
         if self._recordings_query != query:
             self._recordings_query = query
-            self._recordings = SnapshotCache()
+            self._recordings = SnapshotCache(allow_partial=True)
+            self._recordings_total = None
+
+    def _update_recordings(self, batch, now):
+        view = self._update(self._recordings, self._recordings_query, batch, now)
+        if view.incomplete and view.items is batch.items and view.updated_at == now:
+            total = dict(batch.counts).get('total')
+            self._recordings_total = (total if type(total) is int and total >= len(view.items)
+                and not set(batch.warnings) & {'files_total_changed', 'files_total_mismatch'}
+                else None)
+        elif not view.incomplete:
+            self._recordings_total = None
+        return view
 
     @staticmethod
     def _safe_warnings(codes: tuple[str, ...]) -> tuple[str, ...]:
@@ -532,7 +545,20 @@ class LiveDataSession:
     def recordings(self) -> Presentation[Recording]:
         now = self._clock()
         self._sync_repository(now)
-        return self._present(self._recordings.get(self._recordings_query, now=now), now)
+        view = self._recordings.get(self._recordings_query, now=now)
+        result = self._present(view, now)
+        if view is not None and view.incomplete:
+            total = self._recordings_total
+            notice = (text(self.strings, 'recordings_partial_total', count=len(view.items), total=total)
+                      if total is not None else
+                      text(self.strings, 'recordings_partial_count', count=len(view.items)))
+        elif view is not None and view.state not in _SUCCESS and view.items:
+            notice = text(self.strings, 'recordings_previous_complete')
+        else:
+            return result
+        return RecordingsPresentation(result.items, result.state, result.loading, result.stale,
+                                      result.updated_at, result.age_seconds, result.banner,
+                                      result.message, result.can_browse, notice)
 
     def jobs(self) -> Presentation[Job]:
         now = self._clock()

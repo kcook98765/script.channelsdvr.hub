@@ -145,7 +145,7 @@ class MetadataHttpTests(unittest.TestCase):
             with self.subTest(guide=guide_detail, files=files_detail):
                 # The fake HTTP responses are single-use, including the lineup.
                 client, opener = self.client(status_response(version=VERSION),
-                                             FakeResponse(lineup.body), guide, files, FakeResponse(),
+                                             FakeResponse(lineup.body), guide, FakeResponse(), files,
                                              verified=False)
                 snapshot = load_metadata(client, time_s=1_800_000_000)
                 self.assertEqual((snapshot.events.state, snapshot.recordings.state),
@@ -158,7 +158,7 @@ class MetadataHttpTests(unittest.TestCase):
                     self.assertNotIn(secret, summary)
                 self.assertEqual([urlsplit(request.full_url).path for request, _ in opener.calls],
                                  ['/status', '/api/v1/channels', '/devices/ANY/guide',
-                                  '/dvr/files', '/api/v1/jobs'])
+                                  '/api/v1/jobs', '/dvr/files'])
                 self.assertTrue(all(request.get_method() == 'GET' for request, _ in opener.calls))
 
     def test_status_auth_failure_stops_listing_reads(self):

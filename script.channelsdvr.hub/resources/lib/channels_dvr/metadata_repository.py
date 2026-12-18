@@ -28,6 +28,10 @@ from .guide_limits import DAY_SLOTS, DAY_EVENT_LIMIT, guide_batches, valid_slots
 T = TypeVar("T")
 _SUCCESS = (DataState.READY, DataState.EMPTY)
 _SCAN_WARNING = "offset_scan_not_snapshot_consistent"
+# Four Guide calls, status, channel inventory, Jobs and optional saved positions
+# fit alongside this ceiling in the existing 24-request read-only transport.
+RECORDING_PAGE_CAP = 16
+RECORDING_SCAN_SECONDS = 3.0
 _MALFORMED_CODES = frozenset({
     "content_type", "content_encoding", "malformed_json", "response_too_large",
 })
@@ -65,7 +69,7 @@ class DevelopmentSnapshot:
 
 def _limits(page_size: int, max_pages: int) -> None:
     if (type(page_size) is not int or not 1 <= page_size <= 100
-            or type(max_pages) is not int or not 1 <= max_pages <= 10):
+            or type(max_pages) is not int or not 1 <= max_pages <= RECORDING_PAGE_CAP):
         raise MetadataError("invalid_argument")
 
 
@@ -91,7 +95,7 @@ def _batch(items: tuple[T, ...], state: DataState, warnings: list[str],
 
 def collect_recordings(client: MetadataClient, *, page_size: int = 100,
                        max_pages: int = 4, art: ArtBuilder | None = None) -> MetadataBatch[Recording]:
-    """Scan at most 1000 raw rows; advance offsets by raw, not deduplicated, rows.
+    """Scan at most 1600 raw rows; advance offsets by raw, not deduplicated, rows.
 
     pages counts attempted reads, total is the first valid reported total, and
     complete is 1 only for a fully traversed READY/EMPTY chain. It is not atomic.
@@ -101,10 +105,18 @@ def collect_recordings(client: MetadataClient, *, page_size: int = 100,
                   duplicates=0, conflicts=0, invalid_rows=0)
     warnings = [_SCAN_WARNING]
     records: dict[tuple[str, str, str], Recording] = {}
+    rejected: set[str] = set()
     total: int | None = None
     offset = 0
     state = DataState.PARTIAL
-    for _ in range(max_pages):
+    # A slow file endpoint must not delay publication of Guide/Jobs for whole
+    # chains of per-request timeouts. Stop scheduling new requests after this
+    # soft deadline; an in-flight request is governed by transport timeout.
+    deadline = time.monotonic() + RECORDING_SCAN_SECONDS
+    for index in range(max_pages):
+        if index and time.monotonic() >= deadline:
+            warnings.append("files_time_limit")
+            break
         counts["pages"] += 1
         try:
             payload = client.files_page(limit=page_size, offset=offset)
@@ -134,15 +146,23 @@ def collect_recordings(client: MetadataClient, *, page_size: int = 100,
         if total is None:
             total = reported
             counts["total"] = total
+        page_rejected = getattr(page, 'rejected_ids', ())
+        rejected.update(page_rejected)
+        for identity in page_rejected:
+            records.pop((client.namespace, 'unknown', identity), None)
         added = 0
         for item in page.items:
+            if item.id in rejected:
+                continue
             key = (item.namespace, item.provenance, item.id)
             if key in records:
                 counts["duplicates"] += 1
-                if records[key] != item:
+                old = records[key]
+                if old != item or old.facts != item.facts:
                     counts["conflicts"] += 1
                     _warnings(warnings, ("conflicting_file",))
-                records[key] = replace(records[key], progress_program=None)
+                    rejected.add(item.id)
+                    del records[key]
             else:
                 records[key] = item
                 added += 1
@@ -164,6 +184,9 @@ def collect_recordings(client: MetadataClient, *, page_size: int = 100,
             warnings.append("files_total_mismatch")
             break
         if offset == total:
+            if len(records) != total:
+                warnings.append("files_total_mismatch")
+                break
             counts["complete"] = 1
             state = DataState.READY if records else DataState.EMPTY
             break
@@ -278,11 +301,11 @@ def _guide(client: MetadataClient, all_channels: MetadataBatch[Channel],
 
 
 def load_metadata(client: MetadataClient, *, time_s: int, guide_windows: int = 1,
-                  page_size: int = 100, max_pages: int = 10) -> DevelopmentSnapshot:
+                  page_size: int = 100, max_pages: int = RECORDING_PAGE_CAP) -> DevelopmentSnapshot:
     """Explicit status first, then independent bounded resources, without retries.
 
-    A full ten-page scan, four guide slots, and optional progress use at most 18 reads,
-    within the transport's default budget of 24. Smaller libraries stop at their total.
+    Guide and jobs run before up to 16 recording pages. At most 24 reads
+    include identity, inventory and optional progress. Smaller libraries stop at their total.
     No implicit device/source browsing, cache replacement or GUI binding occurs.
     """
     _limits(page_size, max_pages)
@@ -306,7 +329,6 @@ def load_metadata(client: MetadataClient, *, time_s: int, guide_windows: int = 1
                                            quarantine_conflicts=True)
         channels = dto.public_channels(payload, client.namespace, art=art, quarantine_conflicts=True)
     events = _guide(client, all_channels, channels, time_s, guide_windows, art)
-    recordings = collect_recordings(client, page_size=page_size, max_pages=max_pages, art=art)
     flags = NO_FLAGS
     try:
         raw_jobs = client.scheduled_jobs()
@@ -319,6 +341,7 @@ def load_metadata(client: MetadataClient, *, time_s: int, guide_windows: int = 1
         # ambiguous entries must not lend a false unique-number proof.
         if not all_channels.quarantined:
             flags = observations(raw_jobs, all_channels, jobs)
+    recordings = collect_recordings(client, page_size=page_size, max_pages=max_pages, art=art)
     recordings = _join_progress(client, recordings)
     return DevelopmentSnapshot(client.namespace, version, int(time.time()),
                                (time_s, time_s + guide_windows * 1800),
@@ -331,7 +354,7 @@ def load_metadata(client: MetadataClient, *, time_s: int, guide_windows: int = 1
 _SAFE_WARNINGS = frozenset({
     _SCAN_WARNING, "metadata_unsupported", "metadata_malformed", "metadata_outage",
     "invalid_files_page", "files_total_changed", "files_no_progress",
-    "files_early_empty", "files_page_limit", "guide_channels_unavailable",
+    "files_early_empty", "files_page_limit", "files_time_limit", "guide_channels_unavailable",
     "guide_no_visible_channels", "guide_day_limit", "guide_channels_quarantined",
     "invalid_channels_shape", "missing_channel_name", "conflicting_channel",
     "invalid_channel", "invalid_guide_window", "invalid_guide_shape",

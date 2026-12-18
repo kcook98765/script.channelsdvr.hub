@@ -77,6 +77,9 @@ def execute(w, gui, code, origin):
 
 
 def progress_notice(w, data):
+    coverage = getattr(data, 'coverage_notice', '')
+    if coverage:
+        return coverage
     if w.library.mode != 'Continue' or w._live_session is None:
         return ''
     if data.loading:

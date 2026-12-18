@@ -230,7 +230,7 @@ class LiveLoaderTests(unittest.TestCase):
                           result.error_code, result.request_count), (generation, NOW, 4, None, 8))
         self.assertEqual(client.calls, [("status", 0, 0), ("channels", 0, 0)]
                          + [("guide", NOW + i * 1800, 1800) for i in range(4)]
-                         + [("files", 100, 0), ("jobs", 0, 0)])
+                         + [("jobs", 0, 0), ("files", 100, 0)])
         self.assertEqual(len(set(client.threads)), 1)
         assert result.snapshot is not None
         self.assertEqual(result.snapshot.horizon, (NOW, NOW + 7200))
@@ -474,7 +474,7 @@ class LiveLoaderTests(unittest.TestCase):
         self.assertIsNone(result.error_code)
         assert result.snapshot is not None
         self.assertEqual(result.snapshot.channels.state, DataState.UNSUPPORTED)
-        self.assertEqual([call[0] for call in client.calls], ["status", "channels", "files", "jobs"])
+        self.assertEqual([call[0] for call in client.calls], ["status", "channels", "jobs", "files"])
         self.assertEqual(result.request_count, 4)
 
 

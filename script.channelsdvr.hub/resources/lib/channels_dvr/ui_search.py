@@ -168,7 +168,7 @@ class SearchUI:
             listing_recordings = Listing(records if recordings.updated_at is not None else None,
                 _health(recordings, partial=(live is not None and w.library.coverage_limited)
                         or 'offset_scan_not_snapshot_consistent' in warnings,
-                        capped='files_page_limit' in warnings,
+                        capped=bool({'files_page_limit', 'files_time_limit'}.intersection(warnings)),
                         loading=records is None and recordings.updated_at is not None))
             listing_jobs = Listing(jobs.items if jobs.updated_at is not None else None, _health(jobs))
             entries = (tuple(PassEntry(row.key, row.name) for row in islice(passes.items, MAX_LISTING_RECORDS))

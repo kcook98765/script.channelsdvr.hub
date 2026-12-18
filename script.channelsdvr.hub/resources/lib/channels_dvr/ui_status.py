@@ -39,7 +39,7 @@ _WARNING_GROUPS = (
         'invalid_jobs_shape', 'invalid_job', 'unknown_job_channel_join', 'conflicting_job'))),
     ('warning_response_unsupported', frozenset(('metadata_unsupported',))),
     ('warning_file_incomplete', frozenset((
-        'files_total_changed', 'files_no_progress', 'files_early_empty', 'files_page_limit'))),
+        'files_total_changed', 'files_no_progress', 'files_early_empty', 'files_page_limit', 'files_time_limit'))),
     ('warning_unknown_fields', frozenset((
         'missing_program_id', 'unknown_guide_duration', 'unknown_file_duration',
         'fractional_duration_unknown', 'unknown_file_watched', 'unknown_file_resume', 'unknown_job_padding'))),
