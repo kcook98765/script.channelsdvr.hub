@@ -6,7 +6,8 @@ from time import monotonic, sleep
 from unittest import TestCase
 from unittest.mock import patch
 
-from channels_dvr.guide_archive_page import ArchiveSource, compact_preview, fill_page, read_page
+from channels_dvr.guide_archive_page import (ArchiveSource, CompactPreviewConflict, compact_preview,
+                                            fill_page, read_page)
 from channels_dvr.guide_disk_cache import GuideDiskCache, browse_until
 from channels_dvr.guide_limits import SLOT
 from channels_dvr.live_loader import DevelopmentConfig, MetadataLoader, RetirementBundle
@@ -171,7 +172,8 @@ class CompactArchiveTests(TestCase):
         conflict = self.window(START+2*SLOT,1)
         conflict[0]['Airings'][0].update(Duration=3*SLOT, Title='Contradiction')
         self.client.windows = [conflict]
-        self.assertIsNone(compact_preview(CONFIG,source,START+SLOT,self.client,lambda: None,memo))
+        with self.assertRaises(CompactPreviewConflict):
+            compact_preview(CONFIG,source,START+SLOT,self.client,lambda: None,memo)
 
     def test_worker_reuses_only_owner_admitted_completed_preview(self):
         source = self.setup_catalog(7744)
@@ -283,3 +285,49 @@ class CompactArchiveTests(TestCase):
             snapshot, newer = compact_preview(CONFIG,source,START+SLOT,self.client,lambda: None,memo)
             self.assertEqual(sum(bool(e.archive_art) for e in snapshot[0]),2)
             self.assertEqual(sum(bool(e.archive_art) for s in newer.slots for _, e in s.rows),2)
+
+    def test_worker_mixed_conflict_retains_display_but_next_attempt_is_entirely_fresh(self):
+        source = self.setup_catalog(4000)
+        first, second, third = [FakeClient() for _ in range(3)]
+        for client in (first, second, third):
+            client.channels = self.client.channels
+        owner = object()
+        starts = [START+i*SLOT for i in range(5)]
+        old = self.window(starts[2],1)
+        old[0]['Airings'][0]['Duration'] = 3*SLOT
+        new = self.window(starts[2],1)
+        new[0]['Airings'][0].update(Duration=3*SLOT, Title='Revised')
+        first.windows = [[], [], old, old]
+        second.windows = [new]
+        third.windows = [[], new, new, new]
+        clients = iter((first,second,third))
+        loader = MetadataLoader(lambda _: next(clients))
+        self.addCleanup(loader.close)
+
+        def read(start):
+            loader.request(CONFIG,start,index_owner=owner,index_ticket=object(),archive=source)
+            deadline = monotonic()+5
+            while monotonic()<deadline:
+                result = loader.poll()
+                if result is not None:
+                    return result
+                sleep(.005)
+            self.fail("worker did not publish")
+
+        adopted = read(START)
+        self.assertTrue(loader.accept(adopted))
+        self.assertEqual(adopted.index_source.events[0].title,'Show 0')
+        conflict = read(START+SLOT)
+        self.assertEqual(conflict.index_error,'cache_page_pending')
+        self.assertIsNone(conflict.index_source)
+        token = loader.offer_retirement(RetirementBundle(result=conflict))
+        self.assertTrue(loader.commit_retirement(token))
+        recovered = read(START+SLOT)
+        self.assertEqual(recovered.index_source.events[0].title,'Revised')
+        self.assertEqual(adopted.index_source.events[0].title,'Show 0')
+        for client, expected in ((first,starts[:4]),(second,starts[4:]),(third,starts[1:])):
+            self.assertEqual([c[1] for c in client.calls if c[0]=='guide'],expected)
+        token = loader.replace_display(recovered,RetirementBundle(result=adopted))
+        self.assertTrue(loader.commit_retirement(token))
+        token = loader.offer_final_close(RetirementBundle(result=recovered))
+        self.assertTrue(loader.commit_final_close(token))

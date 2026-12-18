@@ -1,5 +1,5 @@
 """Worker-only bridge from local preview rows to a bounded Guide index."""
-from dataclasses import replace
+from dataclasses import field, replace
 from hashlib import sha256
 import json
 from time import monotonic
@@ -44,6 +44,11 @@ class CompactPreviewMemo:
     visible: frozenset
     lookup: GuideChannelLookup
     slots: tuple
+    token: object = field(default_factory=object, repr=False, compare=False)
+
+
+class CompactPreviewConflict(ValueError):
+    """Mixed slot observations disagree; retire the old reuse token only."""
 
 
 def read_page(config, source, start, check):
@@ -172,9 +177,15 @@ def compact_preview(config, source, start, client, check, memo=None, *, clock=mo
             if index % 128 == 0:
                 check()
             key = (event.channel, event.id, event.start)
-            previous = events.get(key)
-            if previous is not None and previous != event:
+            saved = events.get(key)
+            previous = saved[0] if saved is not None else None
+            if saved is not None and previous != event:
+                if saved[1] != fresh:
+                    raise CompactPreviewConflict("compact_preview_memo_conflict")
                 return None
+            if saved is not None and fresh and not saved[1]:
+                # Prefer fresh evidence when detecting a further disagreement.
+                events[key] = event, True
             if previous is None and len(events) >= _COMPACT_ROW_LIMIT:
                 return None
             memo_rows += 1
@@ -192,7 +203,7 @@ def compact_preview(config, source, start, client, check, memo=None, *, clock=mo
             if fresh and keep:
                 slot_rows.append((event, preview))
             if previous is None:
-                events[key] = event
+                events[key] = event, fresh
                 if preview.archive_art:
                     if posters < MAX_REFERENCES:
                         posters += 1

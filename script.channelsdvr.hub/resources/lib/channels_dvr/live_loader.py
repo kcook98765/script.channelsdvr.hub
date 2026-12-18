@@ -16,7 +16,8 @@ from .metadata_http import ChannelsMetadataClient, MetadataError, StatusSample, 
 from .metadata_repository import DevelopmentSnapshot, MetadataClient, load_metadata, _SAFE_WARNINGS
 from .guide_limits import valid_slots
 from .guide_archive_page import (COMPACT_ARCHIVE_MIN_CHANNELS, ArchiveSource,
-                                 CompactPreviewMemo, compact_preview, fill_page, read_page)
+                                 CompactPreviewConflict, CompactPreviewMemo,
+                                 compact_preview, fill_page, read_page)
 from .operation_storage import StorageError, sqlite3
 from .guide_index import IndexInput, IndexProduct, build_index, matches_input
 from .guide_fixture_data import FixtureMode, FixtureSnapshot, generate_fixture
@@ -323,6 +324,7 @@ class MetadataLoader:
         self._final_retirement: _Retirement | None = None
         self._inflight = False
         self._listing_progress = None
+        self._rejected_compact_token = None  # Worker-only; never holds preview DTOs.
         self._closed = False
         self._stale_results = 0
         self._thread: Thread | None = None
@@ -758,8 +760,16 @@ class MetadataLoader:
                                             if type(self._display) is IndexedLoadResult
                                             and self._display.receipt is not None
                                             and self._display.receipt.owner is receipt.owner else None)
-                            candidate = compact_preview(intent.config, archive, intent.time_s,
-                                        self._client_factory(intent.config), check, previous)
+                            if previous is not None and previous.token is self._rejected_compact_token:
+                                previous = None
+                            try:
+                                candidate = compact_preview(intent.config, archive, intent.time_s,
+                                            self._client_factory(intent.config), check, previous)
+                            except CompactPreviewConflict:
+                                # Don't make a fifth Guide request during this attempt.
+                                # The next viewport retry can rebuild all four fresh.
+                                self._rejected_compact_token = previous.token
+                                candidate = None
                             if candidate is not None:
                                 page, memo = candidate
                         else:
