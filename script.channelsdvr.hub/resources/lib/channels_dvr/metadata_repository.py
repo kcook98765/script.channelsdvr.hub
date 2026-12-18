@@ -270,12 +270,14 @@ def _guide(client: MetadataClient, all_channels: MetadataBatch[Channel],
         try:
             payload = client.guide_window(start, duration=duration)
         except MetadataError as error:
-            state, warning = _failure(error)
+            state, warning = ((DataState.OUTAGE, "guide_response_oversized")
+                              if error.code == "response_too_large" else _failure(error))
             _warnings(warnings, (warning,))
             if events:
                 state = DataState.PARTIAL
             break
         page = lookup.window(payload, start, duration=duration, require_station=True, art=art)
+        del payload
         _warnings(warnings, page.warnings)
         for key, value in page.counts:
             # Keep normalizer row observations, including station setup gaps;
@@ -371,6 +373,7 @@ _SAFE_WARNINGS = frozenset({
     "invalid_files_page", "files_total_changed", "files_no_progress",
     "files_early_empty", "files_page_limit", "files_time_limit", "guide_channels_unavailable",
     "guide_no_visible_channels", "guide_day_limit", "guide_channels_quarantined",
+    "guide_response_oversized",
     "invalid_channels_shape", "missing_channel_name", "conflicting_channel",
     "invalid_channel", "invalid_guide_window", "invalid_guide_shape",
     "invalid_guide_row", "unknown_guide_channel", "guide_station_missing",

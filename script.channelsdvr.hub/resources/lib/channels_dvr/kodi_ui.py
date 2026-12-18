@@ -17,6 +17,7 @@ from .kodi_compat import connection_host, default_no_button, matrix_confirmation
 from .event_details_ui import show_event_details
 from .guide import GuideController, Selection
 from .guide_runtime import GuideRuntime, display_repository
+from .guide_response_ui import can_scroll_retained
 from .guide_fixture_data import FixtureMode as FixtureMode
 from .guide_gap import show_station_gap
 from .guide_render import RenderMemo, draw, ensure_pool
@@ -354,6 +355,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
                    'playback_start_windowed', 'guide_local_library_match', 'hub_header_clock', 'hub_header_temperature', 'guide_match_sources', 'show_sync_progress', *WRITE_KEYS)
         if key not in (*toggles, 'server_origin', 'server_expected_version', 'recording_playback_method',
                        'recordings_root', 'dashboard_refresh_minutes', 'guide_refresh_hours', 'guide_cache_days',
+                       'guide_response_limit',
                        'hub_startup_view', 'hub_channel_preferences', 'hub_theme', 'hub_guide_source', 'hub_guide_origin_labels'):
             raise ValueError("Unknown owned setting")
         if self._addon is None:
@@ -889,7 +891,8 @@ class ChannelsWindow(xbmcgui.WindowXML):
             if show_station_gap(self, channel, dialog_for(self, xbmcgui)):
                 return
         if not data.can_browse:
-            message = self.t('guide_unavailable') if self.view == 'Guide' else data.message
+            message = (self.t('guide_unavailable') if self.view == 'Guide'
+                       and self._guide_runtime.guide_size is None else data.message)
             dialog_for(self, xbmcgui).ok(self.t('demo_status') if self.demo_allowed() else self.t('connection'), message)
             return
         if self.view == "Guide":
@@ -953,7 +956,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
             last = self.guide.channels[-1].key if self.guide.channels else None
             data = self._current_data()
             return action_id == DOWN and (self.guide.selection.channel == last or
-                                          not (data.can_browse or station_rows(self, data)))
+                not (data.can_browse or station_rows(self, data) or can_scroll_retained(self, data)))
         rows = self._rows()
         index = self._selected_position(rows)
         return index == 0 if action_id == UP else index >= len(rows) - 1
@@ -976,7 +979,8 @@ class ChannelsWindow(xbmcgui.WindowXML):
                 return
             live_guide = (self._live_session is not None and self.view == 'Guide'
                           and self._route.parent is None and data.can_browse)
-            if not data.can_browse and not (self.view == 'Guide' and station_rows(self, data)):
+            if not data.can_browse and not (self.view == 'Guide' and (
+                    station_rows(self, data) or can_scroll_retained(self, data))):
                 self.render()
                 return
             if self.view == "Guide":

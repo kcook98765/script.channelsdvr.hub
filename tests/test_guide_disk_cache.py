@@ -187,10 +187,50 @@ class RollingCacheTests(unittest.TestCase):
         try:
             self.assertTrue(entered.wait(5))
             warmer.cancel()
+            self.assertTrue(warmer.busy)
+            self.assertFalse(warmer.active)
         finally:
             release.set()
             warmer._thread.join(5)
         self.assertFalse(self.store.path.exists())
+
+    def test_idle_refresh_applies_preset_and_publishes_only_recovered_block(self):
+        import json
+        from channels_dvr.guide_limits import MIB
+        from channels_dvr.metadata_http import GuideSizeRejection
+        from test_metadata_http import FakeOpener, FakeResponse, status_response
+        from test_metadata_repository import channel
+
+        lineup = json.dumps([channel()]).encode()
+        listings = json.dumps([guide(start=START)]).encode()
+        size = 12 * MIB + 1
+        first = FakeResponse(fail_read=True)
+        first.headers['Content-Length'] = str(size)
+        compact = FakeResponse(fail_read=True)
+        compact.headers['Content-Length'] = str(size)
+        recovered = FakeResponse(listings + b' ' * (size - len(listings)))
+        recovered.headers['Content-Length'] = str(size)
+        status = status_response(CFG.expected_version)
+        second_status = status_response(CFG.expected_version)
+        bookend = status_response(CFG.expected_version)
+        warmer = IdleGuideCache()
+        with patch('channels_dvr.metadata_http.build_opener', side_effect=(
+                FakeOpener(status, FakeResponse(lineup), first, compact),
+                FakeOpener(second_status, FakeResponse(lineup), recovered, bookend))):
+            profile = str(self.store.path.parent)
+            warmer.tick(10, CFG, profile, START, 86400)
+            warmer._thread.join(5)
+            self.assertFalse(warmer.busy)
+            self.assertEqual(warmer.size_failure(CFG, 'standard'), GuideSizeRejection(12 * MIB, size))
+            self.assertEqual(first.position, 0)
+            self.assertEqual(compact.position, 0)
+            self.assertFalse(self.store.path.exists())
+            warmer.tick(11, CFG, profile, START, 86400, guide_preset='large')
+            warmer._thread.join(5)
+            self.assertFalse(warmer.busy)
+            self.assertIsNone(warmer.size_failure(CFG, 'large'))
+            self.assertEqual(recovered.position, size)
+            self.assertEqual(len(self.store.window(self.scope, START, START + 1800, [('source-a', '001')])), 1)
 
     def test_worker_archive_hit_creates_no_client_and_proves_no_live_snapshot(self):
         import time

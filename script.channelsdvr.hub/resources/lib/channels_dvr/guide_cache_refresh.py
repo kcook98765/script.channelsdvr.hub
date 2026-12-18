@@ -1,7 +1,7 @@
 """Advance one bounded six-hour block on an admitted read-only client."""
 from .artwork import ArtBuilder
 from .guide_disk_cache import BLOCK, MAX_ROWS, cache_scope
-from .guide_limits import DAY_SECONDS, SLOT
+from .guide_limits import DAY_SECONDS, DEFAULT_RESPONSE_PRESET, SLOT
 from .metadata_http import MetadataError
 from .metadata_models import GuideChannelLookup, public_channels
 from .normalization import DataState
@@ -105,29 +105,40 @@ class IdleGuideCache:
         self._next = 0.0
         self._config = None
         self._days = None
+        self._preset = None
+        self._size_failure = None
         self.status = 'off'
 
     @property
     def active(self):
-        return (self._thread is not None and self._thread.is_alive()
-                and self._stop is not None and not self._stop.is_set())
+        return self.busy and not self._stop.is_set()
+
+    @property
+    def busy(self):
+        return self._thread is not None and self._thread.is_alive()
+
+    def size_failure(self, config, preset):
+        failure = self._size_failure
+        if failure is not None and failure[:2] == (config, preset):
+            return failure[2]
 
     def cancel(self):
         if self._stop is not None:
             self._stop.set()
 
-    def tick(self, tick, config, profile, now, interval, days=14):
+    def tick(self, tick, config, profile, now, interval, days=14, *, guide_preset=DEFAULT_RESPONSE_PRESET):
         from threading import Event, Thread
         from .guide_disk_cache import GuideDiskCache
-        if config != self._config or days != self._days:
+        if (config, days, guide_preset) != (self._config, self._days, self._preset):
             self.cancel()
-            self._config, self._days = config, days
+            self._config, self._days, self._preset = config, days, guide_preset
+            self._size_failure = None
             self._next = 0.0
         if config is None:
             self.cancel()
             self.status = 'off'
             return
-        if self._thread is not None and self._thread.is_alive() or tick < self._next:
+        if self.busy or tick < self._next:
             return
         stop = self._stop = Event()
         # At most one range in flight; failures don't hot-loop.
@@ -142,14 +153,19 @@ class IdleGuideCache:
                 from .live_loader import _default_client
                 if not profile:
                     raise ValueError('invalid profile')
+                client = (self._factory(config) if self._factory else
+                          _default_client(config, guide_preset=guide_preset))
                 scope, block = refresh_one(GuideDiskCache(profile,days),config,
-                    (self._factory or _default_client)(config),now,interval=interval,check=check)
-            except Exception:
+                    client,now,interval=interval,check=check)
+            except Exception as exc:
                 if not stop.is_set():
+                    size = exc.guide_size if isinstance(exc, MetadataError) else None
+                    self._size_failure = (config, guide_preset, size)
                     self.status = 'unavailable'
                     self._next = tick+300
             else:
                 if not stop.is_set():
+                    self._size_failure = None
                     self.status = 'warming' if block is not None else 'current'
                     if block is None:
                         self._next = tick+300

@@ -4090,3 +4090,71 @@ msgstr ""
 msgctxt "#31946"
 msgid "Reading recordings: {count}/{total} checked"
 msgstr ""
+
+msgctxt "#31950"
+msgid "Guide response limit"
+msgstr ""
+
+msgctxt "#31951"
+msgid "Limits the size of each Guide listings response. Larger responses can use more memory."
+msgstr ""
+
+msgctxt "#31952"
+msgid "Low memory (4 MiB)"
+msgstr ""
+
+msgctxt "#31953"
+msgid "Standard (12 MiB)"
+msgstr ""
+
+msgctxt "#31954"
+msgid "Large lineup (16 MiB)"
+msgstr ""
+
+msgctxt "#31955"
+msgid "Guide response limit · {preset}"
+msgstr ""
+
+msgctxt "#31956"
+msgid "Guide response too large for {preset}. {size} {help}"
+msgstr ""
+
+msgctxt "#31957"
+msgid "The DVR reported {count} bytes."
+msgstr ""
+
+msgctxt "#31958"
+msgid "The response was more than {limit} MiB."
+msgstr ""
+
+msgctxt "#31959"
+msgid "Choose Standard under Settings → Add-on preferences → Guide, then refresh."
+msgstr ""
+
+msgctxt "#31960"
+msgid "Choose Large lineup under Settings → Add-on preferences → Guide, then refresh."
+msgstr ""
+
+msgctxt "#31961"
+msgid "This is the maximum. Reduce the lineup on the DVR if practical, or share Connection diagnostics with Hub support."
+msgstr ""
+
+msgctxt "#31962"
+msgid "Guide response too large · Choose {preset} in Settings → Guide"
+msgstr ""
+
+msgctxt "#31963"
+msgid "Guide response exceeds 16 MiB · See Connection status"
+msgstr ""
+
+msgctxt "#31964"
+msgid "Saved Guide refresh · {error}"
+msgstr ""
+
+msgctxt "#31965"
+msgid "Last rejected Guide read · {error}"
+msgstr ""
+
+msgctxt "#31966"
+msgid "Refresh to try your current setting."
+msgstr ""

@@ -1,6 +1,6 @@
 # Channels DVR Hub for Kodi
 
-**0.4.6 Alpha · Unofficial Kodi Program add-on**
+**0.4.7 Alpha · Unofficial Kodi Program add-on**
 
 Channels DVR Hub connects Kodi to your existing Channels DVR. It provides a
 Dashboard, a full-screen Guide, recordings, scheduling and passes, Search,
@@ -40,6 +40,11 @@ from the release page and leave it zipped. Do not use GitHub's automatic
 zip file**, then select the downloaded ZIP. Kodi may ask you to enable
 **Unknown sources**. Open Channels DVR Hub from **Add-ons → Program add-ons**.
 For another manual update, repeat with the newer add-on ZIP.
+
+## What's new in 0.4.7 Alpha
+
+- Guide listings use a 12 MiB response limit by default. In **Settings → Add-on preferences → Guide**, choose Low memory (4 MiB) or Large lineup (16 MiB).
+- The Guide explains when the response is too large. Connection status and diagnostics show the effective preset and size evidence. Previous verified listings can still be browsed.
 
 ## What's new in 0.4.6 Alpha
 

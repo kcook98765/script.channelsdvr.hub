@@ -51,7 +51,7 @@ class PackageTests(unittest.TestCase):
         root = ET.parse(ADDON / "addon.xml").getroot()
         self.assertEqual(root.tag, "addon")
         self.assertEqual(root.get("id"), "script.channelsdvr.hub")
-        self.assertEqual(root.get("version"), "0.4.6")
+        self.assertEqual(root.get("version"), "0.4.7")
         self.assertEqual([(n.get("addon"), n.get("version")) for n in root.findall("requires/import")],
                          [("xbmc.python", "3.0.0")])
         entries = {n.get("point"): n for n in root.findall("extension")}
@@ -659,8 +659,8 @@ class PackageTests(unittest.TestCase):
                 # Full-HD gallery captures are bounded separately; no broader asset exception.
                 screenshots = {ADDON / 'resources/screenshots' / (name + '.png')
                                for name in ('guide', 'dashboard', 'theme-preview', 'passes')}
-                # A narrow localization allowance covers settings, Guide, Pass Studio page navigation and sync status.
-                special = {ADDON / 'resources/language/resource.language.en_gb/strings.po': 84 * 1024,
+                # The localization allowance includes Guide response presets and recovery guidance.
+                special = {ADDON / 'resources/language/resource.language.en_gb/strings.po': 85 * 1024,
                            LIB / 'kodi_ui.py': 49 * 1024,
                            **dict.fromkeys(screenshots, 256 * 1024),
                            **dict.fromkeys(THEME_STILLS, 80 * 1024)}

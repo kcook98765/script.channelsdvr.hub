@@ -15,6 +15,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 from xml.etree import ElementTree as ET
+from urllib.parse import parse_qs, urlsplit
 
 from channels_dvr.artwork import ArtBuilder, channel_key, event_key
 from channels_dvr.artwork_ui import ArtworkUI
@@ -23,6 +24,7 @@ from channels_dvr.dvr_ui import TABS as DVR_TABS
 from channels_dvr.guide import GuideController
 from channels_dvr.guide_fixtures import stress_repository
 from channels_dvr.guide_index import IndexInput, build_index
+from channels_dvr.guide_limits import MIB, response_preset
 from channels_dvr.guide_render import (GRID_LEFT, GUIDE_PANEL_TOP, GUIDE_TAB_INSET, ROW_PITCH, ROW_TOP)
 from channels_dvr.guide_screen import (CLOCK, DAY, DESCRIPTION, GUIDE_SURFACE, HEADING, LOCAL_MATCH, METADATA,
                                        NOW, RANGE, RATINGS, TITLE, day_choices, paint_clock, timeline_x)
@@ -458,6 +460,216 @@ class NavigationTests(unittest.TestCase):
                     runpy.run_path(str(ADDON / 'default.py'), run_name='__main__')
                 self.dialog.textviewer.assert_called_once()
                 self.assertEqual(opened[0].native_close, 1)
+
+    def test_kodi_entry_guide_response_presets_on_large_lineup(self):
+        from channels_dvr.guide_response_ui import diagnostic
+        from test_metadata_http import FakeResponse, status_response
+        from test_metadata_repository import file_row, page
+
+        start = 1_800_000_000
+        config = DevelopmentConfig.from_address('192.0.2.10')
+        setting = 'guide_response_limit'
+        schema = ET.parse(ADDON / 'resources/settings.xml')
+        control = schema.find(f".//category[@id='guide']//setting[@id='{setting}']")
+        reset = control.findtext('default')
+        self.assertEqual(reset, 'standard')
+        self.assertEqual([node.text for node in control.findall('constraints/options/option')],
+                         ['low', 'standard', 'large'])
+        for value in (None, True, 16, '16', 'other', '', 'large '):
+            self.assertEqual(response_preset(value), reset)
+
+        def encode(obj):
+            return json.dumps(obj, separators=(',', ':')).encode()
+
+        channels = []
+        guide_rows = []
+        for index in range(1, 7770):
+            channel_id = f'{index:05}'
+            source = f'source-{index % 8}'
+            station = f'station-{index}'
+            name = f'Fixture channel {index}'
+            channels.append(dict(id=channel_id, source_id=source, number=str(index),
+                                 name=name, station_id=station))
+            guide_rows.append({'Channel': dict(DeviceID=source, ChannelID=channel_id,
+                                               Station=station, Name=name, Number=str(index)),
+                               'Airings': [dict(ProgramID=f'programme-{index}', Title=f'Private fixture show {index}',
+                                                EpisodeTitle='The next segment', SeasonNumber=2, EpisodeNumber=5,
+                                                Time=start, Duration=7200, SeriesID=f'series-{index % 120}',
+                                                ContentRating='TV-PG', QualityRating=3, Genres=['News', 'Local'])]})
+        channels.extend(dict(row, name='Conflicting entry') for row in channels[-15:])
+        inventory = encode(channels)
+        description = ('A fictional broadcast follows community events and weather in the region. '
+                       'Reporters revisit earlier stories and talk with people from nearby towns. ')
+        payloads = []
+        for repeats in (6, 10):
+            for row in guide_rows:
+                row['Airings'][0]['FullSummary'] = description * repeats
+            payloads.append(encode(guide_rows))
+        moderate, large = (len(body) for body in payloads)
+        self.assertTrue(9 * MIB < moderate < 10 * MIB, moderate)
+        self.assertTrue(14 * MIB < large < 15 * MIB, large)
+        del guide_rows, channels
+
+        stored = {'server_origin': config.origin, 'guide_refresh_hours': '0'}
+        addon = SimpleNamespace(getAddonInfo=lambda _: str(ADDON),
+                               getSettingString=lambda key: stored.get(key, ''),
+                               getSettingBool=lambda key: key == 'development_metadata_enabled',
+                               openSettings=Mock())
+        mode = 'moderate'
+        requests = []
+
+        class Listings:
+            def open(self, request, *, timeout):
+                target = urlsplit(request.full_url)
+                if target.path == '/status':
+                    return status_response(config.expected_version)
+                if target.path == '/api/v1/channels':
+                    return FakeResponse(inventory)
+                if target.path == '/dvr/files':
+                    return FakeResponse(encode(page(file_row('fixture-recording'), total=1)))
+                if target.path in ('/api/v1/jobs', '/api/v1/episodes'):
+                    return FakeResponse()
+                if target.path != '/devices/ANY/guide':
+                    raise AssertionError(target.path)
+                query = parse_qs(target.query)
+                requests.append((mode, int(query['time'][0]), int(query['duration'][0]), set(query)))
+                if mode == 'above-max':
+                    response = FakeResponse(fail_read=True)
+                    response.headers['Content-Length'] = str(16 * MIB + 1)
+                else:
+                    body = payloads[mode == 'large']
+                    response = FakeResponse(body)
+                    if mode == 'moderate':
+                        response.headers['Content-Length'] = str(len(body))
+                return response
+
+        case = self
+        opened = []
+        phase = 0
+
+        class EntryWindow(self.adapter.ChannelsWindow):
+            utc_now = staticmethod(lambda: start)
+
+            def show(window):
+                opened.append(window)
+                case.front = 13017
+                window._dashboard_ui.worker.request = case.forbidden('Dashboard transport')
+                window._recording_ui.request = case.forbidden('recording mutation')
+                window._playback_ui.request = case.forbidden('unsolicited playback')
+                window.onInit()
+
+        def settings(value):
+            def save():
+                if value is None:
+                    stored.pop(setting, None)
+                else:
+                    stored[setting] = value
+            addon.openSettings.side_effect = save
+            self.enter('Settings')
+            self.click(self.hits('row')[('settings.preferences',)])
+
+        def diagnostics():
+            self.settings_group('maintenance')
+            self.click(self.hits('row')[('connection.diagnostics',)])
+            _, detail = self.dialog.textviewer.call_args.args
+            self.assertNotIn(config.origin, detail)
+            self.assertNotIn('Private fixture show', detail)
+            self.assertNotIn('station-', detail)
+            self.enter('Guide')
+            return detail
+
+        def drive(_wait):
+            nonlocal phase, mode
+            self.w, = opened
+            w = self.w
+            runtime = w._guide_runtime
+            session = w._live_session
+            self.assertLess(monotonic(), deadline, f'Guide phase {phase} did not complete')
+            if session is None or session.loading or runtime._request or runtime.context:
+                sleep(.005)
+                return False
+            if phase == 0:
+                if not runtime.ready:
+                    sleep(.005)
+                    return False
+                self.assertEqual(len(w.repository.channels), 7754)
+                self.assertEqual(len(w.repository.events), 7754)
+                self.assertIn('completed_windows=4', session.read_details)
+                self.assertIn('quarantined_channels=15', session.read_details)
+                self.assertIn('Standard (12 MiB)', diagnostics())
+                initial = w.guide.selection.channel
+                self.action(DOWN)
+                self.assertNotEqual(w.guide.selection.channel, initial)
+                settings('low')
+            elif phase == 1:
+                self.assertFalse(runtime.ready)
+                self.assertTrue(session.guide().stale)
+                self.assertEqual(len(w.repository.events), 7754)
+                self.assertIsNone(w.selected_indexed_event())
+                detail = diagnostics()
+                self.assertIn('Low memory (4 MiB)', detail)
+                self.assertIn(f'The DVR reported {moderate:,} bytes', detail)
+                self.assertIn('guide_window: response_too_large (HTTP 200)', detail)
+                self.assertNotIn('events: malformed', detail)
+                self.assertIn('completed_windows=0', detail)
+                self.assertIn('Choose Standard', w.controls[114].properties['setLabel'][0])
+                initial = w.guide.selection.channel
+                self.action(DOWN)
+                self.assertNotEqual(w.guide.selection.channel, initial)
+                mode = 'large'
+                settings(None)
+            elif phase == 2:
+                detail = diagnostics()
+                self.assertIn('Standard (12 MiB)', detail)
+                self.assertIn('more than 12 MiB', detail)
+                self.assertNotIn('reported', detail.split('Guide response too large', 1)[1].split('\n', 1)[0])
+                self.assertEqual(len(w.repository.events), 7754)
+                self.assertEqual(session.recordings().state, DataState.READY)
+                with patch('channels_dvr.pass_ui._programme_scope') as viewer:
+                    self.settings_group('connection')
+                    self.click(self.hits('row')[('connection.status',)])
+                    status = viewer.call_args.args[2]
+                    self.assertIn('Standard (12 MiB)', status)
+                    self.assertIn('more than 12 MiB', status)
+                settings('large')
+                updating = diagnostic(w)
+                self.assertIn('Guide response limit · Large lineup (16 MiB)', updating)
+                self.assertIn('Last rejected Guide read · Guide response too large for Standard (12 MiB)', updating)
+                self.assertIn('more than 12 MiB', updating)
+            elif phase == 3:
+                self.assertTrue(runtime.ready)
+                self.assertIsNone(runtime.guide_size)
+                self.assertIn('completed_windows=4', session.read_details)
+                detail = diagnostics()
+                self.assertIn('Large lineup (16 MiB)', detail)
+                self.assertNotIn('response_too_large', detail)
+                before = w.guide.bookmark()
+                self.action(RIGHT)
+                self.assertNotEqual(w.guide.bookmark(), before)
+                mode = 'above-max'
+                w._refresh_live()
+            else:
+                detail = diagnostics()
+                self.assertIn('16,777,217 bytes', detail)
+                self.assertIn('This is the maximum', detail)
+                self.assertNotIn('Choose Large lineup', detail)
+                return True
+            phase += 1
+            return False
+
+        deadline = monotonic() + 25
+        monitor = SimpleNamespace(abortRequested=lambda: False, waitForAbort=drive)
+        with patch.object(self.adapter, 'ChannelsWindow', EntryWindow), \
+                patch.object(self.adapter.xbmc, 'Monitor', return_value=monitor, create=True), \
+                patch('channels_dvr.metadata_http.build_opener', return_value=Listings()), \
+                patch.dict(sys.modules, {'xbmcaddon': SimpleNamespace(Addon=lambda _: addon),
+                                         'channels_dvr.kodi_ui': self.adapter}), \
+                patch.object(sys, 'path', sys.path.copy()), \
+                patch.object(sys, 'argv', ['default.py', 'Guide']):
+            runpy.run_path(str(ADDON / 'default.py'), run_name='__main__')
+        self.assertEqual(opened[0].native_close, 1)
+        self.assertEqual([duration for _, _, duration, _ in requests], [1800] * 11)
+        self.assertTrue(all(keys == {'time', 'duration', 'raw'} for _, _, _, keys in requests))
 
     def pending_hub_startup(self, preference, *, explicit=None, saved=None, enabled=True, profile=None):
         config = DevelopmentConfig.from_address('192.0.2.10')

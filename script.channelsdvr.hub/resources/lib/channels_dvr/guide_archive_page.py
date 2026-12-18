@@ -103,9 +103,16 @@ def adopt_archive(self, result, context):
                 return self._adopt(result, page, src)
     token = w._metadata_loader.offer_retirement(RetirementBundle(result=result))
     if token is not None:
+        size_failed = (result.guide_size is not None and context is not None
+                       and context.archive is result.archive and self._same_context(context)
+                       and w._metadata_loader.owns_result(result, context.receipt)
+                       and w._recording_ui._current_config() == context.config)
+        if size_failed:
+            self.guide_size = result.guide_size
         self.result = self.context = None
         self._needs_prepare = False
         w._metadata_loader.commit_retirement(token)
+        return size_failed
     return False
 
 
@@ -164,6 +171,7 @@ def compact_preview(config, source, start, client, check, memo=None, *, clock=mo
             check()
             art = ArtBuilder()
             page = lookup.window(payload, instant, SLOT, require_station=True, art=art)
+            del payload
             if page.state not in _OK:
                 return None
             refs = art.freeze().references

@@ -15,7 +15,7 @@ from urllib.parse import urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 from .python_compat import dataclass
 from .newbuild_compatibility import parse_build, version_admitted
-from .guide_limits import valid_duration
+from .guide_limits import RESPONSE_LIMITS, valid_duration
 
 
 _CODES = frozenset({
@@ -62,13 +62,21 @@ def valid_status_sample(sample: object) -> bool:
     return type(sample) is StatusSample and sample._seal is _STATUS_SEAL
 
 
-class MetadataError(Exception):
-    """Only a closed error code and optional HTTP status escape the adapter."""
+@dataclass(frozen=True, slots=True)
+class GuideSizeRejection:
+    limit: int
+    advertised_bytes: int | None = None
 
-    def __init__(self, code: str, http_status: int | None = None) -> None:
+
+class MetadataError(Exception):
+    """Only closed error codes and numeric evidence escape the adapter."""
+
+    def __init__(self, code: str, http_status: int | None = None, *,
+                 guide_size: GuideSizeRejection | None = None) -> None:
         self.code = code if code in _CODES else "network_error"
         self.http_status = (http_status if type(http_status) is int
                             and 100 <= http_status <= 599 else None)
+        self.guide_size = guide_size
         super().__init__(self.code)
 
 
@@ -175,7 +183,8 @@ class ChannelsMetadataClient:
 
     def __init__(self, origin: str, *, namespace: str, expected_version: str,
                  timeout: float = 5, max_bytes: int = 4194304,
-                 request_budget: int = 24, opener: _Opener | None = None) -> None:
+                 request_budget: int = 24, opener: _Opener | None = None,
+                 guide_max_bytes: int | None = None) -> None:
         self._origin = _origin(origin)
         if (not isinstance(namespace, str)
                 or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", namespace)
@@ -184,12 +193,16 @@ class ChannelsMetadataClient:
                 or isinstance(timeout, bool) or not isinstance(timeout, (int, float))
                 or not 0.1 <= timeout <= 30 or not math.isfinite(timeout)
                 or not _integer(max_bytes, 1, 8 * 1024 * 1024)
+                or (guide_max_bytes is not None and (type(guide_max_bytes) is not int
+                    or guide_max_bytes not in RESPONSE_LIMITS.values()))
                 or not _integer(request_budget, 1, 256)):
             raise MetadataError("invalid_argument") from None
         self.namespace = namespace
         self._expected_version = expected_version
         self._timeout = float(timeout)
         self._max_bytes = max_bytes
+        self._guide_max_bytes = guide_max_bytes
+        self.guide_size: GuideSizeRejection | None = None
         self._remaining = request_budget
         self._verified = False
         self._status_identity = object()
@@ -240,6 +253,7 @@ class ChannelsMetadataClient:
             raise MetadataError("identity_not_verified") from None
         query: dict[str, str | int] = {}
         if operation == "guide_window":
+            self.guide_size = None
             if (set(params) != {"time_s", "duration"}
                     or not _integer(params["time_s"], 0)
                     or not valid_duration(params["duration"])):
@@ -276,8 +290,11 @@ class ChannelsMetadataClient:
         deadline = started + self._timeout
         status: int | None = None
         size = 0
+        advertised = None
         outcome = "network_error"
         response: _Response | None = None
+        guide_limit = self._guide_max_bytes if operation == "guide_window" else None
+        limit = guide_limit or self._max_bytes
         try:
             response = self._opener.open(request, timeout=self._timeout)
             status = response.status
@@ -299,10 +316,17 @@ class ChannelsMetadataClient:
             # A valid advertised length can reject early, never authorize
             # a read. Still enforce the actual-byte cap for every stream.
             sizes = response.headers.get_all("Content-Length", [])
-            if len(sizes) == 1:
-                declared = sizes[0].strip()
-                if re.fullmatch(r"[0-9]{1,20}", declared) and int(declared) > self._max_bytes:
-                    raise MetadataError("response_too_large", status)
+            # For Guide size evidence, only a single decimal Content-Length on
+            # an identity response with no Transfer-Encoding defines framing.
+            if len(sizes) == 1 and (guide_limit is None
+                    or not response.headers.get_all("Transfer-Encoding", [])):
+                declared = sizes[0].strip(" \t") if guide_limit is not None else sizes[0].strip()
+                if re.fullmatch(r"[0-9]{1,20}", declared):
+                    advertised = int(declared)
+                    if advertised > limit:
+                        if guide_limit is not None:
+                            self.guide_size = GuideSizeRejection(limit, advertised)
+                        raise MetadataError("response_too_large", status)
             # Never fall back to read(n): that may wait to fill n bytes while a
             # slow peer continually resets the socket's idle timeout.
             read1 = response.read1
@@ -310,26 +334,33 @@ class ChannelsMetadataClient:
             while True:
                 if time.monotonic() >= deadline:
                     raise MetadataError("response_timeout", status)
-                amount = min(65536, self._max_bytes + 1 - size)
+                amount = min(65536, limit + 1 - size)
                 chunk = read1(amount)
                 if not isinstance(chunk, bytes) or len(chunk) > amount:
                     raise MetadataError("network_error", status)
                 size += len(chunk)
                 if time.monotonic() >= deadline:
                     raise MetadataError("response_timeout", status)
-                if size > self._max_bytes:
+                if size > limit:
+                    if guide_limit is not None:
+                        self.guide_size = GuideSizeRejection(limit)
                     raise MetadataError("response_too_large", status)
                 if not chunk:
                     break
                 chunks.append(chunk)
+            if guide_limit is not None and advertised is not None and size != advertised:
+                raise MetadataError("network_error", status)
             body = b"".join(chunks)
+            del chunks
             if operation == "guide_xmltv":
                 outcome = "ok"
                 return body
             try:
-                result = json.loads(body.decode("utf-8", errors="strict"),
-                                    parse_constant=_reject_constant, parse_float=_finite_float,
+                source = body.decode("utf-8", errors="strict")
+                del body
+                result = json.loads(source, parse_constant=_reject_constant, parse_float=_finite_float,
                                     object_pairs_hook=_unique_object)
+                del source
             except (ValueError, UnicodeError, RecursionError):
                 raise MetadataError("malformed_json", status) from None
             if time.monotonic() >= deadline:
@@ -357,7 +388,8 @@ class ChannelsMetadataClient:
         except MetadataError as error:
             outcome = error.code
             status = error.http_status if error.http_status is not None else status
-            raise MetadataError(outcome, status) from None
+            guide_size = self.guide_size if operation == "guide_window" else None
+            raise MetadataError(outcome, status, guide_size=guide_size) from None
         except Exception:
             raise MetadataError("network_error", status) from None
         finally:

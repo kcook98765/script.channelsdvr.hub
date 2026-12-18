@@ -16,6 +16,7 @@ from .python_compat import dataclass
 from . import guide_source_filter
 from .guide import GuideController, Selection
 from .guide_limits import COMPACT_SLOTS, DAY_BATCH, DAY_SLOTS, DAY_SECONDS, SLOT, refresh_interval
+from . import guide_response_ui
 from .guide_fixture_data import FixtureMode
 from .guide_cache_refresh import IdleGuideCache
 from .guide_archive_page import ArchiveSource, adopt_archive
@@ -85,6 +86,7 @@ class GuideRuntime:
         self.result: IndexedLoadResult | IndexResult | None = None
         self.display: IndexedLoadResult | IndexResult | None = None
         self.error: str | None = None
+        self.guide_size = None
         self.source_filter: tuple[str, str] | None = None
         self.source_filter_missing = False
         self.revision = 0
@@ -164,18 +166,7 @@ class GuideRuntime:
                 and base.items is product.events and base.updated_at == product.source.fetched_at)
 
     def presentation(self, base: Presentation[Event]) -> Presentation[Event]:
-        if self.cached_display and self.ready:
-            return replace(base, items=self.display.index_product.events, loading=False,
-                           stale=True, can_browse=True)
-        if self.ready:
-            return replace(base, can_browse=False) if base.loading else base
-        strings = self.window.strings
-        status = text(strings, 'guide_unavailable' if self.error else 'preparing_guide')
-        if self.window.guide.current_product is not None:
-            status = text(strings, 'guide_retained_status', status=status)
-        return replace(base, can_browse=False,
-            banner=text(strings, 'status_with_warning', status=base.banner, warning=status),
-            message=text(strings, 'index_notice', message=base.message, status=status))
+        return guide_response_ui.presentation(self, base)
 
     def selected(self, event: Event | None = None) -> Event | None:
         w = self.window
@@ -272,6 +263,9 @@ class GuideRuntime:
                 or w._recording_ui._current_config() != config):
             self._request = None
             return
+        self._disk_cache.cancel()
+        if self._disk_cache.busy:
+            return  # Let any in-flight Guide body finish before starting another.
         token = self._hold_caches()
         if token is None:
             return
@@ -289,7 +283,7 @@ class GuideRuntime:
             return
         options = {'archive': archive} if archive is not None else {}
         generation = w._metadata_loader.request(config, start, guide_windows=slots, index_owner=session.incarnation,
-                                                 index_ticket=ticket, **options)
+            index_ticket=ticket, guide_preset=guide_response_ui.current_preset(w), **options)
         receipt = w._metadata_loader.submitted(generation)
         self.context = self._context(receipt) if receipt is not None else None
         if background and self.context is not None:
@@ -606,6 +600,8 @@ class GuideRuntime:
             if token is None:
                 return False
             if discard_stage:
+                if current_stage and result.guide_size is not None:
+                    self.guide_size = result.guide_size
                 if current_stage and incomplete_day:
                     # The next explicit edge movement uses a compact read.
                     # Keep the active Guide instead of replacing it with failed
@@ -623,7 +619,7 @@ class GuideRuntime:
                 self.result = self.context = None
                 del result, context, snapshot
                 w._metadata_loader.commit_retirement(token)
-                return False
+                return current_stage and self.guide_size is not None
             if (w._live_session is context.session
                     and context.config is w._development_config
                     and context.window is self.incarnation
@@ -648,6 +644,8 @@ class GuideRuntime:
                     w._metadata_loader.commit_retirement(token)
                     return False
                 accepted = w._live_session.apply(result)
+                if accepted:
+                    self.guide_size = result.guide_size
                 if accepted and result.snapshot is not None:
                     self._apply_source_catalog(result.snapshot)
                 self.latest_status = None
@@ -820,6 +818,8 @@ class GuideRuntime:
         self.result = self.context = None
         self._fixture = None
         self.error = None
+        if isinstance(result, IndexedLoadResult):
+            self.guide_size = None
         self._needs_prepare = False
         w._intended_anchor = None
         w._metadata_loader.commit_retirement(token)
@@ -838,6 +838,8 @@ class GuideRuntime:
         if kind in ('live', 'no_connection'):
             self.window.transient_demo_mode = False
         self._source_epoch = object()
+        self.guide_size = None
+        self._disk_cache.cancel()
         self.source_filter = None
         self.source_filter_missing = False
         self._request = None
