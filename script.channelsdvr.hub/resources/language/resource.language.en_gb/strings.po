@@ -4032,7 +4032,7 @@ msgid "Indexing recordings…"
 msgstr ""
 
 msgctxt "#31925"
-msgid "Index limit reached"
+msgid "Index at limit"
 msgstr ""
 
 msgctxt "#31926"
@@ -4052,7 +4052,7 @@ msgid "Showing older results"
 msgstr ""
 
 msgctxt "#31930"
-msgid "Narrow search for more matches"
+msgid "Narrow your search"
 msgstr ""
 
 msgctxt "#31931"
@@ -4060,5 +4060,5 @@ msgid "Local recordings index, not live DVR data"
 msgstr ""
 
 msgctxt "#31932"
-msgid "Search limited to current page"
+msgid "Current page only"
 msgstr ""
