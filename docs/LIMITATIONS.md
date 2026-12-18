@@ -7,9 +7,12 @@
   renders a visible slice; it does not draw every channel on every move.
 - The initial Guide uses short time windows. Wider reads may exceed the 4 MiB
   per-response limit or the separate 24,000-event day budget even though
-  short windows work. Hub keeps or falls back to verified shorter coverage;
-  the limits are not a maximum count of channels. Filtering in the Hub Guide
-  changes its local view, not how many rows the server returns.
+  short windows work. The disk warmer uses measured short-window density to
+  choose between a wider read and compact reads on very large lineups. If a
+  wide disk block cannot be stored, a large lineup can still browse a short
+  verified preview on a cache miss. That preview is browse-only; it is not
+  stored or treated as proof for DVR actions. Filtering within Hub changes
+  the local view, not how many rows the DVR returns.
 - The optional sync-progress display does not change what Hub downloads or
   verifies. Hiding active progress leaves coverage and failure warnings visible.
 
