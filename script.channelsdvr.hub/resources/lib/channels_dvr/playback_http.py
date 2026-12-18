@@ -13,6 +13,10 @@ from .playback_descriptors import (PlaybackError, PlaybackDescriptor, LibraryRec
 _ROUTE_UNSUPPORTED = object()
 
 
+class _MetadataBudget(PlaybackError):
+    """A reading budget ended the attempt, not a parsed contradiction."""
+
+
 def _json_preflight(text):
     """Conservative lexical budgets BEFORE DOM allocation, not a JSON decoder.
 
@@ -49,7 +53,8 @@ def _json_preflight(text):
         elif not atom:
             tokens += 1
             atom = True
-        require(tokens <= 100000)
+        if tokens > 100000:
+            raise _MetadataBudget()
 
 
 def _validate_json(value):
@@ -110,7 +115,8 @@ class PlaybackMetadataClient:
                     raise PlaybackError('timeout')
                 chunk = response.read1(min(65536, cap + 1 - size))
                 size += len(chunk)
-                require(size <= cap)
+                if size > cap:
+                    raise _MetadataBudget()
                 if not chunk:
                     break
                 chunks.append(chunk)
@@ -205,10 +211,20 @@ class PlaybackMetadataClient:
             file = self._get('/dvr/files/' + component(selection.identity.file_id) + '?raw=false')
             episode = self._scoped_recording(selection.identity, file) if selection.partial else None
             if episode is None:
-                public = self._get('/api/v1/episodes?source=recordings')
-                episode = recording_episode(selection.identity, file, public)
-                if selection.partial:
-                    require(episode.get('program_id') == selection.identity.progress_program)
+                try:
+                    public = self._get('/api/v1/episodes?source=recordings')
+                except _MetadataBudget:
+                    # Complete browsing does not imply that the legacy whole
+                    # collection fits inside the separate playback reader.
+                    if selection.partial or selection.resume:
+                        raise
+                    episode = self._scoped_recording(selection.identity, file)
+                    if episode is None:
+                        raise
+                else:
+                    episode = recording_episode(selection.identity, file, public)
+                    if selection.partial:
+                        require(episode.get('program_id') == selection.identity.progress_program)
             url = media_url(self.origin, '/dvr/files/' + component(selection.identity.file_id) + '/hls')
             if selection.resume:
                 start_offset = resume_position(episode, file, selection.identity)

@@ -289,6 +289,30 @@ class MetadataTransport(unittest.TestCase):
             '/status', '/dvr/files/file-A?raw=false', '/api/v1/episodes/file-A',
             '/api/v1/movies?source=recordings', '/status'])
 
+    def test_complete_list_can_recover_from_legacy_body_or_token_budget_only_for_play(self):
+        selected = replace(selection(), identity=LibraryRecording(NS, 'unknown', 'file-A', 'p'))
+        file = dict(FILE, GroupID='group-42', Airing={'SeriesID': 'series-42', 'ProgramID': 'p'})
+        for budget_exhausted in (b'[' + b'0,'*100001 + b'0]', b' '*(4*1024*1024+1)):
+            with self.subTest(response_size=len(budget_exhausted)):
+                opener = Opener([status(), Response(file), Response(budget_exhausted),
+                                 Response([dict(EPISODES[0], show_id='group-42')]), status()])
+                self.assertEqual(PlaybackMetadataClient(CONFIG, opener=opener).prepare(
+                    selected, 'a').start_offset, 0)
+                self.assertTrue(opener.requests[3][0].endswith(
+                    '/api/v1/shows/group-42/episodes?source=recordings'))
+                opener = Opener([status(), Response(file), Response(budget_exhausted)])
+                with self.assertRaises(PlaybackError):
+                    PlaybackMetadataClient(CONFIG, opener=opener).prepare(
+                        replace(selected, resume=True), 'a')
+                self.assertEqual(len(opener.requests), 3)
+        for bad in ({}, [], EPISODES*2, [dict(EPISODES[0], source='imports')],
+                    b'[{"id":"file-A","id":"different"}]'):
+            with self.subTest(bad=bad):
+                opener = Opener([status(), Response(file), Response(bad)])
+                with self.assertRaises(PlaybackError):
+                    PlaybackMetadataClient(CONFIG, opener=opener).prepare(selected, 'a')
+                self.assertEqual(len(opener.requests), 3)
+
     def test_partial_resume_refused_without_metadata_reads(self):
         opener = Opener([])
         with self.assertRaises(PlaybackError):
