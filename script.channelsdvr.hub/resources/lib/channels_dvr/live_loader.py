@@ -261,18 +261,19 @@ def _read_details(snapshot: DevelopmentSnapshot | None, client: MetadataClient |
     lines = []
     if snapshot is not None:
         for name, batch, keys in (
-                ('channels', snapshot.channels, ()),
-                ('events', snapshot.events, ('completed_windows', 'requested_windows')),
+                ('channels', snapshot.channels, ('quarantined_channels',)),
+                ('events', snapshot.events, ('completed_windows', 'requested_windows', 'quarantined_guide_rows')),
                 ('recordings', snapshot.recordings, ('pages', 'complete')),
                 ('jobs', snapshot.jobs, ())):
             counts = dict(batch.counts)
             detail = ', '.join([f'items={len(batch.items)}']
                                + [f'{key}={counts[key]}' for key in keys if type(counts.get(key)) is int])
             lines.append(f'{name}: {batch.state.value} ({detail})')
-            if batch.state not in (DataState.READY, DataState.EMPTY):
-                warnings = ', '.join(code for code in batch.warnings if code in _SAFE_WARNINGS)
-                if warnings:
-                    lines.append(warnings)
+            warnings = ', '.join(code for code in batch.warnings if code in _SAFE_WARNINGS
+                and (batch.state not in (DataState.READY, DataState.EMPTY)
+                     or code == 'guide_channels_quarantined'))
+            if warnings:
+                lines.append(warnings)
     if type(client) is ChannelsMetadataClient:
         for receipt in client.receipts:
             # The exact transport creates these scalars from fixed operation

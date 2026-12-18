@@ -3954,3 +3954,7 @@ msgstr ""
 msgctxt "#31554"
 msgid "Restore the original recording options to review Save."
 msgstr ""
+
+msgctxt "#31901"
+msgid "Conflicting channels were left out of the Guide. The remaining channels can still load; no channel identity was guessed."
+msgstr ""

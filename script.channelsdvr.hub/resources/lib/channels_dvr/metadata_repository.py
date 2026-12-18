@@ -222,8 +222,10 @@ def _guide(client: MetadataClient, all_channels: MetadataBatch[Channel],
     warnings: list[str] = []
     if all_channels.state not in _SUCCESS:
         return _batch((), all_channels.state, ["guide_channels_unavailable"], counts)
+    if all_channels.quarantined:
+        warnings.append("guide_channels_quarantined")
     if not visible.items:
-        return _batch((), DataState.EMPTY, ["guide_no_visible_channels"], counts)
+        return _batch((), DataState.EMPTY, [*warnings, "guide_no_visible_channels"], counts)
     visible_keys = {c.key for c in visible.items}
     events: dict[tuple[ChannelKey, str, int], Event] = {}
     state = DataState.EMPTY
@@ -238,7 +240,8 @@ def _guide(client: MetadataClient, all_channels: MetadataBatch[Channel],
                 state = DataState.PARTIAL
             break
         page = dto.guide_window(payload, all_channels.items, client.namespace,
-                                start, duration=duration, require_station=True, art=art)
+                                start, duration=duration, require_station=True, art=art,
+                                quarantined=all_channels.quarantined)
         _warnings(warnings, page.warnings)
         for key, value in page.counts:
             # Keep normalizer row observations, including station setup gaps;
@@ -299,8 +302,9 @@ def load_metadata(client: MetadataClient, *, time_s: int, guide_windows: int = 1
         all_channels: MetadataBatch[Channel] = MetadataBatch((), state, (warning,))
         channels = all_channels
     else:
-        all_channels = dto.public_channels(payload, client.namespace, include_hidden=True)
-        channels = dto.public_channels(payload, client.namespace, art=art)
+        all_channels = dto.public_channels(payload, client.namespace, include_hidden=True,
+                                           quarantine_conflicts=True)
+        channels = dto.public_channels(payload, client.namespace, art=art, quarantine_conflicts=True)
     events = _guide(client, all_channels, channels, time_s, guide_windows, art)
     recordings = collect_recordings(client, page_size=page_size, max_pages=max_pages, art=art)
     flags = NO_FLAGS
@@ -311,7 +315,10 @@ def load_metadata(client: MetadataClient, *, time_s: int, guide_windows: int = 1
         state, warning = _failure(error)
         jobs = MetadataBatch((), state, (warning,))
     else:
-        flags = observations(raw_jobs, all_channels, jobs)
+        # Public job flags use channel numbers rather than full keys. Removed
+        # ambiguous entries must not lend a false unique-number proof.
+        if not all_channels.quarantined:
+            flags = observations(raw_jobs, all_channels, jobs)
     recordings = _join_progress(client, recordings)
     return DevelopmentSnapshot(client.namespace, version, int(time.time()),
                                (time_s, time_s + guide_windows * 1800),
@@ -325,7 +332,7 @@ _SAFE_WARNINGS = frozenset({
     _SCAN_WARNING, "metadata_unsupported", "metadata_malformed", "metadata_outage",
     "invalid_files_page", "files_total_changed", "files_no_progress",
     "files_early_empty", "files_page_limit", "guide_channels_unavailable",
-    "guide_no_visible_channels", "guide_day_limit",
+    "guide_no_visible_channels", "guide_day_limit", "guide_channels_quarantined",
     "invalid_channels_shape", "missing_channel_name", "conflicting_channel",
     "invalid_channel", "invalid_guide_window", "invalid_guide_shape",
     "invalid_guide_row", "unknown_guide_channel", "guide_station_missing",
@@ -342,6 +349,7 @@ _SAFE_COUNTS = frozenset("""
     pages raw_rows unique total complete duplicates conflicts invalid_rows
     requested_windows completed_windows rows events visible_filtered accepted
     channels hidden filtered missing_names joined_rows rows_with_airings
+    quarantined_channels quarantined_guide_rows
     airings_seen unknown_duration missing_program_id unjoined invalid_airings
     station_missing_rows station_unqualified_rows unqualified_airings recordings fractional_duration
     unknown_watched unknown_resume jobs unknown_channel_join unknown_padding

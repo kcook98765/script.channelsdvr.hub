@@ -53,7 +53,7 @@ class MetadataModelsTests(unittest.TestCase):
     def test_batch_interface_is_frozen_and_generic(self) -> None:
         batch: MetadataBatch[Channel] = MetadataBatch((), DataState.EMPTY)
         self.assertEqual([f.name for f in fields(batch)],
-                         ["items", "state", "warnings", "counts"])
+                         ["items", "state", "warnings", "counts", "quarantined"])
         self.assertEqual((batch.warnings, batch.counts), ((), ()))
         with self.assertRaises(FrozenInstanceError):
             setattr(batch, "state", DataState.READY)

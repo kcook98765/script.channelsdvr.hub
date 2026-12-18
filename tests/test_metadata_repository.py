@@ -805,3 +805,97 @@ class GuideJobFlagsTests(unittest.TestCase):
         self.assertFalse(session.guide_job_flags(product))
         session.begin(2, NOW, 1)
         self.assertFalse(session.guide_job_flags(product))
+
+
+class GuideChannelQuarantineTests(unittest.TestCase):
+    def client_with_conflict(self, hidden=False):
+        client = FakeClient()
+        bad = channel('private-conflict', hidden=hidden)
+        bad['logo_url'] = 'https://example.invalid/private-logo'
+        bad['source_name'] = 'Quarantined label'
+        clean = dict(channel('selected'), source_name='Trusted source')
+        client.channels = [bad, clean, dict(bad, station_id='other-station'), dict(clean), dict(bad)]
+        client.windows = [[guide('private-conflict'), guide('selected')]] * 4
+        return client
+
+    def test_visible_and_hidden_conflicts_are_quarantined_in_live_guide(self):
+        from channels_dvr.live_loader import _read_details
+        for hidden in (False, True):
+            client = self.client_with_conflict(hidden)
+            result = load_metadata(client, time_s=NOW, guide_windows=4)
+            self.assertEqual(result.channels.state, DataState.READY)
+            self.assertEqual(result.events.state, DataState.READY)
+            self.assertEqual([ch.key.source_id for ch in result.channels.items], ['selected'])
+            self.assertEqual([e.channel.source_id for e in result.events.items], ['selected'])
+            self.assertEqual(result.channel_source_ids, ('selected',))
+            self.assertEqual(dict(result.channels.counts)['quarantined_channels'], 1)
+            self.assertEqual(dict(result.events.counts)['completed_windows'], 4)
+            self.assertEqual(dict(result.events.counts)['quarantined_guide_rows'], 4)
+            self.assertNotIn('unknown_guide_channel', result.events.warnings)
+            self.assertFalse(result.artwork.references)
+            detail = _read_details(result, client, None)
+            self.assertIn('guide_channels_quarantined', detail)
+            self.assertIn('quarantined_channels=1', detail)
+            report = detail + json.dumps(safe_snapshot_summary(result))
+            self.assertNotIn('private-conflict', report)
+            self.assertNotIn('private-logo', report)
+            self.assertNotIn('Quarantined label', report)
+            session = LiveDataSession(client.namespace, client.status['version'],
+                                      clock=lambda: result.fetched_at)
+            session.begin(1, NOW, 4)
+            self.assertTrue(session.apply(LoadResult(1, NOW, 4, result, None)))
+            self.assertIsNotNone(session.guide_origin)
+            self.assertTrue(session.guide().can_browse)
+            self.assertIn('Conflicting channels were left out', session.warning_details())
+
+    def test_only_ambiguous_replaces_previous_lineup_without_an_action_target(self):
+        client = FakeClient()
+        client.windows = [[guide()]]
+        first = load_metadata(client, time_s=NOW)
+        session = LiveDataSession(client.namespace, client.status['version'], clock=lambda: first.fetched_at)
+        session.begin(1, NOW, 1)
+        self.assertTrue(session.apply(LoadResult(1, NOW, 1, first, None)))
+        self.assertTrue(session.guide().can_browse)
+        client.pages = [page()]
+        client.channels = [channel(), dict(channel(), name='Conflicting')]
+        result = load_metadata(client, time_s=NOW)
+        session.begin(2, NOW, 1)
+        self.assertTrue(session.apply(LoadResult(2, NOW, 1, result, None)))
+        self.assertEqual((session.guide().state, session.guide().items), (DataState.EMPTY, ()))
+        self.assertEqual(session.repository.channels, ())
+        self.assertFalse(session.guide().can_browse)
+        self.assertIn('guide_channels_quarantined', result.events.warnings)
+        self.assertEqual(sum(op[0] == 'guide' for op in client.calls), 1)
+
+    def test_unknown_nonquarantined_rows_still_reject_refresh(self):
+        client = self.client_with_conflict()
+        client.windows = [[guide('selected'), guide('private-conflict'), guide('not-known')]]
+        result = load_metadata(client, time_s=NOW, guide_windows=4)
+        self.assertEqual(result.events.state, DataState.PARTIAL)
+        self.assertIn('unknown_guide_channel', result.events.warnings)
+        self.assertEqual(dict(result.events.counts)['completed_windows'], 0)
+        self.assertEqual(sum(row[0] == 'guide' for row in client.calls), 1)
+
+    def test_full_key_scope_and_report_sized_fixture(self):
+        client = self.client_with_conflict()
+        client.channels += [dict(channel('selected'), id=f'extra-{i}') for i in range(7739)]
+        # The reporter's rough lineup size: many rows, some duplicated, with a
+        # distinct same-number/same-channel-ID station on a different source.
+        self.assertEqual(len(client.channels), 7744)
+        result = load_metadata(client, time_s=NOW, guide_windows=4)
+        self.assertEqual(len(result.channels.items), 7740)
+        self.assertEqual(dict(result.channels.counts)['quarantined_channels'], 1)
+        self.assertEqual(dict(result.events.counts)['completed_windows'], 4)
+        self.assertEqual(len(result.events.items), 1)
+
+    def test_default_action_catalog_and_fresh_live_lookup_remain_strict(self):
+        from channels_dvr.models import ChannelKey
+        from channels_dvr.playback_descriptors import live_label, live_url
+        from channels_dvr.playback_descriptors import PlaybackError
+        client = self.client_with_conflict()
+        self.assertEqual(dto.public_channels(client.channels, client.namespace).state, DataState.PARTIAL)
+        key = ChannelKey(client.namespace, 'private-conflict', '001')
+        with self.assertRaises(PlaybackError):
+            live_url('http://192.0.2.1:8089', key, client.channels, [], '')
+        with self.assertRaises(PlaybackError):
+            live_label(key, client.channels)

@@ -215,7 +215,8 @@ class LiveDataSession:
         if (origin is None or any(any(self.summary_health(resource)) for resource in ('events', 'channels'))):
             return LoadedGuide()
         window = self._windows[origin.horizon]
-        partial = any(code in window.warnings for code in ('guide_station_unqualified', 'guide_station_missing'))
+        partial = any(code in window.warnings for code in ('guide_station_unqualified', 'guide_station_missing',
+                                                         'guide_channels_quarantined'))
         return LoadedGuide.capture(origin, now, partial=partial)
 
     @property

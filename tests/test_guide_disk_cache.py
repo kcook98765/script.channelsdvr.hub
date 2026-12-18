@@ -35,6 +35,20 @@ class RollingCacheTests(unittest.TestCase):
         self.assertEqual(self.store.window(self.scope,START+BLOCK,START+BLOCK+1800,channels),())
         self.assertIsNone(self.store.window('f'*64,START,START+1800,channels))
 
+    def test_conflicts_use_a_separate_archive_scope_without_ambiguous_rows(self):
+        from test_metadata_repository import channel
+        client = FakeClient()
+        clean, suspect = channel(), channel('other')
+        client.channels = [clean, suspect, dict(suspect, station_id='changed')]
+        client.windows = [[guide(start=START), guide('other', start=START)]]
+        old_key = ChannelKey('synthetic', 'other', '001')
+        old_scope = cache_scope(CFG, client.status, [LANE, old_key])
+        self.store.publish_block(old_scope, START,
+                                 [Event('old', old_key, START, START+1800, 'Old scope')], START)
+        self.assertEqual(refresh_one(self.store, CFG, client, START), (self.scope, START))
+        entries = self.store.window(self.scope, START, START+1800, [('source-a','001'), ('other','001')])
+        self.assertEqual([entry[:2] for entry in entries], [('source-a','001')])
+
     def test_cached_poster_is_exact_bounded_and_persists_without_image_requests(self):
         from channels_dvr.guide_archive_page import ArchiveSource, read_page
         from channels_dvr.models import Channel

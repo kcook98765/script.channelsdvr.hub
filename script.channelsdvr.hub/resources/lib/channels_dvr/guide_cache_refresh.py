@@ -18,12 +18,14 @@ def refresh_one(cache, config, client, now, *, interval=DAY_SECONDS, check=lambd
         raise ValueError('guide identity not verified')
     check()
     payload = client.public_channels()
-    full = public_channels(payload, client.namespace, include_hidden=True)
-    shown = public_channels(payload, client.namespace)
+    full = public_channels(payload, client.namespace, include_hidden=True, quarantine_conflicts=True)
+    shown = public_channels(payload, client.namespace, quarantine_conflicts=True)
     if full.state not in _OK or shown.state not in _OK:
         raise ValueError('guide lineup incomplete')
     visible = {c.key for c in shown.items}
     scope = cache_scope(config, status, visible)
+    if not visible and full.quarantined:
+        return scope, None
     block = cache.next_block(scope, now, interval, preferred=preferred)
     if block is None:
         return scope, None
@@ -35,7 +37,8 @@ def refresh_one(cache, config, client, now, *, interval=DAY_SECONDS, check=lambd
         payload = client.guide_window(start, duration=duration)
         check()
         normalized = guide_window(payload, full.items, client.namespace, start,
-                                  duration=duration, art=art, require_station=True)
+                                  duration=duration, art=art, require_station=True,
+                                  quarantined=full.quarantined)
         if normalized.state not in _OK:
             raise ValueError('guide range incomplete')
         return tuple(e for e in normalized.items if e.channel in visible)

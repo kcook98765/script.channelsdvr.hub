@@ -21,5 +21,6 @@ ROWS = (
     ('warning_file_incomplete', 30567, 'The recording-file scan was incomplete or changed during reading. It is not a complete or atomic view of DVR files.'),
     ('warning_unknown_fields', 30568, 'Some listing identifiers, timing, watch/resume or padding fields could not be confirmed. Unknown values remain unknown.'),
     ('warning_no_visible_channels', 30569, 'The channel list returned no visible channels for this view.'),
+    ('warning_channels_quarantined', 31901, 'Conflicting channels were left out of the Guide. The remaining channels can still load; no channel identity was guessed.'),
     ('latest_listing_read', 31551, 'Latest listing read (redacted)'),
 )
