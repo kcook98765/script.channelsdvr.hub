@@ -7,6 +7,9 @@ from .metadata_models import GuideChannelLookup, public_channels
 from .normalization import DataState
 
 _OK = (DataState.READY, DataState.EMPTY)
+# A large lineup can still have sparse schedules; count actual short airings
+# before choosing a request size, never infer coverage from the channel count.
+_PROBE_LINEUP = 4_000
 
 
 def refresh_one(cache, config, client, now, *, interval=DAY_SECONDS, check=lambda: None, preferred=None):
@@ -30,10 +33,9 @@ def refresh_one(cache, config, client, now, *, interval=DAY_SECONDS, check=lambd
     if block is None:
         return scope, None
 
-    art = ArtBuilder()
     lookup = GuideChannelLookup.from_channels(full.items, client.namespace, full.quarantined)
 
-    def rows(start, duration):
+    def rows(start, duration, art):
         check()
         payload = client.guide_window(start, duration=duration)
         check()
@@ -42,17 +44,50 @@ def refresh_one(cache, config, client, now, *, interval=DAY_SECONDS, check=lambd
             raise ValueError('guide range incomplete')
         return tuple(e for e in normalized.items if e.channel in visible)
 
-    try:
-        events = rows(block, BLOCK)
-    except MetadataError as exc:
-        if exc.code != 'response_too_large':
-            raise
-        events = []
-        for start in range(block, block+BLOCK, SLOT):
-            batch = rows(start, SLOT)
-            if len(events)+len(batch) > MAX_ROWS:
-                raise ValueError('guide block exceeded row budget')
-            events.extend(batch)
+    def compact(first, art):
+        # Long programmes overlap neighboring slots. Charge only distinct
+        # airings to the block budget, without accepting contradictory repeats.
+        unique = {}
+
+        def add(batch):
+            for event in batch:
+                key = event.channel, event.id, event.start
+                old = unique.get(key)
+                if old is not None:
+                    if (old.end, old.title, old.description) != (event.end, event.title, event.description):
+                        raise ValueError('conflicting guide row')
+                    continue
+                if len(unique) >= MAX_ROWS:
+                    raise ValueError('guide block exceeded row budget')
+                unique[key] = event
+
+        if first is not None:
+            add(first)
+        for start in range(block + (SLOT if first is not None else 0), block+BLOCK, SLOT):
+            add(rows(start, SLOT, art))
+        return tuple(unique.values())
+
+    first = None
+    probe_art = ArtBuilder()
+    dense = False
+    if len(visible) >= _PROBE_LINEUP:
+        first = rows(block, SLOT, probe_art)
+        # Only charge known short airings to our density estimate: thousands
+        # of multi-hour programmes can still fit as distinct rows in one block.
+        ended = sum(event.end is not None and event.end <= block + SLOT for event in first)
+        dense = ended * (BLOCK // SLOT) >= MAX_ROWS
+    art = ArtBuilder()
+    if dense:
+        art = probe_art
+        events = compact(first, art)
+    else:
+        try:
+            events = rows(block, BLOCK, art)
+        except MetadataError as exc:
+            if exc.code != 'response_too_large':
+                raise
+            art = probe_art
+            events = compact(first, art)
     check()
     if client.verify_status() != status:
         raise ValueError('guide identity changed')

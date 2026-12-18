@@ -123,6 +123,45 @@ class RollingCacheTests(unittest.TestCase):
         self.assertEqual(len(self.store.search(self.scope,'%',START)[0]),1)
         self.assertFalse(self.store.search(self.scope,"x' OR 1=1 --",START)[0])
 
+    def test_dense_rolling_cache_avoids_futile_six_hour_request(self):
+        client = FakeClient()
+        client.windows = [[guide(start=START+i*1800, duration=1800)] for i in range(12)]
+        with patch('channels_dvr.guide_cache_refresh._PROBE_LINEUP', 1), \
+                patch('channels_dvr.guide_cache_refresh.MAX_ROWS', 2):
+            with self.assertRaisesRegex(ValueError, 'row budget'):
+                refresh_one(self.store, CFG, client, START)
+        self.assertEqual([d for name,_,d in client.calls if name=='guide'], [1800,1800,1800])
+        self.assertEqual(self.store.coverage(self.scope, START), ())
+
+    def test_sparse_large_lineup_probes_once_then_keeps_fast_wide_read(self):
+        client = FakeClient()
+        event = guide(start=START, duration=BLOCK)
+        client.windows = [[event], [event]]
+        with patch('channels_dvr.guide_cache_refresh._PROBE_LINEUP', 1):
+            self.assertEqual(refresh_one(self.store, CFG, client, START), (self.scope, START))
+        self.assertEqual([d for name,_,d in client.calls if name=='guide'], [1800, BLOCK])
+        self.assertEqual(self.store.coverage(self.scope, START), (START,))
+
+    def test_compact_fallback_reuses_probe_and_deduplicates_long_airings(self):
+        client = FakeClient()
+        event = guide(start=START, duration=BLOCK)
+        client.windows = [[event], MetadataError('response_too_large')] + [[event]]*11
+        with patch('channels_dvr.guide_cache_refresh._PROBE_LINEUP', 1), \
+                patch('channels_dvr.guide_cache_refresh.MAX_ROWS', 1):
+            self.assertEqual(refresh_one(self.store, CFG, client, START), (self.scope, START))
+        self.assertEqual(len(client.calls), 16)
+        self.assertEqual([d for name,_,d in client.calls if name=='guide'], [1800, BLOCK]+[1800]*11)
+        self.assertEqual(len(self.store.search(self.scope, 'Synthetic', START)[0]), 1)
+
+    def test_compact_fallback_rejects_conflicting_overlap(self):
+        client = FakeClient()
+        client.windows = [MetadataError('response_too_large'),
+                          [guide(start=START, duration=BLOCK, title='First')],
+                          [guide(start=START, duration=BLOCK, title='Conflicting')]]
+        with self.assertRaisesRegex(ValueError, 'conflicting guide row'):
+            refresh_one(self.store, CFG, client, START)
+        self.assertEqual(self.store.coverage(self.scope, START), ())
+
     def test_bookend_change_leaves_existing_file(self):
         self.store.publish_block(self.scope,START,[],START)
         previous=self.store.path.read_bytes()
