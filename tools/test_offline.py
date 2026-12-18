@@ -12,7 +12,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 MODULES = (
-    "test_data", "test_guide", "test_search", "test_library", "test_metrics",
+    "test_data", "test_guide", "test_search", "test_recording_search_index", "test_library", "test_metrics",
     "test_ui_dispatch", "test_metadata_http", "test_metadata_models",
     "test_metadata_repository", "test_live_loader", "test_session",
     "test_package", "test_artwork_native", "test_native_playback",

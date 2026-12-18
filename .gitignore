@@ -11,6 +11,7 @@
 !/tests/test_guide.py
 !/tests/test_guide_channel_picker.py
 !/tests/test_search.py
+!/tests/test_recording_search_index.py
 !/tests/test_library.py
 !/tests/test_metrics.py
 !/tests/test_ui_dispatch.py

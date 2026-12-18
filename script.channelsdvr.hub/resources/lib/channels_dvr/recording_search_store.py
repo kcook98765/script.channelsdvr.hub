@@ -1,0 +1,184 @@
+"""Bounded profile-local title index. All access belongs to its search worker."""
+from __future__ import annotations
+
+from contextlib import closing, contextmanager
+from pathlib import Path
+
+from .models import Recording
+from .operation_storage import normalize_profile, sqlite3
+
+CACHE_NAME = 'recording-search-v1.sqlite3'
+MAX_BYTES = 64 * 1024 * 1024
+MAX_ROWS = 50000
+RESULT_LIMIT = 100
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS index_control (
+    id INTEGER PRIMARY KEY CHECK(id=1),
+    active INTEGER NOT NULL CHECK(active IN (0,1)),
+    scope TEXT NOT NULL,
+    indexed INTEGER NOT NULL,
+    total INTEGER,
+    complete INTEGER NOT NULL CHECK(complete IN (0,1)),
+    limited INTEGER NOT NULL CHECK(limited IN (0,1)),
+    observed INTEGER NOT NULL,
+    writer TEXT
+);
+INSERT OR IGNORE INTO index_control VALUES(1,0,'',0,NULL,0,0,0,NULL);
+CREATE TABLE IF NOT EXISTS index_recordings (
+    bank INTEGER NOT NULL CHECK(bank IN (0,1)),
+    id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    show TEXT NOT NULL,
+    season INTEGER,
+    episode INTEGER,
+    movie INTEGER NOT NULL CHECK(movie IN (0,1)),
+    added_at INTEGER NOT NULL,
+    programme TEXT,
+    searchable TEXT NOT NULL,
+    PRIMARY KEY(bank,id)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS recording_index_order
+    ON index_recordings(bank,added_at DESC,id);
+CREATE TABLE IF NOT EXISTS index_seen (
+    bank INTEGER NOT NULL CHECK(bank IN (0,1)),
+    id TEXT NOT NULL,
+    PRIMARY KEY(bank,id)
+) WITHOUT ROWID;
+"""
+
+
+class IndexUnavailable(Exception):
+    """Closed error with no filesystem paths or database details."""
+
+
+class WriterChanged(Exception):
+    """Another local search worker replaced this index stage."""
+
+
+@contextmanager
+def open_store(profile):
+    p = Path(normalize_profile(profile)) / CACHE_NAME
+    if (sqlite3 is None or p.parent.is_symlink() or p.is_symlink()
+            or any(p.with_name(p.name + suffix).is_symlink()
+                   for suffix in ('-journal', '-wal', '-shm'))
+            or (p.exists() and (not p.is_file() or p.stat().st_size > MAX_BYTES))):
+        raise IndexUnavailable()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    with closing(sqlite3.connect(p.as_uri() + '?mode=rwc', uri=True, timeout=.1)) as db:
+        db.execute('PRAGMA trusted_schema=OFF')
+        # A bounded database and an on-disk rollback journal, not an unbounded
+        # WAL. Every stage transaction is one small page; publication is atomic.
+        db.execute('PRAGMA journal_mode=DELETE')
+        db.execute('PRAGMA temp_store=MEMORY')
+        page = db.execute('PRAGMA page_size').fetchone()[0]
+        db.execute('PRAGMA max_page_count=%d' % (MAX_BYTES // page))
+        db.executescript(SCHEMA)
+        if db.execute('PRAGMA page_count').fetchone()[0] * page > MAX_BYTES:
+            raise IndexUnavailable()
+        yield RecordingSearchStore(db)
+
+
+class RecordingSearchStore:
+    def __init__(self, db):
+        self.db = db
+
+    def _control(self):
+        return self.db.execute(
+            'SELECT active,scope,indexed,total,complete,limited,observed,writer '
+            'FROM index_control WHERE id=1').fetchone()
+
+    def start(self, token):
+        with self.db:
+            self.db.execute('BEGIN IMMEDIATE')
+            bank = 1 - self._control()[0]
+            self.db.execute('UPDATE index_control SET writer=? WHERE id=1', (token,))
+            self.db.execute('DELETE FROM index_recordings WHERE bank=?', (bank,))
+            self.db.execute('DELETE FROM index_seen WHERE bank=?', (bank,))
+        return bank
+
+    def _assert_writer(self, bank, token):
+        control = self._control()
+        if control[0] == bank or control[-1] != token:
+            raise WriterChanged()
+        return control
+
+    def append(self, bank, token, entries):
+        """Insert one validated page. Duplicate IDs remove either occurrence."""
+        added = removed = 0
+        invalid = False
+        with self.db:
+            self.db.execute('BEGIN IMMEDIATE')
+            self._assert_writer(bank, token)
+            for identity, row in entries:
+                if identity is None:
+                    invalid = True
+                    continue
+                first = self.db.execute(
+                    'INSERT OR IGNORE INTO index_seen VALUES(?,?)', (bank, identity)).rowcount
+                if not first:
+                    invalid = True
+                    removed += self.db.execute(
+                        'DELETE FROM index_recordings WHERE bank=? AND id=?', (bank, identity)).rowcount
+                elif row is None:
+                    invalid = True
+                else:
+                    self.db.execute('INSERT INTO index_recordings VALUES(?,?,?,?,?,?,?,?,?,?)',
+                                    (bank, identity, *row))
+                    added += 1
+        return added - removed, invalid
+
+    def freeze(self, bank, token, scope, indexed, total, complete, limited, observed, *, publish, check):
+        """Promote complete or usable partial stage. Never downgrade good same-scope data."""
+        with self.db:
+            self.db.execute('BEGIN IMMEDIATE')
+            active, old_scope, _, _, old_complete, _, _, _ = self._assert_writer(bank, token)
+            check()
+            replace = publish and (complete or (indexed and not (scope == old_scope and old_complete)))
+            if replace:
+                self.db.execute(
+                    'UPDATE index_control SET active=?,scope=?,indexed=?,total=?,complete=?,limited=?,'
+                    'observed=?,writer=NULL WHERE id=1',
+                    (bank, scope, indexed, total, complete, limited, observed))
+            else:
+                self.db.execute('UPDATE index_control SET writer=NULL WHERE id=1')
+            self.db.execute('DELETE FROM index_recordings WHERE bank=?', (active if replace else bank,))
+            self.db.execute('DELETE FROM index_seen WHERE bank=?', (bank,))
+            check()
+        return replace
+
+    def abort(self, bank, token):
+        with self.db:
+            self.db.execute('BEGIN IMMEDIATE')
+            self._assert_writer(bank, token)
+            self.db.execute('UPDATE index_control SET writer=NULL WHERE id=1')
+            self.db.execute('DELETE FROM index_recordings WHERE bank=?', (bank,))
+            self.db.execute('DELETE FROM index_seen WHERE bank=?', (bank,))
+
+    def search(self, scope, namespace, terms, *, stage=None):
+        # A consistent read covers both the metadata header and its exact rows
+        # even if another process publishes between these SELECT statements.
+        with self.db:
+            self.db.execute('BEGIN')
+            control = self._control()
+            if stage is not None:
+                bank, token = stage
+                self._assert_writer(bank, token)
+                coverage = None
+            elif control[1] == scope:
+                bank = control[0]
+                coverage = control[2:7]
+            else:
+                return (), False, None
+            if not terms:
+                return (), False, coverage
+            clauses = ' AND '.join('instr(searchable,?) > 0' for _ in terms)
+            rows = self.db.execute(
+                'SELECT id,title,show,season,episode,movie,added_at,programme '
+                'FROM index_recordings WHERE bank=? AND ' + clauses
+                + ' ORDER BY added_at DESC,id LIMIT ?',
+                (bank, *terms, RESULT_LIMIT + 1)).fetchall()
+        items = tuple(Recording(i, title, show, season, episode, bool(movie), created, None,
+                                namespace=namespace, watched_known=False, resume_known=False,
+                                progress_program=programme)
+                      for i, title, show, season, episode, movie, created, programme in rows[:RESULT_LIMIT])
+        return items, len(rows) > RESULT_LIMIT, coverage
