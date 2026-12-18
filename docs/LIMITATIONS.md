@@ -9,9 +9,8 @@
   window when available. Browsing beyond recording 5,000 does not retain the
   intervening windows. The provider request retains its existing one-million
   offset bound; the reported total may exceed that bound.
-- Sorting, grouping, filters and search cover only the current window in large
-  libraries. The range counts unfiltered entries; the actual list may be
-  shorter. Search across all pages would need a separate, explicit index.
+- Sorting, grouping and filters in the Recordings browser cover only the
+  active window. The displayed range counts unfiltered entries.
   Guide and scheduled jobs are requested first. A foreground deadline can
   leave fewer rows, and an in-flight request can finish after the deadline.
 - **Stop loading**, leaving Recordings, a refresh or changing servers makes an
@@ -33,10 +32,20 @@
   supported, or other bounded, specifically qualified recording metadata.
   A single show or a movie-only collection can still exceed the provider
   response limits if its exact item does not report the recording source.
-- Recordings metadata stays in Hub memory. There is no disk cache for recording
-  titles, artwork references or other metadata. A disk cache would need a
-  separate plan for DVR/installation identity, stale reads, bounded storage
-  and privacy; Kodi's existing Guide cache is unchanged.
+- Dedicated **Recordings Search** uses a separate index. It keeps at most
+  50,000 entries and displays at most 100 matches. Empty results with incomplete
+  coverage do not mean the title is absent. A provider outage, changed offsets
+  or read/storage limits can end a scan early. Hub never treats the entire DVR
+  catalog as complete unless the observed pages support that claim.
+- The title index is stored in the local add-on profile as
+  `recording-search-v1.sqlite3`. It stores listing titles and their identifiers,
+  not DVR credentials, recordings, file paths, media URLs, artwork, nor saved
+  viewing positions. Indexing uses read-only requests, starts on demand, and
+  uses the current DVR scope and build. The index is not an authorization
+  source for playback, Resume or DVR writes.
+- Search-index coverage does not change the Recordings browse window,
+  Continue Watching, or the Guide cache. To discard the searchable metadata,
+  close Hub and remove just the title-index database from the add-on profile.
 
 ## 0.4.5 Alpha
 

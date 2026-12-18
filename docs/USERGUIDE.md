@@ -192,7 +192,7 @@ In **DVR → Scheduled**, **Failed** means Channels explicitly marked the job as
 failed. A failed recording can still match a guide listing. Hub does not show
 raw provider errors or guess that the failure was a tuner conflict.
 
-### Search local listings
+### Search recordings and local listings
 
 Use the Hub's **Search** destination for **All**, **Guide programmes**,
 **Recordings**, **Scheduled recordings** or **Passes**. In Guide, choose
@@ -206,9 +206,17 @@ In unified Search, enter up to 128 characters. All groups results by
 category and shows up to 100 across the groups; select a category to search it
 separately if earlier groups fill the page.
 
-Search does not ask the DVR for more listings. **Coverage** shows each selected
-category's availability and limits, including the accepted Guide time window
-and selected channel collection. An accepted empty listing is not the same as
+In **Recordings → Search**, submit a title or show name to search across the
+recordings index, not just the page you were browsing. The first search starts
+a background build. Check the indexed count before assuming an older recording
+is absent. **Refresh index** checks again for additions and removals. A result
+list is limited to 100 matches; add another word to narrow the query. An indexed
+recording opens its details first. Choose **Play** to start it from the
+beginning only after Hub verifies the recording still matches on the DVR.
+
+**All**, **Guide programmes**, **Scheduled recordings**, and **Passes** still
+search only their accepted listings. **Coverage** shows their availability and
+limits, including the accepted Guide time window and selected channel collection. An accepted empty listing is not the same as
 an unavailable listing. Live passes are searchable only after an accepted
 Passes browse from the current source. Older or incomplete listings can remain
 visible with a warning and do not guarantee that a result can be opened.

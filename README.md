@@ -167,8 +167,10 @@ sample listings. Press OK to save or Back to keep your current theme.
 
 ![Forest theme preview in Channels DVR Hub](script.channelsdvr.hub/resources/screenshots/theme-preview.png)
 
-In **Library**, choose **Search** above the list to open the shared Search screen
-filtered to recordings. Back restores your Library row and page.
+In **Library**, choose **Search** above the list and enter a title or show name
+in the **Recordings** category. Hub builds its local recording index in the
+background on the first query so it can find older titles off the current page.
+**Refresh index** checks for changes. Back restores your Library row and page.
 The same top row holds available actions such as **Play**, **Source**, and
 **Sort**. The lower pane follows the highlighted recording. Use your remote’s
 **Back** button to leave a season or show.
