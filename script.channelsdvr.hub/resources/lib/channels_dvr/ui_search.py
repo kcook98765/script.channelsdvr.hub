@@ -143,7 +143,8 @@ class SearchUI:
             prepared = product.search_index if product is not None else None
             w._search_index = prepared if prepared is not None else ProgrammeSearchIndex(events, channels)
             w._search_snapshot, w._search_channels = events, channels
-        scope = GuideScope(w.repository.horizon, tuple(c.key for c in islice(w.guide.channels, MAX_SEARCH_CHANNELS)))
+        scope = GuideScope(w.repository.horizon,
+                           tuple(c.key for c in islice(w.guide.provider_channels, MAX_SEARCH_CHANNELS)))
         return Listing(GuideSnapshot(w._search_index, scope), coverage)
 
     def page(self):

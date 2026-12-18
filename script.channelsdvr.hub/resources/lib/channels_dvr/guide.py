@@ -15,6 +15,7 @@ from bisect import bisect_left, bisect_right
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone, tzinfo
 from itertools import accumulate
+import re
 from types import MappingProxyType
 from typing import Mapping
 
@@ -32,6 +33,17 @@ from .repository import MockRepository
 # No runtime controller/query calls the builder, even for an empty snapshot.
 _EMPTY_SCHEDULE = _prepare_schedule([], lambda: None)
 _EMPTY_SCHEDULES: Mapping[ChannelKey, Schedule] = MappingProxyType({})
+_CHANNEL_NUMBER = re.compile(r'([0-9]+)(?:[.-]([0-9]+))?')
+
+
+def _channel_number_key(channel):
+    match = _CHANNEL_NUMBER.fullmatch(channel.number.strip())
+    if match is None:
+        return (1,)
+    # Compare numeric components without converting arbitrary backend strings to ints.
+    major = match[1].lstrip('0')
+    minor = (match[2] or '').lstrip('0')
+    return (0, len(major), major, len(minor), minor)
 
 
 @dataclass(frozen=True)
@@ -145,7 +157,7 @@ class GuideController:
     max_cells = 192
 
     def __init__(self, repository: MockRepository, *, projection: ChannelProjection | None = None,
-                  deferred: bool = False, strings=FALLBACK):
+                  deferred: bool = False, strings=FALLBACK, channel_order='provider'):
         if type(deferred) is not bool:
             raise ValueError("deferred must be boolean")
         self.repository = repository
@@ -155,6 +167,8 @@ class GuideController:
         self.group = "All"
         self.source_filter: tuple[str, str] | None = None
         self.channels: tuple[Channel, ...] = ()
+        self.provider_channels: tuple[Channel, ...] = ()
+        self.channel_order = 'number' if channel_order == 'number' else 'provider'
         self.projection = projection if projection is not None else ChannelProjection(strings)
         self._rows_snapshot: tuple[Channel, ...] | None = None
         self._rows_group: str | None = None
@@ -202,7 +216,7 @@ class GuideController:
                 and self._matches_repository(product, product.source))
 
     def adopt_prepared(self, product: IndexProduct, expected: IndexInput) -> bool:
-        """Install an exact factory receipt in O(1) + O(C) projection/query work.
+        """Install an exact factory receipt, project the channels and restore focus.
 
         Owner-thread API. Runtime must validate its full submitted context and
         accepted origin first; expected is the EXACT submitted IndexInput object,
@@ -261,6 +275,13 @@ class GuideController:
             if refresh:
                 self.refresh(fallback_row=self._rows.get(self.selection.channel, 0))
 
+    def set_channel_order(self, value) -> None:
+        order = 'number' if value == 'number' else 'provider'
+        if order != self.channel_order:
+            self.channel_order = order
+            self._rows_snapshot = None
+            self.refresh(fallback_row=self._rows.get(self.selection.channel, 0))
+
     def _bind_channels(self) -> None:
         projection = self.projection.update(self.repository.channels)
         if projection.channels is not self._rows_snapshot or self.group != self._rows_group:
@@ -281,6 +302,9 @@ class GuideController:
             if self.source_filter is not None:
                 self.channels = tuple(c for c in self.channels
                                       if (c.key.namespace, c.key.source_id) == self.source_filter)
+            self.provider_channels = self.channels
+            if self.channel_order == 'number':
+                self.channels = tuple(sorted(self.channels, key=_channel_number_key))
             self._rows = {}
             for index, channel in enumerate(self.channels):
                 self._rows.setdefault(channel.key, index)

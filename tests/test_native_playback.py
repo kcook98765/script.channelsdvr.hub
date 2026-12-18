@@ -1,4 +1,5 @@
 """New playback contracts under fake metadata only; no old fixture/guard rebases."""
+from collections import defaultdict
 from dataclasses import replace
 from email.message import Message
 import io
@@ -16,7 +17,7 @@ from channels_dvr.models import ChannelKey, Recording
 from channels_dvr.library import LibraryBrowser
 from channels_dvr.playback_descriptors import (PlaybackError, PlaybackSelection,
     PlaybackDescriptor, LibraryRecording, component, media_url, recording_url, live_url,
-    m3u)
+    LIVE_PLAYLIST_BYTES, m3u)
 from channels_dvr.playback_http import PlaybackMetadataClient
 from channels_dvr.playback_worker import PlaybackWorker
 from channels_dvr import recording_files
@@ -40,6 +41,34 @@ def record(**changes):
 
 def selection(kind='recording'):
     return PlaybackSelection(kind, LibraryRecording.selected(record()) if kind == 'recording' else KEY, 1, 'Title')
+
+
+def large_live_fixture(origin):
+    channels = []
+    inventories = defaultdict(list)
+    playlist = ['#EXTM3U']
+    for index in range(7769):
+        source = f'M3U-Synthetic-{index // 2200}'
+        number = '65.2' if index == 0 else str(index + 1000)
+        identity = f'fixture-{index:05d}'
+        station = f'guide-station-{index:05d}'
+        name = f'Fixture station {index:05d}'
+        image = f'{origin}/images/{station}/logo/transparent/television-station.png'
+        channel = dict(id=identity, source_id=source, number=number, name=name, station_id=station,
+                       logo_url=image, source_name='Synthetic Cable and Streaming', hidden=False, favorited=False)
+        channels.append(channel)
+        if 0 < index <= 15:
+            channels.append(dict(channel, number=str(index + 12000)))
+        inventories[source].append(dict(ID=identity, GuideNumber=number, GuideName=name, Station=station,
+            Image=image, HD=True, Favorite=False, Hidden=False, DRM=False, Tags=['HD', 'TV'],
+            VideoCodec='H264', AudioCodec='AAC', ChannelMatch='exact', Gracenote=True,
+            Source='fixture', HasGuide=True))
+        playlist.append(f'#EXTINF:-1 channel-id="{identity}" tvg-chno="{number}" tvg-id="{station}" '
+                        f'tvg-name="{name}" tvg-logo="{image}" group-title="Synthetic Cable & Streaming HD",{name}')
+        playlist.append(f'{origin}/devices/ANY/channels/{identity}/stream.mpg?format=ts&codec=copy')
+    devices = [dict(DeviceID=source, FriendlyName='Synthetic Cable and Streaming', Channels=rows)
+               for source, rows in inventories.items()]
+    return channels, devices, ('\n'.join(playlist)+'\n').encode()
 
 
 class Descriptors(unittest.TestCase):
@@ -159,9 +188,44 @@ class Descriptors(unittest.TestCase):
         for wire in (b'not m3u', b'#EXTM3U\n#EXTINF:-1,Missing\n',
             PLAYLIST.replace(b'channel-id="28.1"', b'channel-id="28.1" channel-id="28.1"'),
             PLAYLIST.replace(b'#EXTINF:', b'#KODIPROP:inputstream=x\n#EXTINF:'),
-            b'x'*(2*1024*1024+1)):
+            b'x'*(LIVE_PLAYLIST_BYTES+1)):
             with self.subTest(length=len(wire)), self.assertRaises(PlaybackError):
-                m3u(wire)
+                list(m3u(wire))
+
+    def test_playlist_structural_caps_are_checked_even_after_a_valid_selected_route(self):
+        for suffix in (b'#\n' * 29998, b'#' + b'a' * 16384 + b'\n',
+                       b'#EXTINF:-1,Fixture\n/devices/elsewhere/channels/other/stream.mpg\n' * 10000):
+            with self.subTest(length=len(suffix)), self.assertRaises(PlaybackError) as caught:
+                live_url(ORIGIN, KEY, PUBLIC, DEVICES, PLAYLIST + suffix)
+            self.assertEqual((caught.exception.code, caught.exception.stage), ('live_limit', 'playlist'))
+
+    def test_live_join_reports_selected_identity_and_route_failures(self):
+        selected_inventory = [dict(DeviceID='device', Channels=[dict(ID=KEY.channel_id, GuideNumber='28.1')])]
+        unrelated = [dict(id='other', source_id='elsewhere', number=number) for number in ('30', '31')]
+        self.assertEqual(live_url(ORIGIN, KEY, PUBLIC + unrelated, selected_inventory, PLAYLIST), (MEDIA, False))
+        public_collision = PUBLIC + [dict(PUBLIC[0], source_id='elsewhere', number='99')]
+        cases = (
+            (unrelated, selected_inventory, PLAYLIST, 'live_identity_missing', 'channels'),
+            (PUBLIC * 2, selected_inventory, PLAYLIST, 'live_identity_conflict', 'channels'),
+            (PUBLIC + [dict(PUBLIC[0], number='99')], selected_inventory, PLAYLIST,
+             'live_identity_conflict', 'channels'),
+            (PUBLIC, selected_inventory * 2, PLAYLIST, 'live_identity_conflict', 'devices'),
+            (PUBLIC, [dict(DeviceID='device', Channels=[dict(ID='wrong', GuideNumber='28.1')])],
+             PLAYLIST, 'live_identity_conflict', 'devices'),
+            (public_collision, selected_inventory, PLAYLIST, 'live_route_ambiguous', 'playlist'),
+            (PUBLIC, selected_inventory, PLAYLIST + PLAYLIST.partition(b'\n')[2],
+             'live_route_ambiguous', 'playlist'),
+            (PUBLIC, selected_inventory, PLAYLIST.replace(b'/ANY/', b'/elsewhere/'),
+             'live_route_missing', 'playlist'),
+            (PUBLIC, selected_inventory, PLAYLIST + b'#KODIPROP:inputstream=private\n',
+             'live_playlist_invalid', 'playlist'),
+        )
+        for channels, devices, wire, code, stage in cases:
+            with self.subTest(code=code, stage=stage), self.assertRaises(PlaybackError) as caught:
+                live_url(ORIGIN, KEY, channels, devices, wire)
+            self.assertEqual((caught.exception.code, caught.exception.stage), (code, stage))
+        pinned = PLAYLIST.replace(b'/ANY/', b'/device/')
+        self.assertTrue(live_url(ORIGIN, KEY, public_collision, selected_inventory, pinned)[1])
 
     def test_library_typed_leaf_lookup_never_parses_row_id(self):
         item = record()
@@ -211,6 +275,49 @@ def status():
 
 
 class MetadataTransport(unittest.TestCase):
+    def test_reporter_size_live_catalog_inventory_and_playlist(self):
+        channels, devices, playlist = large_live_fixture(ORIGIN)
+        self.assertEqual((len(channels), len(devices), sum(len(d['Channels']) for d in devices)),
+                         (7784, 4, 7769))
+        self.assertGreater(len(playlist), 2 * 1024 * 1024)
+        picked = replace(selection('live'), identity=ChannelKey(NS, 'M3U-Synthetic-0', 'fixture-00000'))
+        responses = [status(), Response(channels), Response(devices), Response(playlist, 'audio/x-mpegurl'), status()]
+        opener = Opener(responses)
+        descriptor = PlaybackMetadataClient(CONFIG, opener=opener).prepare(picked, 'synthetic')
+        self.assertEqual(descriptor.resolved_label, '65.2 Fixture station 00000')
+        self.assertEqual(descriptor.live_scope.advertised_source, 'ANY')
+        self.assertEqual([url[len(ORIGIN):] for url, _, _ in opener.requests], [
+            '/status', '/api/v1/channels', '/devices',
+            '/devices/ANY/channels.m3u?format=ts&codec=copy', '/status'])
+        self.assertTrue(all(method == 'GET' and 0 < limit <= 5 for _, method, limit in opener.requests))
+        self.assertTrue(all(response.closed for response in responses))
+
+    def test_live_reader_distinguishes_closed_endpoint_limit_and_parse_failures(self):
+        cases = [
+            ([Response(b'<html>private</html>', 'text/html')], 'live_endpoint', 'channels'),
+            ([Response(b'{"id":"duplicate","id":"private"}')], 'live_endpoint', 'channels'),
+            ([Response(b'[' + b'0,' * 180000 + b'0]')], 'live_limit', 'channels'),
+            ([Response(PUBLIC), Response(b'[' + b'0,' * 300000 + b'0]')], 'live_limit', 'devices'),
+            ([Response(PUBLIC), Response(b'x' * (4 * 1024 * 1024 + 1))], 'live_limit', 'devices'),
+            ([Response(PUBLIC), Response(DEVICES), Response(b'x' * (LIVE_PLAYLIST_BYTES + 1), 'audio/x-mpegurl')],
+             'live_limit', 'playlist'),
+            ([Response(PUBLIC), Response(DEVICES), Response(b'private', 'audio/x-mpegurl')],
+             'live_playlist_invalid', 'playlist'),
+            ([Response(PUBLIC), Response(DEVICES), TimeoutError('private')], 'timeout', 'playlist'),
+        ]
+        for responses, code, stage in cases:
+            opener = Opener([status(), *responses])
+            with self.subTest(code=code, stage=stage), self.assertRaises(PlaybackError) as caught:
+                PlaybackMetadataClient(CONFIG, opener=opener).prepare(selection('live'), 'synthetic')
+            self.assertEqual((caught.exception.code, caught.exception.stage), (code, stage))
+            self.assertNotIn('private', str(caught.exception))
+            self.assertEqual(len(opener.requests), 1 + len(responses))
+
+        path = '/devices/ANY/channels.m3u?format=ts&codec=copy'
+        wire = b'x' * LIVE_PLAYLIST_BYTES
+        reader = PlaybackMetadataClient(CONFIG, opener=Opener([Response(wire, 'audio/x-mpegurl')]))
+        self.assertEqual(reader._get(path, playlist=True, live_stage='playlist'), wire)
+
     def test_completed_prepare_only_four_metadata_gets_never_hls_head_or_segments(self):
         responses = [status(), Response(FILE), Response(EPISODES), status()]
         opener = Opener(responses)

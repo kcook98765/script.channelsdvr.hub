@@ -271,6 +271,14 @@ def agree_pass_facts(first, duplicate):
 
 
 @dataclass(frozen=True)
+class GuideWindowCoverage:
+    """Transient exact-key observations for one parsed response."""
+
+    delivered: set[ChannelKey] = field(default_factory=set)
+    suppressed: set[ChannelKey] = field(default_factory=set)
+
+
+@dataclass(frozen=True)
 class GuideChannelLookup:
     """One verified-inventory join snapshot; never shared between reads/servers."""
 
@@ -292,8 +300,10 @@ class GuideChannelLookup:
         return cls(namespace, frozenset(known), frozenset(station_present), quarantined)
 
     def window(self, payload: object, time_s: int, duration: int = 1800, *,
-               require_station: bool = False, art: ArtBuilder | None = None) -> MetadataBatch[Event]:
-        return _guide_window(payload, self, time_s, duration, require_station=require_station, art=art)
+               require_station: bool = False, art: ArtBuilder | None = None,
+               coverage: GuideWindowCoverage | None = None) -> MetadataBatch[Event]:
+        return _guide_window(payload, self, time_s, duration, require_station=require_station,
+                             art=art, coverage=coverage)
 
 
 def guide_window(payload: object, channels: tuple[Channel, ...], namespace: str,
@@ -314,7 +324,8 @@ def guide_window(payload: object, channels: tuple[Channel, ...], namespace: str,
 
 
 def _guide_window(payload: object, lookup: GuideChannelLookup, time_s: int, duration: int, *,
-                  require_station: bool, art: ArtBuilder | None) -> MetadataBatch[Event]:
+                  require_station: bool, art: ArtBuilder | None,
+                  coverage: GuideWindowCoverage | None = None) -> MetadataBatch[Event]:
     namespace, known = lookup.namespace, lookup.known
     station_present, quarantined = lookup.station_present, lookup.quarantined
     counts = dict(raw_rows=0, joined_rows=0, rows_with_airings=0, airings_seen=0,
@@ -338,6 +349,7 @@ def _guide_window(payload: object, lookup: GuideChannelLookup, time_s: int, dura
     partial = False
     counts["raw_rows"] = len(payload)
     for value in payload:
+        covered_key = airings = None
         try:
             row = _object(value)
             channel = _object(row.get("Channel"))
@@ -346,13 +358,18 @@ def _guide_window(payload: object, lookup: GuideChannelLookup, time_s: int, dura
             if key in quarantined:
                 counts["quarantined_guide_rows"] = counts.get("quarantined_guide_rows", 0) + 1
                 continue
+            if coverage is not None and key in known:
+                coverage.delivered.add(key)
+                covered_key = key
+            airings = row.get("Airings")
             for field in ("Number", "Name", "Station"):
                 if field in channel:
                     _text(channel[field])
-            airings = row.get("Airings")
             if not isinstance(airings, list):
                 raise ValueError("invalid_airings")
         except ValueError:
+            if coverage is not None and covered_key is not None and isinstance(airings, list) and airings:
+                coverage.suppressed.add(covered_key)
             counts["invalid_rows"] += 1
             _warn(warnings, "invalid_guide_row")
             partial = True
@@ -371,11 +388,15 @@ def _guide_window(payload: object, lookup: GuideChannelLookup, time_s: int, dura
             counts["station_missing_rows"] += 1
             counts["unqualified_airings"] += len(airings)
             _warn(warnings, "guide_station_missing")
+            if coverage is not None and airings:
+                coverage.suppressed.add(key)
             continue
         if require_station and key not in station_present and not channel.get("Station"):
             counts["station_unqualified_rows"] += 1
             counts["unqualified_airings"] += len(airings)
             _warn(warnings, "guide_station_unqualified")
+            if coverage is not None and airings:
+                coverage.suppressed.add(key)
             continue
         for value in airings:
             try:
@@ -409,6 +430,8 @@ def _guide_window(payload: object, lookup: GuideChannelLookup, time_s: int, dura
                               _guide_quality(airing.get('QualityRating')),
                               _airing_facts(airing, pass_match=pass_match))
             except ValueError:
+                if coverage is not None:
+                    coverage.suppressed.add(key)
                 counts["invalid_airings"] += 1
                 _warn(warnings, "invalid_guide_airing")
                 partial = True
@@ -418,6 +441,8 @@ def _guide_window(payload: object, lookup: GuideChannelLookup, time_s: int, dura
             if identity in events:
                 counts["duplicates"] += 1
                 if events[identity] != event:
+                    if coverage is not None:
+                        coverage.suppressed.add(key)
                     counts["conflicts"] += 1
                     _warn(warnings, "conflicting_event")
                     partial = True

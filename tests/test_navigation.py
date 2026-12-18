@@ -3439,6 +3439,33 @@ class NavigationTests(unittest.TestCase):
         self.dialog.yesno.assert_not_called()
         player.handoff.assert_not_called()
 
+    def test_watch_live_preflight_failure_has_a_redacted_endpoint_diagnostic(self):
+        worker, player, _ = self.watch_live_fixture()
+        chosen, attempt = worker.submit.call_args.args
+        worker.poll.return_value = PlaybackResult(chosen, attempt, error='live_limit', error_stage='playlist')
+        self.w.process_pending()
+        self.dialog.yesno.assert_not_called()
+        player.handoff.assert_not_called()
+        worker.submit.assert_called_once()
+        self.assertIn('Live playlist exceeded', self.dialog.ok.call_args.args[1])
+        self.assertIn('live_limit (playlist)', self.w._playback_ui.diagnostic_text())
+        self.assertNotIn('Fixture station', self.w._playback_ui.diagnostic_text())
+
+    def test_watch_live_reports_kodi_handoff_after_consent_and_fresh_metadata(self):
+        worker, player, start = self.watch_live_fixture()
+        self.dialog.yesno.return_value = True
+        self.prepare_playback_result(worker)
+        self.w.process_pending()
+        self.assertEqual(worker.submit.call_count, 2)
+        self.prepare_playback_result(worker)
+        player.handoff.side_effect = RuntimeError('private synthetic SDK error')
+        self.w.process_pending()
+        player.handoff.assert_called_once()
+        start.assert_not_called()
+        self.assertIn('handoff to Kodi', self.dialog.ok.call_args.args[1])
+        self.assertNotIn('private', self.dialog.ok.call_args.args[1])
+        self.assertIn('handoff_failed', self.w._playback_ui.diagnostic_text())
+
     def test_watch_live_cannot_use_preflight_when_sdk_cannot_select_default_no(self):
         worker, player, start = self.watch_live_fixture()
         self.prepare_playback_result(worker)

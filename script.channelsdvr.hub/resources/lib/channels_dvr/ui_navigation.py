@@ -486,6 +486,7 @@ def settings(w):
         series.close()  # Native Settings can revoke the source before it returns.
     w._guide_runtime.latest_status = None
     modal_call(w, w._addon.openSettings)
+    w.guide.set_channel_order(w.get_setting('guide_channel_order'))
     w._revoke_demo()
     if w._live_session is not None:
         config = w._saved_config()

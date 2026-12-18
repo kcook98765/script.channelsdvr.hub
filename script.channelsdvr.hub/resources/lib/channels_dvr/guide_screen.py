@@ -448,7 +448,12 @@ def paint_preview(w, retained=False):
         event = guide.selected_event()
         if event is None:
             gap = station_label(channel, strings=w.strings)
-            body = w.t('guide_station_detail' if gap else 'temporal_gap')
+            if w._guide_runtime.cached_display:
+                body = w.t('guide_cached_gap_detail')
+            else:
+                body = w.t('guide_station_detail' if gap else 'temporal_gap')
+                if w._live_session is not None:
+                    body += '\n' + w.t('guide_coverage_hint')
         else:
             facts = _local_facts(w, event)
             ratings = _preview_ratings(w, event, facts)

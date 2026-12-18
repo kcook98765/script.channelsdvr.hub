@@ -111,6 +111,7 @@ class ConnectionConfigTests(unittest.TestCase):
         w._live_session = None
         w._development_blocked = None
         w._addon = FakeAddon("")
+        w.guide = SimpleNamespace(set_channel_order=lambda order: None)
         w.strings = {}
         w.t = lambda key: key
         w.activated = []
@@ -224,10 +225,14 @@ class ConnectionConfigTests(unittest.TestCase):
     def test_settings_reactivation_uses_normalized_address(self):
         w = self.window
         w._addon = FakeAddon("192.0.2.10", True)
+        w._addon.values['guide_channel_order'] = 'number'
+        order = []
+        w.guide.set_channel_order = order.append
         w._live_session = object()
         w._guide_runtime = SimpleNamespace(latest_status=object())
         w._revoke_demo = lambda: None
         settings(w)
+        self.assertEqual(order, ['number'])
         self.assertEqual(w.activated, [DevelopmentConfig(ORIGIN)])
         self.assertEqual(w._addon.writes, [])
 

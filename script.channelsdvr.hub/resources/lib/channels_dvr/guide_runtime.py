@@ -760,7 +760,8 @@ class GuideRuntime:
                 repository.events, repository.horizon = source.events, source.horizon
                 repository.now = max(source.horizon[0], min(repository.now, source.horizon[1]-1))
         controller = GuideController(display_repository(repository), deferred=True,
-            projection=w._live_session.channel_projection if w._live_session else None, strings=w.strings)
+            projection=w._live_session.channel_projection if w._live_session else None,
+            strings=w.strings, channel_order=w.guide.channel_order)
         if w._live_session is not None:
             from .channel_preferences_ui import read
             controller.apply_channel_preferences(read(w, w._development_config, repository.channels), refresh=False)
@@ -898,7 +899,8 @@ class GuideRuntime:
                 w.repository = MockRepository()
             w.data_session = OfflineDataSession(w.repository, kind, strings=w.strings)
         w._development_config = config
-        w.guide = GuideController(display_repository(w.repository), deferred=True, strings=w.strings)
+        w.guide = GuideController(display_repository(w.repository), deferred=True, strings=w.strings,
+                                  channel_order=w.guide.channel_order)
         self.display = None
         w.library = LibraryBrowser(w.repository.recordings, strings=w.strings,
                                    stamp=getattr(w, "time_display", DEFAULT_TIME).stamp)

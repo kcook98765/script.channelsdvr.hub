@@ -102,6 +102,53 @@ class GuideTests(unittest.TestCase):
                                  for c in self.repo.channels)
         self.guide = GuideController(self.repo)
 
+    def test_channel_number_mode_is_stable_and_preserves_the_exact_bookmark(self):
+        numbers = ('65.2', '24.1', '2.1', '2.2', '2.3', '2.1', '2.10', 'Radio', '2-4', 'AUX-2')
+        channels = tuple(Channel(ChannelKey('fixture', 'other' if i == 5 else 'main', f'channel-{i}'),
+                                 number, f'Station {i}', ('Subset',) if i in (0, 2, 5) else ())
+                         for i, number in enumerate(numbers))
+        self.repo.channels = channels
+        self.repo.events = tuple(Event('same-programme', c.key, 1800, 7200, c.name) for c in channels)
+        self.guide.refresh()
+        self.assertEqual(self.guide.channels, channels)
+        self.assertTrue(self.guide.focus_event(self.repo.events[5], visible=True))
+        bookmark = self.guide.bookmark()
+        self.guide.set_channel_order('number')
+        self.assertEqual(self.guide.channels, tuple(channels[i] for i in (2, 5, 3, 4, 8, 6, 1, 0, 7, 9)))
+        self.assertEqual(self.guide.provider_channels, channels)
+        self.assertEqual(self.guide.selection, bookmark[1])
+        self.assertEqual(self.guide.selected_event(), self.repo.events[5])
+        self.guide.restore_bookmark(bookmark)
+        self.assertEqual(self.guide.selection, bookmark[1])
+        self.guide.set_group('Subset')
+        self.assertEqual(self.guide.channels, (channels[2], channels[5], channels[0]))
+        self.guide.set_source_filter(('fixture', 'other'))
+        self.assertEqual(self.guide.channels, (channels[5],))
+        self.assertEqual(self.guide.selection, bookmark[1])
+        self.guide.set_source_filter(None)
+        self.guide.set_group('All')
+        self.guide.set_channel_order('provider')
+        self.assertEqual(self.guide.channels, channels)
+        self.assertEqual(self.guide.selected_event(), self.repo.events[5])
+
+    def test_guide_preview_distinguishes_a_saved_gap_from_a_live_read(self):
+        from channels_dvr.guide_screen import DESCRIPTION, paint_preview
+        from channels_dvr.ui_text import FALLBACK, text
+        rt = SimpleNamespace(cached_display=True)
+        self.repo.events = ()
+        self.guide.refresh()
+        window = SimpleNamespace(guide=self.guide, strings=FALLBACK, _guide_runtime=rt,
+                                 _live_session=object(), _label=lambda *args: None,
+                                 t=lambda key: text(FALLBACK, key))
+        with patch('channels_dvr.guide_screen._set', return_value=True) as controls:
+            paint_preview(window)
+            controls.assert_any_call(window, DESCRIPTION, 'setText', text(FALLBACK, 'guide_cached_gap_detail'))
+            rt.cached_display = False
+            controls.reset_mock()
+            paint_preview(window)
+            controls.assert_any_call(window, DESCRIPTION, 'setText',
+                text(FALLBACK, 'temporal_gap') + '\n' + text(FALLBACK, 'guide_coverage_hint'))
+
     def test_source_filter_uses_exact_keys_and_intersects_channel_collections(self):
         first, second, other_server, *_ = self.repo.channels
         first = replace(first, groups=('Subset',), source_name='Xfinity 98335')

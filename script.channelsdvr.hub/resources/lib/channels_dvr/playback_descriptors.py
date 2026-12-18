@@ -17,17 +17,28 @@ from .newbuild_compatibility import supported_build
 from .pass_browser import display_text
 
 
+LIVE_PLAYLIST_BYTES = 4 * 1024 * 1024
+LIVE_STAGES = frozenset(('status', 'channels', 'devices', 'playlist'))
+_PLAYLIST_NEWLINE = re.compile(r'\r\n|[\n\r\v\f\x1c-\x1e\x85\u2028\u2029]')
+_PLAYBACK_CODES = frozenset((
+    'metadata_rejected', 'file_missing', 'cancelled', 'timeout', 'network_error',
+    'unsupported_build', 'resume_unavailable', 'live_endpoint', 'live_limit',
+    'live_playlist_invalid', 'live_identity_missing', 'live_identity_conflict',
+    'live_route_missing', 'live_route_ambiguous',
+))
+
+
 class PlaybackError(Exception):
     """Closed diagnostic code only; never propagate URLs/response/exception text."""
-    def __init__(self, code='metadata_rejected'):
-        self.code = code if code in {'metadata_rejected', 'file_missing',
-            'cancelled', 'timeout', 'network_error', 'unsupported_build', 'resume_unavailable'} else 'metadata_rejected'
+    def __init__(self, code='metadata_rejected', stage=None):
+        self.code = code if type(code) is str and code in _PLAYBACK_CODES else 'metadata_rejected'
+        self.stage = stage if type(stage) is str and stage in LIVE_STAGES else None
         super().__init__(self.code)
 
 
-def require(condition):
+def require(condition, code='metadata_rejected', stage=None):
     if not condition:
-        raise PlaybackError()
+        raise PlaybackError(code, stage)
 
 
 def component(value):
@@ -138,39 +149,55 @@ def media_url(origin, value):
         raise PlaybackError() from None
 
 
-def m3u(body):
-    """Bounded UTF-8 extended-M3U export, not a media/HLS manifest reader."""
+def _playlist_lines(text):
+    """The same separators as str.splitlines(), with no list before the line cap."""
+    start = 0
+    for separator in _PLAYLIST_NEWLINE.finditer(text):
+        yield text[start:separator.start()]
+        start = separator.end()
+    if start < len(text):
+        yield text[start:]
+
+
+def m3u(body, *, check=lambda: None):
+    """Validate the whole export while yielding one entry at a time."""
+    require(type(body) is bytes, 'live_playlist_invalid', 'playlist')
+    require(len(body) <= LIVE_PLAYLIST_BYTES, 'live_limit', 'playlist')
     try:
-        require(type(body) is bytes and len(body) <= 2 * 1024 * 1024)
-        lines = body.decode('utf-8-sig').splitlines()
-        require(lines and lines[0] == '#EXTM3U' and len(lines) <= 30000)
-        entries: list[tuple[dict[str, str], str]] = []
-        pending = None
-        for line in lines[1:]:
-            require(len(line) <= 16384 and not any(ord(c) < 32 for c in line))
-            if not line:
-                continue
-            if line.startswith('#EXTINF:'):
-                require(pending is None)
-                match = re.fullmatch(r'#EXTINF:-?[0-9]+((?:\s+[A-Za-z0-9-]+="[^"\r\n]*")*)\s*,.*', line)
-                require(match is not None)
-                assert match is not None
-                attrs = {}
-                for k, v in re.findall(r'([A-Za-z0-9-]+)="([^"\r\n]*)"', match[1]):
-                    require(k not in attrs)
-                    attrs[k] = v
-                pending = attrs
-            elif line.startswith('#'):
-                require(not line.startswith(('#KODIPROP', '#EXTVLCOPT', '#EXT-X-')))
-            else:
-                require(pending is not None and len(entries) < 10000)
-                assert pending is not None
-                entries.append((pending, line))
-                pending = None
-        require(pending is None)
-        return entries
-    except Exception:
-        raise PlaybackError() from None
+        lines = _playlist_lines(body.decode('utf-8-sig'))
+    except UnicodeError:
+        raise PlaybackError('live_playlist_invalid', 'playlist') from None
+    require(next(lines, None) == '#EXTM3U', 'live_playlist_invalid', 'playlist')
+    check()
+    pending = None
+    entries = 0
+    for index, line in enumerate(lines, 2):
+        require(index <= 30000, 'live_limit', 'playlist')
+        if index % 128 == 0:
+            check()
+        require(len(line) <= 16384, 'live_limit', 'playlist')
+        if not line:
+            continue
+        require(not any(ord(c) < 32 for c in line), 'live_playlist_invalid', 'playlist')
+        if line.startswith('#EXTINF:'):
+            require(pending is None, 'live_playlist_invalid', 'playlist')
+            match = re.fullmatch(r'#EXTINF:-?[0-9]+((?:\s+[A-Za-z0-9-]+="[^"\r\n]*")*)\s*,.*', line)
+            require(match is not None, 'live_playlist_invalid', 'playlist')
+            assert match is not None
+            pending = {}
+            for key, value in re.findall(r'([A-Za-z0-9-]+)="([^"\r\n]*)"', match[1]):
+                require(key not in pending, 'live_playlist_invalid', 'playlist')
+                pending[key] = value
+        elif line.startswith('#'):
+            require(not line.startswith(('#KODIPROP', '#EXTVLCOPT', '#EXT-X-')),
+                    'live_playlist_invalid', 'playlist')
+        else:
+            require(pending is not None, 'live_playlist_invalid', 'playlist')
+            require(entries < 10000, 'live_limit', 'playlist')
+            entries += 1
+            yield pending, line
+            pending = None
+    require(pending is None, 'live_playlist_invalid', 'playlist')
 
 
 def require_recording_file(selected, file):
@@ -237,31 +264,51 @@ def resume_position(public, file, selected):
     return offset
 
 
-def live_url(origin, key, channels, devices, playlist):
-    require(type(key) is ChannelKey)
-    component(key.source_id)
-    component(key.channel_id)
-    catalog = rows(channels)
-    for entry in catalog:
-        component(entry.get('id'))
-        component(entry.get('source_id'))
-    matches = [r for r in catalog if r.get('id') == key.channel_id and r.get('source_id') == key.source_id]
-    require(len(matches) == 1)
-    public = matches[0]
+def _live_rows(value, limit, stage):
+    require(type(value) is list, 'live_endpoint', stage)
+    require(len(value) <= limit, 'live_limit', stage)
+    require(all(type(entry) is dict for entry in value), 'live_endpoint', stage)
+    return value
+
+
+def _unique_live_match(entries, predicate, stage):
+    match = None
+    for entry in entries:
+        if predicate(entry):
+            require(match is None, 'live_identity_conflict', stage)
+            match = entry
+    require(match is not None, 'live_identity_missing', stage)
+    return match
+
+
+def live_url(origin, key, channels, devices, playlist, *, check=lambda: None):
+    require(type(key) is ChannelKey, 'live_identity_missing', 'channels')
+    try:
+        component(key.source_id)
+        component(key.channel_id)
+    except PlaybackError:
+        raise PlaybackError('live_identity_conflict', 'channels') from None
+    catalog = _live_rows(channels, 10000, 'channels')
+    try:
+        for entry in catalog:
+            component(entry.get('id'))
+            component(entry.get('source_id'))
+    except PlaybackError:
+        raise PlaybackError('live_endpoint', 'channels') from None
+    public = _unique_live_match(catalog,
+        lambda r: r.get('id') == key.channel_id and r.get('source_id') == key.source_id, 'channels')
     number = public.get('number')
-    require(type(number) is str and bool(number))
-    inventories = rows(devices, 256)
-    sources = [r for r in inventories if r.get('DeviceID') == key.source_id]
-    require(len(sources) == 1)
-    source_channels = rows(sources[0].get('Channels'))
-    mapped = [c for c in source_channels if c.get('ID') == key.channel_id or c.get('GuideNumber') == number]
-    require(len(mapped) == 1)
-    device_channel = mapped[0]
+    require(type(number) is str and bool(number.strip()), 'live_identity_conflict', 'channels')
+    inventories = _live_rows(devices, 256, 'devices')
+    source = _unique_live_match(inventories, lambda r: r.get('DeviceID') == key.source_id, 'devices')
+    source_channels = _live_rows(source.get('Channels'), 10000, 'devices')
+    device_channel = _unique_live_match(source_channels,
+        lambda c: c.get('ID') == key.channel_id or c.get('GuideNumber') == number, 'devices')
     if 'ID' in device_channel:
-        require(device_channel['ID'] == key.channel_id)
+        require(device_channel['ID'] == key.channel_id, 'live_identity_conflict', 'devices')
     else:
-        require(public['id'] == number and len([c for c in catalog if c.get('number') == number]) == 1
-                and device_channel.get('GuideNumber') == number)
+        require(public['id'] == number and sum(c.get('number') == number for c in catalog) == 1
+                and device_channel.get('GuideNumber') == number, 'live_identity_conflict', 'devices')
     # Custom M3U entries can advertise the exact GuideNumber instead of the
     # internal ChannelID in both playlist attributes and the native route.
     # This is a second explicit identity proof, not a fallback for mismatches.
@@ -272,9 +319,9 @@ def live_url(origin, key, channels, devices, playlist):
                     and sum(c.get('GuideNumber') == number or c.get('ID') == number
                             for c in source_channels) == 1)
 
-    accepted = []
+    accepted = None
     unambiguous_alias = None
-    for attrs, value in m3u(playlist):
+    for attrs, value in m3u(playlist, check=check):
         try:
             url = media_url(origin, value)
             parts = path_segments(urlsplit(url).path)
@@ -286,10 +333,13 @@ def live_url(origin, key, channels, devices, playlist):
         route_id = parts[3]
         if route_id == key.channel_id:
             # tvg-id is an external guide ID, not a backend-channel authority.
-            require('channel-id' not in attrs or attrs['channel-id'] == key.channel_id)
-            require('tvg-chno' not in attrs or attrs['tvg-chno'] == number)
+            require('channel-id' not in attrs or attrs['channel-id'] == key.channel_id,
+                    'live_identity_conflict', 'playlist')
+            require('tvg-chno' not in attrs or attrs['tvg-chno'] == number,
+                    'live_identity_conflict', 'playlist')
         elif number_alias and route_id == number:
-            require(attrs.get('channel-id') == number and attrs.get('tvg-chno') == number)
+            require(attrs.get('channel-id') == number and attrs.get('tvg-chno') == number,
+                    'live_identity_conflict', 'playlist')
             if parts[1] == 'ANY':
                 # An ambiguous unscoped alias is not evidence against an
                 # otherwise exact source-scoped route in the same playlist.
@@ -297,16 +347,20 @@ def live_url(origin, key, channels, devices, playlist):
                     unambiguous_alias = (
                         sum(c.get('number') == number or c.get('id') == number for c in catalog) == 1
                         and sum(c.get('GuideNumber') == number or c.get('ID') == number
-                                for d in inventories for c in rows(d.get('Channels'))) == 1)
+                                for d in inventories
+                                for c in _live_rows(d.get('Channels'), 10000, 'devices')) == 1)
                 if not unambiguous_alias:
                     continue
         else:
             continue
         if parts[1] == 'ANY':
-            require(len([c for c in catalog if c.get('id') == key.channel_id]) == 1)
-        accepted.append((url, parts[1] != 'ANY'))
-    require(len(accepted) == 1)
-    return accepted[0]
+            require(sum(c.get('id') == key.channel_id for c in catalog) == 1,
+                    'live_route_ambiguous', 'playlist')
+        require(accepted is None, 'live_route_ambiguous', 'playlist')
+        accepted = (url, parts[1] != 'ANY')
+    require(accepted is not None,
+            'live_route_ambiguous' if unambiguous_alias is False else 'live_route_missing', 'playlist')
+    return accepted
 
 
 def live_label(key, channels):

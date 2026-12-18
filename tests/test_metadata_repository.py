@@ -533,8 +533,10 @@ class MetadataRepositoryTests(unittest.TestCase):
                 self.assertEqual((snapshot.events.state, snapshot.events.items), (DataState.EMPTY, ()))
                 self.assertEqual(snapshot.events.warnings, ("guide_no_visible_channels",))
                 self.assertEqual(dict(snapshot.events.counts), dict(
-                    requested_windows=4, completed_windows=0, rows=0, events=0,
-                    visible_filtered=0, duplicates=0, conflicts=0))
+                    requested_windows=4, completed_windows=0, delivered_windows=0, rows=0, events=0,
+                    visible_filtered=0, duplicates=0, conflicts=0, lineup_entries=len(inventory),
+                    visible_lineup_entries=0, visible_with_rows=0, visible_with_accepted_airings=0,
+                    visible_with_suppressed_airings=0))
                 self.assertEqual(snapshot.recordings.state, DataState.EMPTY)
                 self.assertEqual(snapshot.jobs.state, DataState.EMPTY)
                 self.assertEqual([c[0] for c in client.calls], ["status", "channels", "jobs", "files"])
@@ -910,16 +912,63 @@ class GuideChannelQuarantineTests(unittest.TestCase):
         self.assertEqual(sum(row[0] == 'guide' for row in client.calls), 1)
 
     def test_full_key_scope_and_report_sized_fixture(self):
-        client = self.client_with_conflict()
-        client.channels += [dict(channel('selected'), id=f'extra-{i}') for i in range(7739)]
-        # The reporter's rough lineup size: many rows, some duplicated, with a
-        # distinct same-number/same-channel-ID station on a different source.
-        self.assertEqual(len(client.channels), 7744)
+        client = FakeClient()
+        client.channels = [dict(channel('synthetic'), id=f'fixture-{i}', number=str(i)) for i in range(7769)]
+        client.channels.extend(dict(row, station_id='conflict') for row in client.channels[7754:])
+        client.windows = []
+        for window, count in enumerate((4522, 4522, 4522, 4521)):
+            rows = []
+            # Repeating rows across windows must not inflate distinct delivery coverage.
+            for row in client.channels[:count] + client.channels[7754:7769]:
+                value = guide('synthetic', start=NOW + 1800 * window, duration=1800)
+                value['Channel']['ChannelID'] = row['id']
+                rows.append(value)
+            client.windows.append(rows)
         result = load_metadata(client, time_s=NOW, guide_windows=4)
-        self.assertEqual(len(result.channels.items), 7740)
-        self.assertEqual(dict(result.channels.counts)['quarantined_channels'], 1)
-        self.assertEqual(dict(result.events.counts)['completed_windows'], 4)
-        self.assertEqual(len(result.events.items), 1)
+        self.assertEqual(len(result.channels.items), 7754)
+        self.assertEqual(dict(result.channels.counts)['quarantined_channels'], 15)
+        counts = dict(result.events.counts)
+        self.assertEqual((counts['completed_windows'], counts['delivered_windows']), (4, 4))
+        self.assertEqual([counts[f'window_{i}_rows'] for i in range(1, 5)], [4537, 4537, 4537, 4536])
+        self.assertEqual(counts['quarantined_guide_rows'], 60)
+        self.assertEqual(counts['visible_with_rows'], 4522)
+        self.assertEqual(counts['visible_with_accepted_airings'], 4522)
+        self.assertEqual(counts['visible_with_suppressed_airings'], 0)
+        self.assertEqual(len(result.events.items), 18087)
+
+    def test_coverage_separates_missing_rows_empty_rows_and_station_exclusions(self):
+        from channels_dvr.live_loader import _read_details
+        client = FakeClient()
+        client.channels = [channel('ready-private'), channel('empty-private'), channel('absent-private'),
+                           channel('suppressed-private', station=''), channel('hidden-private', hidden=True)]
+        usable = guide('ready-private')
+        suppressed = guide('suppressed-private', station='')
+        client.windows = [[usable, usable, dict(guide('empty-private'), Airings=[]), suppressed,
+                           guide('hidden-private')], [], [usable], []]
+        result = load_metadata(client, time_s=NOW, guide_windows=4)
+        counts = dict(result.events.counts)
+        self.assertEqual((counts['lineup_entries'], counts['visible_lineup_entries']), (5, 4))
+        self.assertEqual([counts[f'window_{i}_rows'] for i in range(1, 5)], [5, 0, 1, 0])
+        self.assertEqual([counts[f'window_{i}_visible_with_rows'] for i in range(1, 5)], [3, 0, 1, 0])
+        self.assertEqual((counts['visible_with_rows'], counts['visible_with_accepted_airings'],
+                          counts['visible_with_suppressed_airings']), (3, 1, 1))
+        self.assertEqual({event.channel.source_id for event in result.events.items}, {'ready-private'})
+        details = _read_details(result, client, None)
+        self.assertIn('window_2_rows=0', details)
+        self.assertIn('visible_with_rows=3', details)
+        self.assertIn('unqualified_airings=1', details)
+        self.assertNotIn('-private', details + json.dumps(safe_snapshot_summary(result)))
+
+    def test_coverage_distinguishes_empty_delivered_window_from_failed_request(self):
+        client = FakeClient()
+        client.windows = [[], MetadataError('response_too_large')]
+        result = load_metadata(client, time_s=NOW, guide_windows=4)
+        counts = dict(result.events.counts)
+        self.assertEqual(result.events.state, DataState.OUTAGE)
+        self.assertEqual((counts['completed_windows'], counts['delivered_windows']), (1, 1))
+        self.assertEqual(counts['window_1_rows'], 0)
+        self.assertNotIn('window_2_rows', counts)
+        self.assertEqual(counts['visible_with_rows'], 0)
 
     def test_default_action_catalog_and_fresh_live_lookup_remain_strict(self):
         from channels_dvr.models import ChannelKey

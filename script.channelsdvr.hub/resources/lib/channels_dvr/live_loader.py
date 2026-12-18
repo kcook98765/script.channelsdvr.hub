@@ -15,7 +15,8 @@ from typing import Callable, Sized, Union
 from .python_compat import dataclass, field
 from .metadata_http import (ChannelsMetadataClient, GuideSizeRejection, MetadataError, StatusSample,
                             status_sample, _CODES, _origin)
-from .metadata_repository import DevelopmentSnapshot, MetadataClient, load_metadata, _SAFE_WARNINGS
+from .metadata_repository import (DevelopmentSnapshot, MetadataClient, GUIDE_WINDOW_COUNTS,
+                                  load_metadata, _SAFE_WARNINGS)
 from .guide_limits import DEFAULT_RESPONSE_PRESET, RESPONSE_LIMITS, response_preset, valid_slots
 from .guide_archive_page import (COMPACT_ARCHIVE_MIN_CHANNELS, ArchiveSource,
                                  CompactPreviewConflict, CompactPreviewMemo,
@@ -269,14 +270,25 @@ def _read_details(snapshot: DevelopmentSnapshot | None, client: MetadataClient |
     lines = []
     if snapshot is not None:
         for name, batch, keys in (
-                ('channels', snapshot.channels, ('quarantined_channels',)),
-                ('events', snapshot.events, ('completed_windows', 'requested_windows', 'quarantined_guide_rows')),
+                ('channels', snapshot.channels, ('raw_rows', 'accepted', 'hidden', 'quarantined_channels')),
+                ('events', snapshot.events, ('completed_windows', 'requested_windows', 'delivered_windows', 'rows',
+                                             'quarantined_guide_rows', 'unjoined', 'invalid_rows',
+                                             'invalid_airings', 'unqualified_airings', 'filtered',
+                                             'visible_filtered')),
                 ('recordings', snapshot.recordings, ('pages', 'complete')),
                 ('jobs', snapshot.jobs, ())):
             counts = dict(batch.counts)
             detail = ', '.join([f'items={len(batch.items)}']
                                + [f'{key}={counts[key]}' for key in keys if type(counts.get(key)) is int])
             lines.append(f'{name}: {batch.state.value} ({detail})')
+            if name == 'events' and 'visible_lineup_entries' in counts:
+                for row_count, visible_count in GUIDE_WINDOW_COUNTS:
+                    if type(counts.get(row_count)) is int and type(counts.get(visible_count)) is int:
+                        lines.append(f'{row_count}={counts[row_count]}, {visible_count}={counts[visible_count]}')
+                lines.append(', '.join(f'{key}={counts[key]}' for key in (
+                    'visible_lineup_entries', 'visible_with_rows',
+                    'visible_with_accepted_airings', 'visible_with_suppressed_airings')
+                    if type(counts.get(key)) is int))
             warnings = ', '.join(code for code in batch.warnings if code in _SAFE_WARNINGS
                 and (batch.state not in (DataState.READY, DataState.EMPTY)
                      or code == 'guide_channels_quarantined'))
