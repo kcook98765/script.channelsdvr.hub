@@ -26,6 +26,7 @@
 !/tests/test_package.py
 !/tests/test_artwork_native.py
 !/tests/test_native_playback.py
+!/tests/test_recordings_setup.py
 !/tests/test_series_manager.py
 !/tests/test_dashboard.py
 !/tests/test_connection_config.py

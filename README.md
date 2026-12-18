@@ -1,6 +1,6 @@
 # Channels DVR Hub for Kodi
 
-**0.4.7 Alpha · Unofficial Kodi Program add-on**
+**0.4.8 Alpha · Unofficial Kodi Program add-on**
 
 Channels DVR Hub connects Kodi to your existing Channels DVR. It provides a
 Dashboard, a full-screen Guide, recordings, scheduling and passes, Search,
@@ -40,6 +40,12 @@ from the release page and leave it zipped. Do not use GitHub's automatic
 zip file**, then select the downloaded ZIP. Kodi may ask you to enable
 **Unknown sources**. Open Channels DVR Hub from **Add-ons → Program add-ons**.
 For another manual update, repeat with the newer add-on ZIP.
+
+## What's new in 0.4.8 Alpha
+
+- With **Guide source → All sources** and **Collection → All channels**, the Guide groups listings by exact channel number. **By source** and individual Guide sources still show separate rows.
+- The Guide distinguishes missing and partial listings, and **Watch** handles larger lineups during its playback checks.
+- **Settings → Add-on preferences → Playback → Set up recordings folder…** selects and checks an OS-mounted folder or a compatible Kodi Videos source. **Streaming** is the default.
 
 ## What's new in 0.4.7 Alpha
 
@@ -293,7 +299,7 @@ Hub theme and the artwork Channels supplies for the selected listing.
 
 In the connected Guide, open **Guide source** and pick a source such as
 **Xfinity 98335**. The default is **All sources**, which you can select again
-at any time. Hub keeps the selected **Channel collection** and shows channels
+at any time. Hub keeps the selected **Collection** and shows channels
 that match both choices. If two sources have the same name, Hub adds a source
 number to distinguish them and matches channels by the exact DVR source ID.
 

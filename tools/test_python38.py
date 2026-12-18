@@ -21,6 +21,7 @@ TESTS = (
     'test_guide_web',
     'test_metadata_repository.ListingAdmissionTests',
     'test_native_playback',
+    'test_recordings_setup',
     'test_display_text',
     'test_navigation.NavigationTests.test_kodi_entry_keeps_cold_recordings_when_guide_is_incomplete',
     'test_navigation.NavigationTests.test_direct_file_fallback_notifies_once_without_losing_fullscreen_return_focus',

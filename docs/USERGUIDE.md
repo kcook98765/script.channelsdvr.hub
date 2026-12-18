@@ -1,6 +1,6 @@
 # Channels DVR Hub user guide
 
-This guide describes Channels DVR Hub 0.4.5 Alpha behavior. See the README for
+This guide describes Channels DVR Hub 0.4.8 Alpha behavior. See the README for
 published packages and the compatibility notes for the scope of testing.
 
 ## Configuration and entry
@@ -33,7 +33,7 @@ count is not a count of free tuners.
 If the first Guide read is incomplete, Recordings can still show a complete
 file scan verified for that DVR build. Guide waits for complete listings. Open
 **Settings → Connection → Connection status** or **Settings → Maintenance →
-Connection diagnostics** to see the latest redacted channel, event, recording
+Detailed connection diagnostics** to see the latest redacted channel, event, recording
 and job read outcomes.
 
 ### Remote navigation
@@ -135,26 +135,6 @@ return to Dashboard and stale statistics with automatic refresh disabled still w
 - In Kodi's add-on settings under **Playback**, **Start video in background**
   requests windowed playback on the next admitted start. It is off by default
   (fullscreen requested). Kodi still handles playback and Stop.
-- **Playback → Recording playback method** starts at **Streaming** on both
-  new and upgraded profiles, even if a recordings root is already set.
-  To opt in, mount your Channels recordings share on this Kodi device.
-  Set **Recordings root** to the local mount directory that contains folders
-  such as `TV` and `Movies` (for example, `/mnt/<recordings-share>`), then
-  choose **Direct file**. Testing to date covers Linux with an OS-mounted share
-  and an absolute POSIX filesystem path. Configure
-  share credentials in the operating system and give Kodi read access.
-  Kodi VFS URLs, including `smb://`, `nfs://` and `special://`, and Windows
-  drive or UNC paths are unsupported.
-- To verify the setup, open a finished recording from that mount in Kodi's
-  **Videos → Files**, then use the same recording's usual **Play** button in
-  Hub. Kodi can read a same-name `.edl` beside the original video and plays
-  normally when it is absent. Kodi's commercial handling and EDL settings apply.
-  Direct file currently accepts regular `.mpg`,
-  `.mpeg` and `.ts` files with no symlinks below the root. If Hub cannot
-  verify the file before launch, it uses the existing stream. When a root
-  was entered, a brief notification points back to the setting. An empty
-  root uses Streaming silently. Once Kodi receives playback, it owns any
-  playback error. [Kodi edit decision lists](https://kodi.wiki/view/Edit_decision_list)
 - Hub ignores saved values for the retired Guide OK settings. **Programme
   actions → Watch** starts the live playback flow and opens the confirmation
   with **No** selected by default.
@@ -187,14 +167,14 @@ omitted; they never change which airing is scheduled or played.
 
 ### Show one Guide row per channel number
 
-With **Guide source → All sources** and **Channel collection → All channels**,
+With **Guide source → All sources** and **Collection → All channels** in the Guide's **More** menu,
 Hub shows one row per exact DVR channel number in numeric channel order. For
 example, `2.1` and `2.10` have separate rows. A row can show listings supplied by
 different sources at different times. If two listings start at the same time,
 Hub shows the first displayable one it received. The programme panel shows the
 source of the selected listing.
 
-Choose **Channel collection → By source** to display each source's rows, or pick
+Choose **Collection → By source** to display each source's rows, or pick
 a specific device or provider in **Guide source**. Favourites, hidden channels
 and other collections show their individual source rows. Search can find both
 same-time listings when they are in the loaded Guide. **Show in Guide** opens
@@ -218,6 +198,46 @@ presentation; the client does not provide a separate image-processing pipeline.
 In **DVR → Scheduled**, **Failed** means Channels explicitly marked the job as
 failed. A failed recording can still match a guide listing. Hub does not show
 raw provider errors or guess that the failure was a tuner conflict.
+
+### Set up Direct file for recordings
+
+**Streaming** is the default when the playback method has never been set,
+including on profiles with a manually entered **Recordings root**. Previously
+saved playback methods and roots carry over.
+
+1. On the Linux device running Kodi, mount the Channels recordings share in
+   the operating system and give Kodi read access. Use the folder that contains
+   the Channels subfolders (such as `TV` and `Movies`) with their original layout.
+   Its path might be `/mnt/recordings`. Keep share credentials in the OS.
+2. For a shortcut in Kodi, open **Videos → Files → Add videos…** and browse to or
+   enter the mounted folder's absolute path. Give the source a name and choose
+   **OK**. In **Set content**, leave **This directory contains** at **None** and
+   decline a scan if prompted. Skip this step if the source already exists or
+   you prefer to browse the mount directly. [Kodi's guide to adding video sources](https://kodi.wiki/view/Adding_video_sources)
+3. In Hub, open **Settings → Add-on preferences → Playback → Set up recordings
+   folder…**. Choose **Browse mounted folders** to find the folder under
+   **Root filesystem** in Kodi's browser. Open the folder and choose **OK**.
+   Or use **Choose a Kodi Videos source** and select its folder path. You can
+   still edit **Recordings root** directly. Back from either picker returns
+   to Playback settings without applying a selection.
+4. The picker checks that Kodi can list the folder without opening any media.
+   Before opting in, browse the mount or the source in **Videos → Files** and
+   look for a finished recording under its usual Channels subfolder. This helps
+   catch an empty mount point or the wrong folder. If the folder cannot be
+   listed, check the mount and Kodi's permissions. Choose **Direct file** under
+   **Recording playback method** when ready, then choose **OK** to save.
+
+Use the recording's usual **Play** button. Direct file accepts regular `.mpg`,
+`.mpeg` and `.ts` files with no symlinks below the root. A matching adjacent
+`.edl` is optional. Kodi handles edits and commercial breaks using its own
+settings. When the file fails Hub's checks before launch, Hub uses the verified
+stream and shows a brief notice if a root was set. An empty root uses Streaming
+silently. After handoff, Kodi handles any playback error. [Kodi edit decision lists](https://kodi.wiki/view/Edit_decision_list)
+
+Kodi VFS URLs such as `smb://`, `nfs://`, `special://` and multi-folder sources
+are unsupported. Windows mapped drives and UNC paths are also unsupported.
+For a network share, the picker needs the folder's absolute POSIX path as
+mounted by the operating system.
 
 ### Search recordings and local listings
 
@@ -359,7 +379,7 @@ pair. They do not change Channels or what any other client sees.
 To undo a hide, open the same tool, select the channel, then choose
 **Unhide this channel in Hub**. Choose
 **Show all non-hidden channels** to return to the regular Guide. You can also
-select **Hub Favourites** or **Hidden in Hub** from **Channel collection**.
+select **Hub Favourites** or **Hidden in Hub** from **Collection**.
 This only applies to channels already listed by Channels; it cannot unhide
 a channel the DVR itself omits.
 
