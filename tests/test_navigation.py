@@ -2448,6 +2448,33 @@ class NavigationTests(unittest.TestCase):
         worker.submit.assert_not_called()
         return worker, player, start
 
+    def test_partial_recording_can_play_but_not_resume_and_refresh_revokes_lease(self):
+        w = self.w
+        worker, player, start = self.playback_fixture()
+        initial = w._live_session.recordings()
+        selected = w.library.selected_recording()
+        partial = replace(initial, state=DataState.PARTIAL, stale=True, items=tuple(
+            replace(row, progress_program='fixture-programme') if row == selected else row
+            for row in initial.items))
+        w._live_session.recordings = lambda: partial
+        w.library.update(partial.items)
+        w.render()
+        self.assertEqual(w._chrome.capture(301).command, 'playback.play')
+        self.assertIsNone(command_label(w, 'playback.resume'))
+        w._playback_ui.request(self.gui, resume=True)
+        worker.submit.assert_not_called()
+        self.click(301)
+        self.assertTrue(worker.submit.call_args.args[0].partial)
+        descriptor = self.prepare_playback_result(worker)
+        w.process_pending()
+        start.assert_called_once_with(descriptor)
+        worker.poll.return_value = None
+        self.click(301)
+        self.prepare_playback_result(worker)
+        w._live_session.recordings = lambda: replace(partial, state=DataState.OUTAGE)
+        w.process_pending()
+        start.assert_called_once_with(descriptor)
+
     def test_playback_windowed_setting_is_read_only_at_single_handoff(self):
         for value in (False, True, 'true', RuntimeError('setting unavailable')):
             with self.subTest(value=value):

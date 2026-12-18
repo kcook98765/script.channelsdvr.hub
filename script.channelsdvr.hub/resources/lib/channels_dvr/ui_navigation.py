@@ -118,7 +118,10 @@ def command_label(w, code):
     if code in ui_recordings.LABELS:
         return label if ui_recordings.available(w, code) else None
     if code == 'playback.resume':
-        if view != 'Recordings' or w._playback_ui.selection(rebind=False) is None:
+        if view != 'Recordings':
+            return None
+        selection = w._playback_ui.selection(rebind=False)
+        if selection is None or selection.partial:
             return None
         return 'recordings_resume_short' if w.library.mode == 'Continue' else label
     if code == 'dashboard.refresh':

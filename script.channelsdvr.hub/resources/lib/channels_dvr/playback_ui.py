@@ -84,11 +84,12 @@ class PlaybackUI:
             return None
         data = w._current_data()
         if (not data.can_browse or data.loading or data.updated_at is None
-                or data.state not in (DataState.READY, DataState.EMPTY)):
+                or data.state not in (DataState.READY, DataState.EMPTY)
+                and not (w.view == 'Recordings' and data.state is DataState.PARTIAL)):
             return None
-        # Accepted complete recording/channel selections are read hints only.
-        # Age alone is not input or media authority. Failed/partial/loading and
-        # unaccepted snapshots remain excluded; every descriptor needs fresh reads.
+        # Accepted selections are read hints only. Partial snapshots are
+        # always marked stale by SnapshotCache; age alone grants no authority.
+        # Playback revalidates exact ID, programme and provenance after selection.
         if w.view in ('Guide', 'Search'):
             if not w._guide_runtime.ready:
                 return None
@@ -103,10 +104,13 @@ class PlaybackUI:
             return PlaybackSelection('live', key, self._epoch,
                 display_text(channel.number + ' ' + channel.name, 512, w.strings) or w.t('untitled'))
         if w.view == 'Recordings':
-            if data.state != DataState.READY or (w.library.mode == 'Continue' and (data.loading or data.stale)):
+            partial = data.state is DataState.PARTIAL
+            if (data.state not in (DataState.READY, DataState.PARTIAL)
+                    or (w.library.mode == 'Continue' and (data.loading or data.stale or partial))):
                 return None
             record = w.library.selected_recording()
-            if record is None or record.namespace != config.namespace:
+            if (record is None or record.namespace != config.namespace or partial
+                    and (type(record.progress_program) is not str or not record.progress_program.strip())):
                 return None
             # Current accepted internal-file membership is a read hint, not URL
             # authority, even with unknown origin or aged display metadata. The
@@ -117,7 +121,9 @@ class PlaybackUI:
                 identity = LibraryRecording.selected(record)
             except PlaybackError:
                 return None
-            return PlaybackSelection('recording', identity, self._epoch, display_text(record.title, 512, w.strings) or w.t('untitled'))
+            return PlaybackSelection('recording', identity, self._epoch,
+                                     display_text(record.title, 512, w.strings) or w.t('untitled'),
+                                     partial=partial)
         return None
 
     def menu_label(self):
@@ -148,7 +154,7 @@ class PlaybackUI:
         self.cancel()  # a new explicit command always revokes earlier one-use consent
         self._detach_player()  # new attempt cannot sample or publish the old one
         selection = self.selection()
-        if selection is None or (resume and selection.kind != 'recording'):
+        if selection is None or (resume and (selection.kind != 'recording' or selection.partial)):
             self.state = 'selection_unavailable'
             gui.Dialog().ok(self.window.t('playback'), self.window.t('play_read_hint_required'))
             return
