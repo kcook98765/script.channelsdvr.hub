@@ -862,6 +862,21 @@ class GuideChannelQuarantineTests(unittest.TestCase):
             self.assertTrue(session.guide().can_browse)
             self.assertIn('Conflicting channels were left out', session.warning_details())
 
+    def test_one_join_snapshot_spans_all_four_verified_windows(self):
+        client = self.client_with_conflict()
+        for window, rows in enumerate(client.windows):
+            client.windows[window] = [guide('selected', start=NOW + 1800 * window),
+                                      guide('private-conflict', start=NOW + 1800 * window)]
+        with patch.object(dto.GuideChannelLookup, 'from_channels',
+                          wraps=dto.GuideChannelLookup.from_channels) as join:
+            result = load_metadata(client, time_s=NOW, guide_windows=4)
+        self.assertEqual(join.call_count, 1)
+        self.assertEqual(dict(result.events.counts)['completed_windows'], 4)
+        self.assertEqual(dict(result.events.counts)['quarantined_guide_rows'], 4)
+        self.assertEqual([ev.start for ev in result.events.items],
+                         [NOW + 1800 * window for window in range(4)])
+        self.assertTrue(all(ev.channel.source_id == 'selected' for ev in result.events.items))
+
     def test_only_ambiguous_replaces_previous_lineup_without_an_action_target(self):
         client = FakeClient()
         client.windows = [[guide()]]

@@ -2,8 +2,9 @@ import tempfile
 import unittest
 from pathlib import Path
 from threading import Event as Signal
+from unittest.mock import patch
 
-from channels_dvr.guide_cache_refresh import IdleGuideCache, refresh_one
+from channels_dvr.guide_cache_refresh import GuideChannelLookup, IdleGuideCache, refresh_one
 from channels_dvr.guide_disk_cache import BLOCK,HORIZON,GuideDiskCache,cache_scope
 from channels_dvr.live_loader import DevelopmentConfig
 from channels_dvr.metadata_http import MetadataError
@@ -115,7 +116,9 @@ class RollingCacheTests(unittest.TestCase):
         e=guide(start=START+1800,title='Contains % percent')
         client.windows=[MetadataError('response_too_large')]+[
             [e] if 1<=i<5 else [] for i in range(12)]
-        self.assertEqual(refresh_one(self.store,CFG,client,START)[1],START)
+        with patch.object(GuideChannelLookup,'from_channels',wraps=GuideChannelLookup.from_channels) as join:
+            self.assertEqual(refresh_one(self.store,CFG,client,START)[1],START)
+        self.assertEqual(join.call_count,1)
         self.assertEqual(len(client.calls),16)
         self.assertEqual(len(self.store.search(self.scope,'%',START)[0]),1)
         self.assertFalse(self.store.search(self.scope,"x' OR 1=1 --",START)[0])

@@ -270,6 +270,32 @@ def agree_pass_facts(first, duplicate):
     return replace(first, facts=replace(first.facts, pass_match=agreed))
 
 
+@dataclass(frozen=True)
+class GuideChannelLookup:
+    """One verified-inventory join snapshot; never shared between reads/servers."""
+
+    namespace: str
+    known: frozenset[ChannelKey]
+    station_present: frozenset[ChannelKey]
+    quarantined: frozenset[ChannelKey]
+
+    @classmethod
+    def from_channels(cls, channels: tuple[Channel, ...], namespace: str,
+                      quarantined: frozenset[ChannelKey] = frozenset()) -> GuideChannelLookup:
+        known: set[ChannelKey] = set()
+        station_present: set[ChannelKey] = set()
+        for channel in channels:
+            if channel.key.namespace == namespace:
+                known.add(channel.key)
+                if "Guide station present" in channel.groups:
+                    station_present.add(channel.key)
+        return cls(namespace, frozenset(known), frozenset(station_present), quarantined)
+
+    def window(self, payload: object, time_s: int, duration: int = 1800, *,
+               require_station: bool = False, art: ArtBuilder | None = None) -> MetadataBatch[Event]:
+        return _guide_window(payload, self, time_s, duration, require_station=require_station, art=art)
+
+
 def guide_window(payload: object, channels: tuple[Channel, ...], namespace: str,
                   time_s: int, duration: int = 1800, *,
                   require_station: bool = False, art: ArtBuilder | None = None,
@@ -283,6 +309,14 @@ def guide_window(payload: object, channels: tuple[Channel, ...], namespace: str,
     Without it, omitted Station retains the generic sparse parsing contract.
     This is not a universal no-EPG rule for other sources or XMLTV setups.
     """
+    lookup = GuideChannelLookup.from_channels(channels, namespace, quarantined)
+    return lookup.window(payload, time_s, duration, require_station=require_station, art=art)
+
+
+def _guide_window(payload: object, lookup: GuideChannelLookup, time_s: int, duration: int, *,
+                  require_station: bool, art: ArtBuilder | None) -> MetadataBatch[Event]:
+    namespace, known = lookup.namespace, lookup.known
+    station_present, quarantined = lookup.station_present, lookup.quarantined
     counts = dict(raw_rows=0, joined_rows=0, rows_with_airings=0, airings_seen=0,
                   accepted=0, events=0, unknown_duration=0, missing_program_id=0,
                   unjoined=0, invalid_rows=0, invalid_airings=0, filtered=0,
@@ -300,9 +334,6 @@ def guide_window(payload: object, channels: tuple[Channel, ...], namespace: str,
     if not isinstance(payload, list):
         return _batch([], counts, ["invalid_guide_shape"], malformed=True)
     end = start + duration
-    known = {c.key for c in channels if c.key.namespace == namespace}
-    station_present = {c.key for c in channels if c.key.namespace == namespace
-                       and "Guide station present" in c.groups}
     events: dict[tuple[ChannelKey, str, int], Event] = {}
     partial = False
     counts["raw_rows"] = len(payload)

@@ -264,6 +264,8 @@ def _guide(client: MetadataClient, all_channels: MetadataBatch[Channel],
     state = DataState.EMPTY
     partial = False
     progress('sync_guide_count', 0, len(starts))
+    lookup = dto.GuideChannelLookup.from_channels(
+        all_channels.items, client.namespace, all_channels.quarantined)
     for start in starts:
         try:
             payload = client.guide_window(start, duration=duration)
@@ -273,9 +275,7 @@ def _guide(client: MetadataClient, all_channels: MetadataBatch[Channel],
             if events:
                 state = DataState.PARTIAL
             break
-        page = dto.guide_window(payload, all_channels.items, client.namespace,
-                                start, duration=duration, require_station=True, art=art,
-                                quarantined=all_channels.quarantined)
+        page = lookup.window(payload, start, duration=duration, require_station=True, art=art)
         _warnings(warnings, page.warnings)
         for key, value in page.counts:
             # Keep normalizer row observations, including station setup gaps;

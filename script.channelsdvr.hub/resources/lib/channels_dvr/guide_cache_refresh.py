@@ -3,7 +3,7 @@ from .artwork import ArtBuilder
 from .guide_disk_cache import BLOCK, MAX_ROWS, cache_scope
 from .guide_limits import DAY_SECONDS, SLOT
 from .metadata_http import MetadataError
-from .metadata_models import guide_window, public_channels
+from .metadata_models import GuideChannelLookup, public_channels
 from .normalization import DataState
 
 _OK = (DataState.READY, DataState.EMPTY)
@@ -31,14 +31,13 @@ def refresh_one(cache, config, client, now, *, interval=DAY_SECONDS, check=lambd
         return scope, None
 
     art = ArtBuilder()
+    lookup = GuideChannelLookup.from_channels(full.items, client.namespace, full.quarantined)
 
     def rows(start, duration):
         check()
         payload = client.guide_window(start, duration=duration)
         check()
-        normalized = guide_window(payload, full.items, client.namespace, start,
-                                  duration=duration, art=art, require_station=True,
-                                  quarantined=full.quarantined)
+        normalized = lookup.window(payload, start, duration=duration, art=art, require_station=True)
         if normalized.state not in _OK:
             raise ValueError('guide range incomplete')
         return tuple(e for e in normalized.items if e.channel in visible)
