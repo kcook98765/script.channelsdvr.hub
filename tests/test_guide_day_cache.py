@@ -59,6 +59,22 @@ class DailyGuideTests(unittest.TestCase):
         self.assertEqual(len(capped.events.items), 1)
         self.assertIn('guide_day_limit', capped.events.warnings)
 
+    def test_large_lineup_scroll_anchors_compact_fetch_at_visible_viewport(self):
+        from channels_dvr.guide_cache_policy import cover_scroll
+        viewport, end = NOW + 3600, NOW + 5400
+        guide_view = NS(repository=NS(horizon=(NOW, end)), viewport=viewport, span=7200,
+                        selection=NS(anchor=viewport))
+        window = NS(view='Guide', guide=guide_view, repository=NS(channels=(None,)*7744),
+                    _metadata_loader=NS(work_quiet=True), _chrome=NS(guide_region='grid'),
+                    _owns_input=lambda: True)
+        for direction in (1, -1):
+            runtime = NS(window=window, _scroll_direction=direction, context=None, _request=None,
+                         result=None, ready=True, _scroll_attempt=None)
+            with patch('channels_dvr.guide_cache_policy.time_range', return_value=(NOW,NOW+DAY_SECONDS)), \
+                    patch('channels_dvr.guide_cache_policy.request_page') as request:
+                cover_scroll(runtime)
+                request.assert_called_once_with(runtime,viewport,viewport,scroll=True)
+
     def test_daily_default_refresh_waits_for_idle_and_preserves_future_focus(self):
         window = NS(_live_session=object(), view='Guide', _metadata_loader=NS(work_quiet=True),
                     _route=NS(parent=None), _chrome=NS(guide_region='grid'),

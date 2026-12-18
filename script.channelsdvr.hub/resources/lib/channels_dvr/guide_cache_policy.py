@@ -1,7 +1,7 @@
 """Owner-side policy for the standard cache. Neither SDK file I/O nor HTTP here."""
 from time import monotonic
 
-from .guide_archive_page import ArchiveSource
+from .guide_archive_page import ArchiveSource, COMPACT_ARCHIVE_MIN_CHANNELS
 from .guide_disk_cache import browse_until, guide_days
 from .guide_limits import SLOT, refresh_interval
 
@@ -77,7 +77,12 @@ def cover_scroll(runtime) -> None:
     behind = runtime._scroll_direction < 0 and left > first and viewport - 2*SLOT <= left
     if not (missing or ahead or behind):
         return
-    start = max(first, viewport - (6*SLOT if runtime._scroll_direction < 0 else 2*SLOT))
+    # Dense disk misses can return only four compact slots. Anchor at the
+    # visible viewport so those validated slots cover the screen, not overlap
+    # behind it as the ordinary six-hour disk preview does.
+    overlap = (0 if len(w.repository.channels) >= COMPACT_ARCHIVE_MIN_CHANNELS else
+               (6*SLOT if runtime._scroll_direction < 0 else 2*SLOT))
+    start = max(first, viewport - overlap)
     # One worker and one latest viewport. Do not queue or replay keypresses.
     tick = monotonic()
     if runtime._scroll_attempt is not None and runtime._scroll_attempt[0] == start and tick < runtime._scroll_attempt[1]:
