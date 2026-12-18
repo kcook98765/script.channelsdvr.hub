@@ -15,7 +15,9 @@ from .python_compat import dataclass, field
 from .metadata_http import ChannelsMetadataClient, MetadataError, StatusSample, status_sample, _CODES, _origin
 from .metadata_repository import DevelopmentSnapshot, MetadataClient, load_metadata, _SAFE_WARNINGS
 from .guide_limits import valid_slots
-from .guide_archive_page import ArchiveSource, fill_page, read_page
+from .guide_archive_page import (COMPACT_ARCHIVE_MIN_CHANNELS, ArchiveSource,
+                                 CompactPreviewConflict, CompactPreviewMemo,
+                                 compact_preview, fill_page, read_page)
 from .operation_storage import StorageError, sqlite3
 from .guide_index import IndexInput, IndexProduct, build_index, matches_input
 from .guide_fixture_data import FixtureMode, FixtureSnapshot, generate_fixture
@@ -151,6 +153,7 @@ class IndexedLoadResult(LoadResult):
     index_error: str | None = None
     status_observation: "StatusObservation | None" = field(default=None, kw_only=True, repr=False)
     archive: ArchiveSource | None = field(default=None, kw_only=True, repr=False)
+    _compact_memo: CompactPreviewMemo | None = field(default=None, kw_only=True, repr=False, compare=False)
     read_details: str = field(default='', kw_only=True, repr=False)
 
 
@@ -261,18 +264,19 @@ def _read_details(snapshot: DevelopmentSnapshot | None, client: MetadataClient |
     lines = []
     if snapshot is not None:
         for name, batch, keys in (
-                ('channels', snapshot.channels, ()),
-                ('events', snapshot.events, ('completed_windows', 'requested_windows')),
+                ('channels', snapshot.channels, ('quarantined_channels',)),
+                ('events', snapshot.events, ('completed_windows', 'requested_windows', 'quarantined_guide_rows')),
                 ('recordings', snapshot.recordings, ('pages', 'complete')),
                 ('jobs', snapshot.jobs, ())):
             counts = dict(batch.counts)
             detail = ', '.join([f'items={len(batch.items)}']
                                + [f'{key}={counts[key]}' for key in keys if type(counts.get(key)) is int])
             lines.append(f'{name}: {batch.state.value} ({detail})')
-            if batch.state not in (DataState.READY, DataState.EMPTY):
-                warnings = ', '.join(code for code in batch.warnings if code in _SAFE_WARNINGS)
-                if warnings:
-                    lines.append(warnings)
+            warnings = ', '.join(code for code in batch.warnings if code in _SAFE_WARNINGS
+                and (batch.state not in (DataState.READY, DataState.EMPTY)
+                     or code == 'guide_channels_quarantined'))
+            if warnings:
+                lines.append(warnings)
     if type(client) is ChannelsMetadataClient:
         for receipt in client.receipts:
             # The exact transport creates these scalars from fixed operation
@@ -319,6 +323,8 @@ class MetadataLoader:
         self._retirement: _Retirement | None = None
         self._final_retirement: _Retirement | None = None
         self._inflight = False
+        self._listing_progress = None
+        self._rejected_compact_token = None  # Worker-only; never holds preview DTOs.
         self._closed = False
         self._stale_results = 0
         self._thread: Thread | None = None
@@ -614,6 +620,22 @@ class MetadataLoader:
         self._condition.notify_all()
 
     @property
+    def listing_progress(self):
+        with self._condition:
+            receipt = self._metadata_receipt
+            current = self._active
+            if (type(current) is _Intent and current.receipt is receipt and not self._closed
+                    and receipt.work_generation == self._work_generation):
+                return self._listing_progress
+            return None
+
+    def _progress(self, intent, key, count=None, total=None):
+        with self._condition:
+            if (self._active is intent and intent.receipt is self._metadata_receipt
+                    and intent.receipt.work_generation == self._work_generation):
+                self._listing_progress = key, count, total
+
+    @property
     def busy(self) -> bool:
         with self._condition:
             return self._inflight
@@ -722,13 +744,36 @@ class MetadataLoader:
         try:
             self._check(intent.receipt.work_generation)
             if intent.archive is not None:
+                self._progress(intent, 'sync_guide_cache')
                 receipt = intent.receipt
                 archive = intent.archive
+                memo = None
                 try:
                     check = lambda: self._check_prepare(receipt.work_generation, receipt.index_revision)
                     page = read_page(intent.config, archive, intent.time_s, check)
                     if page is None and archive.cache_only:
-                        page = fill_page(intent.config,archive,intent.time_s,self._client_factory,check)
+                        if len(archive.channels) >= COMPACT_ARCHIVE_MIN_CHANNELS:
+                            # The accepted display lease, not a previously built,
+                            # polled or cancelled result, is the sole memo source.
+                            with self._condition:
+                                previous = (self._display._compact_memo
+                                            if type(self._display) is IndexedLoadResult
+                                            and self._display.receipt is not None
+                                            and self._display.receipt.owner is receipt.owner else None)
+                            if previous is not None and previous.token is self._rejected_compact_token:
+                                previous = None
+                            try:
+                                candidate = compact_preview(intent.config, archive, intent.time_s,
+                                            self._client_factory(intent.config), check, previous)
+                            except CompactPreviewConflict:
+                                # Don't make a fifth Guide request during this attempt.
+                                # The next viewport retry can rebuild all four fresh.
+                                self._rejected_compact_token = previous.token
+                                candidate = None
+                            if candidate is not None:
+                                page, memo = candidate
+                        else:
+                            page = fill_page(intent.config,archive,intent.time_s,self._client_factory,check)
                 except (OSError, StorageError, ValueError, MetadataError):
                     page = None
                 except Exception as e:
@@ -737,19 +782,22 @@ class MetadataLoader:
                     page = None
                 if page is not None:
                     events, horizon = page
+                    self._progress(intent, 'preparing_guide')
                     source = IndexInput(events, archive.channels, intent.config.namespace,
                         archive.version, horizon, archive.now, receipt.work_generation,
                         receipt.ticket, receipt.owner)
                     product, error = self._prepare(source, receipt.index_revision)
                     return IndexedLoadResult(intent.generation,intent.time_s,intent.guide_windows,
-                        None,None,0,receipt.work_generation,receipt,source,product,error,archive=archive)
+                        None,None,0,receipt.work_generation,receipt,source,product,error,archive=archive,
+                        _compact_memo=memo if product is not None else None)
                 if archive.cache_only:
                     return IndexedLoadResult(intent.generation,intent.time_s,intent.guide_windows,
                         None,None,0,receipt.work_generation,receipt,index_error='cache_page_pending',archive=archive)
             client = self._client_factory(intent.config)
             guarded = _GuardedClient(client, lambda: self._check(intent.receipt.work_generation))
             snapshot = load_metadata(guarded, time_s=intent.time_s,
-                                     guide_windows=intent.guide_windows)
+                                     guide_windows=intent.guide_windows,
+                                     progress=lambda *args: self._progress(intent, *args))
             self._check(intent.receipt.work_generation)
         except _Cancelled:
             return None
@@ -781,6 +829,7 @@ class MetadataLoader:
                                     snapshot.fetched_at, receipt.work_generation,
                                     receipt.ticket, receipt.owner, intent.generation)
                 try:
+                    self._progress(intent, 'preparing_guide')
                     product, index_error = self._prepare(source, receipt.index_revision)
                 except _Cancelled:
                     return None
@@ -836,6 +885,7 @@ class MetadataLoader:
                 if intent is not None:
                     self._pending = None
                     valid = not self._closed and self._work(intent) == self._work_generation
+                    self._listing_progress = None
                     self._active = intent if valid else None
                     self._active_index_revision = self._pending_index_revision
                     self._inflight = valid

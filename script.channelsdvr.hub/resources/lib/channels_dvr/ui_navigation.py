@@ -10,6 +10,7 @@ from .guide_programme_ui import info_label, open_library, show_other_times
 from .ui_menu import CONNECTION, DEVELOPER, SETTINGS, SETTINGS_GROUPS, SETTINGS_TOOLS, command, select
 from .dvr_write_controls import RECORD_CREATE
 from .ui_modal import ModalGui, dialog_for, modal_call
+from .search import normalize_query
 from . import channel_preferences_ui, sources_ui, ui_recordings, ui_search
 from .ui_routes import VIEW_KEYS, back, enter, route_fence
 
@@ -112,11 +113,18 @@ def command_label(w, code):
             return label if view in ('Recordings', 'DVR') and w._route.parent is None else None
         if view != 'Search':
             return None
+        if code == 'search.record_index_refresh':
+            return label if w._search_ui.record_index.applies() and normalize_query(w.search_query) else None
         return w._search_ui.reveal_label() if code == 'search.reveal' else label
+    if code == 'recording.older':
+        return ui_recordings.older_label(w) if view == 'Recordings' else None
     if code in ui_recordings.LABELS:
         return label if ui_recordings.available(w, code) else None
     if code == 'playback.resume':
-        if view != 'Recordings' or w._playback_ui.selection(rebind=False) is None:
+        if view != 'Recordings':
+            return None
+        selection = w._playback_ui.selection(rebind=False)
+        if selection is None or selection.partial:
             return None
         return 'recordings_resume_short' if w.library.mode == 'Continue' else label
     if code == 'dashboard.refresh':
@@ -191,17 +199,21 @@ def command_label(w, code):
         if view == 'Settings':
             return 'open' if code == 'selection.open' else None
         if view == 'Search' and code != 'playback.play':
-            if code not in ('selection.open', 'selection.info') or not w._search_ui.actionable():
+            if (code not in ('selection.open', 'selection.info')
+                    or not (w._search_ui.actionable() or w._search_ui.index_can_select())):
                 return None
             return w._search_ui.open_label() if code == 'selection.open' else label
         if code == 'playback.play':
-            if view not in ('Guide', 'Search', 'Recordings') or w._playback_ui.selection(rebind=False) is None:
+            if view not in ('Guide', 'Search', 'Recordings'):
+                return None
+            playback = w._playback_ui.selection(rebind=False)
+            if playback is None:
                 return None
             if view == 'Guide' and w._chrome.guide_region == 'pane':
                 return 'guide_watch'
             if view == 'Recordings' and w.library.mode == 'Continue':
                 return 'recordings_start_short'
-            return 'watch_short' if view in ('Guide', 'Search') else 'recording_play_compact'
+            return 'watch_short' if playback.kind == 'live' else 'recording_play_compact'
         if code == 'recording.schedule':
             if (view != 'Guide' or w._live_session is None or w.demo_allowed()
                     or not w._dvr_write_policy.allows(RECORD_CREATE)):

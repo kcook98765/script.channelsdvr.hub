@@ -23,11 +23,16 @@ from .normalization import DataState
 from .newbuild_compatibility import parse_build
 from .artwork import ArtBuilder, ArtInventory
 from .guide_job_flags import Flags, NO_FLAGS, observations
+from .recordings_older import MAX_VISIBLE, SLICE_PAGES
 from .guide_limits import DAY_SLOTS, DAY_EVENT_LIMIT, guide_batches, valid_slots
 
 T = TypeVar("T")
 _SUCCESS = (DataState.READY, DataState.EMPTY)
 _SCAN_WARNING = "offset_scan_not_snapshot_consistent"
+# Four Guide calls, status, channel inventory, Jobs and optional saved positions
+# fit alongside this ceiling in the existing 24-request read-only transport.
+RECORDING_PAGE_CAP = 16
+RECORDING_SCAN_SECONDS = 3.0
 _MALFORMED_CODES = frozenset({
     "content_type", "content_encoding", "malformed_json", "response_too_large",
 })
@@ -65,7 +70,7 @@ class DevelopmentSnapshot:
 
 def _limits(page_size: int, max_pages: int) -> None:
     if (type(page_size) is not int or not 1 <= page_size <= 100
-            or type(max_pages) is not int or not 1 <= max_pages <= 10):
+            or type(max_pages) is not int or not 1 <= max_pages <= RECORDING_PAGE_CAP):
         raise MetadataError("invalid_argument")
 
 
@@ -90,8 +95,9 @@ def _batch(items: tuple[T, ...], state: DataState, warnings: list[str],
 
 
 def collect_recordings(client: MetadataClient, *, page_size: int = 100,
-                       max_pages: int = 4, art: ArtBuilder | None = None) -> MetadataBatch[Recording]:
-    """Scan at most 1000 raw rows; advance offsets by raw, not deduplicated, rows.
+                       max_pages: int = 4, art: ArtBuilder | None = None,
+                       progress=lambda *args: None) -> MetadataBatch[Recording]:
+    """Scan at most 1600 raw rows; advance offsets by raw, not deduplicated, rows.
 
     pages counts attempted reads, total is the first valid reported total, and
     complete is 1 only for a fully traversed READY/EMPTY chain. It is not atomic.
@@ -101,10 +107,22 @@ def collect_recordings(client: MetadataClient, *, page_size: int = 100,
                   duplicates=0, conflicts=0, invalid_rows=0)
     warnings = [_SCAN_WARNING]
     records: dict[tuple[str, str, str], Recording] = {}
+    rejected: set[str] = set()
     total: int | None = None
     offset = 0
     state = DataState.PARTIAL
-    for _ in range(max_pages):
+    # A slow file endpoint must not delay publication of Guide/Jobs for whole
+    # chains of per-request timeouts. Stop scheduling new requests after this
+    # soft deadline; an in-flight request is governed by transport timeout.
+    deadline = time.monotonic() + RECORDING_SCAN_SECONDS
+    for index in range(max_pages):
+        # A large catalogue uses fixed windows, not an ever-growing prefix.
+        if total is not None and total > MAX_VISIBLE and index >= SLICE_PAGES:
+            warnings.append("files_page_limit")
+            break
+        if index and time.monotonic() >= deadline:
+            warnings.append("files_time_limit")
+            break
         counts["pages"] += 1
         try:
             payload = client.files_page(limit=page_size, offset=offset)
@@ -127,6 +145,12 @@ def collect_recordings(client: MetadataClient, *, page_size: int = 100,
         page = dto.files_page(payload, client.namespace, art=art)
         _warnings(warnings, page.warnings)
         counts["invalid_rows"] += dict(page.counts).get("invalid_rows", 0)
+        # An all-conflict page can be malformed while still identifying prior
+        # rows that no longer have a trustworthy identity.
+        page_rejected = getattr(page, 'rejected_ids', ())
+        rejected.update(page_rejected)
+        for identity in page_rejected:
+            records.pop((client.namespace, 'unknown', identity), None)
         if page.state == DataState.MALFORMED:
             state = DataState.PARTIAL if records else DataState.MALFORMED
             break
@@ -136,13 +160,17 @@ def collect_recordings(client: MetadataClient, *, page_size: int = 100,
             counts["total"] = total
         added = 0
         for item in page.items:
+            if item.id in rejected:
+                continue
             key = (item.namespace, item.provenance, item.id)
             if key in records:
                 counts["duplicates"] += 1
-                if records[key] != item:
+                old = records[key]
+                if old != item or old.facts != item.facts:
                     counts["conflicts"] += 1
                     _warnings(warnings, ("conflicting_file",))
-                records[key] = replace(records[key], progress_program=None)
+                    rejected.add(item.id)
+                    del records[key]
             else:
                 records[key] = item
                 added += 1
@@ -160,10 +188,14 @@ def collect_recordings(client: MetadataClient, *, page_size: int = 100,
             warnings.append("files_no_progress")
             break
         offset += len(rows)
+        progress('sync_recordings_count', len(records))
         if offset > total:
             warnings.append("files_total_mismatch")
             break
         if offset == total:
+            if len(records) != total:
+                warnings.append("files_total_mismatch")
+                break
             counts["complete"] = 1
             state = DataState.READY if records else DataState.EMPTY
             break
@@ -215,19 +247,25 @@ def _join_progress(client: MetadataClient, batch: MetadataBatch[Recording]) -> M
 
 def _guide(client: MetadataClient, all_channels: MetadataBatch[Channel],
            visible: MetadataBatch[Channel], time_s: int,
-            windows: int, art: ArtBuilder | None = None) -> MetadataBatch[Event]:
+            windows: int, art: ArtBuilder | None = None,
+            progress=lambda *args: None) -> MetadataBatch[Event]:
     starts, duration = guide_batches(time_s, windows)
     counts = dict(requested_windows=len(starts), completed_windows=0, rows=0,
                   events=0, visible_filtered=0, duplicates=0, conflicts=0)
     warnings: list[str] = []
     if all_channels.state not in _SUCCESS:
         return _batch((), all_channels.state, ["guide_channels_unavailable"], counts)
+    if all_channels.quarantined:
+        warnings.append("guide_channels_quarantined")
     if not visible.items:
-        return _batch((), DataState.EMPTY, ["guide_no_visible_channels"], counts)
+        return _batch((), DataState.EMPTY, [*warnings, "guide_no_visible_channels"], counts)
     visible_keys = {c.key for c in visible.items}
     events: dict[tuple[ChannelKey, str, int], Event] = {}
     state = DataState.EMPTY
     partial = False
+    progress('sync_guide_count', 0, len(starts))
+    lookup = dto.GuideChannelLookup.from_channels(
+        all_channels.items, client.namespace, all_channels.quarantined)
     for start in starts:
         try:
             payload = client.guide_window(start, duration=duration)
@@ -237,8 +275,7 @@ def _guide(client: MetadataClient, all_channels: MetadataBatch[Channel],
             if events:
                 state = DataState.PARTIAL
             break
-        page = dto.guide_window(payload, all_channels.items, client.namespace,
-                                start, duration=duration, require_station=True, art=art)
+        page = lookup.window(payload, start, duration=duration, require_station=True, art=art)
         _warnings(warnings, page.warnings)
         for key, value in page.counts:
             # Keep normalizer row observations, including station setup gaps;
@@ -269,23 +306,26 @@ def _guide(client: MetadataClient, all_channels: MetadataBatch[Channel],
             state = DataState.PARTIAL if events else page.state
             break
         counts["completed_windows"] += 1
+        progress('sync_guide_count', counts['completed_windows'], len(starts))
         state = DataState.PARTIAL if partial else DataState.READY if events else DataState.EMPTY
     counts["events"] = len(events)
     return _batch(tuple(events.values()), state, warnings, counts)
 
 
 def load_metadata(client: MetadataClient, *, time_s: int, guide_windows: int = 1,
-                  page_size: int = 100, max_pages: int = 10) -> DevelopmentSnapshot:
+                  page_size: int = 100, max_pages: int = RECORDING_PAGE_CAP,
+                  progress=lambda *args: None) -> DevelopmentSnapshot:
     """Explicit status first, then independent bounded resources, without retries.
 
-    A full ten-page scan, four guide slots, and optional progress use at most 18 reads,
-    within the transport's default budget of 24. Smaller libraries stop at their total.
+    Guide and jobs run before up to 16 recording pages. At most 24 reads
+    include identity, inventory and optional progress. Smaller libraries stop at their total.
     No implicit device/source browsing, cache replacement or GUI binding occurs.
     """
     _limits(page_size, max_pages)
     if (type(time_s) is not int or time_s < 0 or type(guide_windows) is not int
             or not valid_slots(guide_windows)):
         raise MetadataError("invalid_argument")
+    progress('live_loading')
     status = client.verify_status()  # MetadataError must propagate unchanged.
     if (not isinstance(status, dict) or status.get("identity_verified") is not True
             or not isinstance(status.get("version"), str) or not status["version"]):
@@ -299,10 +339,10 @@ def load_metadata(client: MetadataClient, *, time_s: int, guide_windows: int = 1
         all_channels: MetadataBatch[Channel] = MetadataBatch((), state, (warning,))
         channels = all_channels
     else:
-        all_channels = dto.public_channels(payload, client.namespace, include_hidden=True)
-        channels = dto.public_channels(payload, client.namespace, art=art)
-    events = _guide(client, all_channels, channels, time_s, guide_windows, art)
-    recordings = collect_recordings(client, page_size=page_size, max_pages=max_pages, art=art)
+        all_channels = dto.public_channels(payload, client.namespace, include_hidden=True,
+                                           quarantine_conflicts=True)
+        channels = dto.public_channels(payload, client.namespace, art=art, quarantine_conflicts=True)
+    events = _guide(client, all_channels, channels, time_s, guide_windows, art, progress)
     flags = NO_FLAGS
     try:
         raw_jobs = client.scheduled_jobs()
@@ -311,7 +351,12 @@ def load_metadata(client: MetadataClient, *, time_s: int, guide_windows: int = 1
         state, warning = _failure(error)
         jobs = MetadataBatch((), state, (warning,))
     else:
-        flags = observations(raw_jobs, all_channels, jobs)
+        # Public job flags use channel numbers rather than full keys. Removed
+        # ambiguous entries must not lend a false unique-number proof.
+        if not all_channels.quarantined:
+            flags = observations(raw_jobs, all_channels, jobs)
+    progress('sync_recordings')
+    recordings = collect_recordings(client, page_size=page_size, max_pages=max_pages, art=art, progress=progress)
     recordings = _join_progress(client, recordings)
     return DevelopmentSnapshot(client.namespace, version, int(time.time()),
                                (time_s, time_s + guide_windows * 1800),
@@ -324,8 +369,8 @@ def load_metadata(client: MetadataClient, *, time_s: int, guide_windows: int = 1
 _SAFE_WARNINGS = frozenset({
     _SCAN_WARNING, "metadata_unsupported", "metadata_malformed", "metadata_outage",
     "invalid_files_page", "files_total_changed", "files_no_progress",
-    "files_early_empty", "files_page_limit", "guide_channels_unavailable",
-    "guide_no_visible_channels", "guide_day_limit",
+    "files_early_empty", "files_page_limit", "files_time_limit", "guide_channels_unavailable",
+    "guide_no_visible_channels", "guide_day_limit", "guide_channels_quarantined",
     "invalid_channels_shape", "missing_channel_name", "conflicting_channel",
     "invalid_channel", "invalid_guide_window", "invalid_guide_shape",
     "invalid_guide_row", "unknown_guide_channel", "guide_station_missing",
@@ -342,6 +387,7 @@ _SAFE_COUNTS = frozenset("""
     pages raw_rows unique total complete duplicates conflicts invalid_rows
     requested_windows completed_windows rows events visible_filtered accepted
     channels hidden filtered missing_names joined_rows rows_with_airings
+    quarantined_channels quarantined_guide_rows
     airings_seen unknown_duration missing_program_id unjoined invalid_airings
     station_missing_rows station_unqualified_rows unqualified_airings recordings fractional_duration
     unknown_watched unknown_resume jobs unknown_channel_join unknown_padding

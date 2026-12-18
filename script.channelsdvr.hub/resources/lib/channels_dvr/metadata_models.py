@@ -7,7 +7,7 @@ Warnings and count keys are static codes; input values only enter model fields.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 import math
 from typing import Generic, TypeVar, cast
 
@@ -27,6 +27,14 @@ class MetadataBatch(Generic[T]):
     state: DataState
     warnings: tuple[str, ...] = ()
     counts: tuple[tuple[str, int], ...] = ()
+    # Internal full-key exclusions; never emitted in diagnostics.
+    quarantined: frozenset[ChannelKey] = frozenset()
+
+
+@dataclass(frozen=True)
+class _RecordingPage(MetadataBatch[Recording]):
+    # Private identity evidence for the recording collector; never diagnostics.
+    rejected_ids: frozenset[str] = field(default_factory=frozenset, compare=False, repr=False)
 
 
 def _object(value: object) -> dict[str, object]:
@@ -74,16 +82,21 @@ def _batch(items: list[T], counts: dict[str, int], warnings: list[str],
 
 
 def public_channels(payload: object, namespace: str, *,
-                    include_hidden: bool = False, art: ArtBuilder | None = None) -> MetadataBatch[Channel]:
+                    include_hidden: bool = False, art: ArtBuilder | None = None,
+                    quarantine_conflicts: bool = False) -> MetadataBatch[Channel]:
     """Validate atomically, deduplicate full keys, then apply visibility locally."""
     counts = dict(raw_rows=0, accepted=0, channels=0, hidden=0, filtered=0,
                   duplicates=0, conflicts=0, invalid_rows=0, missing_names=0)
     warnings: list[str] = []
     channels: dict[ChannelKey, Channel] = {}
     logos: dict[ChannelKey, str] = {}
-    source_names: dict[tuple[str, str], set[str]] = {}
+    labels: dict[ChannelKey, set[str]] = {}
+    stations: dict[ChannelKey, str | None] = {}
+    excluded: set[ChannelKey] = set()
+    art_values: dict[ChannelKey, object] = {}
     if (not isinstance(payload, list) or not isinstance(namespace, str)
-            or not namespace.strip() or type(include_hidden) is not bool):
+            or not namespace.strip() or type(include_hidden) is not bool
+            or type(quarantine_conflicts) is not bool):
         return _batch([], counts, ["invalid_channels_shape"], malformed=True)
     counts["raw_rows"] = len(payload)
     for value in payload:
@@ -113,10 +126,11 @@ def public_channels(payload: object, namespace: str, *,
             continue
         # Gather presentation evidence separately, even for identity duplicates.
         # Hidden or conflicting channel records must not supply a label.
-        if (include_hidden or not hidden) and channels.get(key, channel) == channel:
+        if ((include_hidden or not hidden) and channels.get(key, channel) == channel
+                and stations.get(key, station) == station):
             label = clean_source_name(row.get("source_name"), key.source_id)
             if label:
-                names = source_names.setdefault((key.namespace, key.source_id), set())
+                names = labels.setdefault(key, set())
                 if len(names) < 2:
                     names.add(label)
         if not include_hidden:
@@ -127,20 +141,40 @@ def public_channels(payload: object, namespace: str, *,
                 logos[key] = ''  # Conflicting duplicate metadata is not evidence.
         if key in channels:
             counts["duplicates"] += 1
-            if channels[key] != channel:
+            if channels[key] != channel or stations[key] != station:
+                excluded.add(key)
                 counts["conflicts"] += 1
                 _warn(warnings, "conflicting_channel")
             continue
         channels[key] = channel
+        stations[key] = station
         if art is not None:
-            art.add(channel_key(key), row.get('logo_url'))
+            art_values[key] = row.get('logo_url')
     if counts["invalid_rows"]:
         _warn(warnings, "invalid_channel")
         return _batch([], counts, warnings, malformed=True)
+    if quarantine_conflicts and excluded:
+        # Scope the Guide to positively identified channels. Strict action
+        # readers keep their default global PARTIAL behavior.
+        for key in excluded:
+            channels.pop(key)
+            logos.pop(key, None)
+            labels.pop(key, None)
+            art_values.pop(key, None)
+        counts["quarantined_channels"] = len(excluded)
+        _warn(warnings, "guide_channels_quarantined")
+    source_names: dict[tuple[str, str], set[str]] = {}
+    for key, candidates in labels.items():
+        names = source_names.setdefault((key.namespace, key.source_id), set())
+        if len(names) < 2:
+            names.update(candidates)
+    if art is not None:
+        for key, value in art_values.items():
+            art.add(channel_key(key), value)
     counts["accepted"] = len(channels)
     counts["hidden"] = sum("Hidden" in c.groups for c in channels.values())
     items = [c for c in channels.values() if include_hidden or "Hidden" not in c.groups]
-    hints = infer(channels.values(), logos) if logos and not counts["conflicts"] else {}
+    hints = infer(channels.values(), logos) if logos and (quarantine_conflicts or not excluded) else {}
     for index, channel in enumerate(items):
         names = source_names.get((channel.key.namespace, channel.key.source_id), ())
         if len(names) == 1 or channel.key in hints:
@@ -148,7 +182,8 @@ def public_channels(payload: object, namespace: str, *,
                                    inferred_source_id=hints.get(channel.key, ''))
     counts["channels"] = len(items)
     counts["filtered"] = counts["accepted"] - len(items)
-    return _batch(items, counts, warnings, partial=bool(counts["conflicts"]))
+    batch = _batch(items, counts, warnings, partial=bool(excluded and not quarantine_conflicts))
+    return replace(batch, quarantined=frozenset(excluded)) if quarantine_conflicts and excluded else batch
 
 
 def _guide_display_text(value: object, limit: int) -> str:
@@ -235,9 +270,36 @@ def agree_pass_facts(first, duplicate):
     return replace(first, facts=replace(first.facts, pass_match=agreed))
 
 
+@dataclass(frozen=True)
+class GuideChannelLookup:
+    """One verified-inventory join snapshot; never shared between reads/servers."""
+
+    namespace: str
+    known: frozenset[ChannelKey]
+    station_present: frozenset[ChannelKey]
+    quarantined: frozenset[ChannelKey]
+
+    @classmethod
+    def from_channels(cls, channels: tuple[Channel, ...], namespace: str,
+                      quarantined: frozenset[ChannelKey] = frozenset()) -> GuideChannelLookup:
+        known: set[ChannelKey] = set()
+        station_present: set[ChannelKey] = set()
+        for channel in channels:
+            if channel.key.namespace == namespace:
+                known.add(channel.key)
+                if "Guide station present" in channel.groups:
+                    station_present.add(channel.key)
+        return cls(namespace, frozenset(known), frozenset(station_present), quarantined)
+
+    def window(self, payload: object, time_s: int, duration: int = 1800, *,
+               require_station: bool = False, art: ArtBuilder | None = None) -> MetadataBatch[Event]:
+        return _guide_window(payload, self, time_s, duration, require_station=require_station, art=art)
+
+
 def guide_window(payload: object, channels: tuple[Channel, ...], namespace: str,
                   time_s: int, duration: int = 1800, *,
-                  require_station: bool = False, art: ArtBuilder | None = None) -> MetadataBatch[Event]:
+                  require_station: bool = False, art: ArtBuilder | None = None,
+                  quarantined: frozenset[ChannelKey] = frozenset()) -> MetadataBatch[Event]:
     """Strict full-key joins and half-open overlap for the supported Guide windows.
 
     Current development HDHR build policy: an explicitly blank Station leaves
@@ -247,6 +309,14 @@ def guide_window(payload: object, channels: tuple[Channel, ...], namespace: str,
     Without it, omitted Station retains the generic sparse parsing contract.
     This is not a universal no-EPG rule for other sources or XMLTV setups.
     """
+    lookup = GuideChannelLookup.from_channels(channels, namespace, quarantined)
+    return lookup.window(payload, time_s, duration, require_station=require_station, art=art)
+
+
+def _guide_window(payload: object, lookup: GuideChannelLookup, time_s: int, duration: int, *,
+                  require_station: bool, art: ArtBuilder | None) -> MetadataBatch[Event]:
+    namespace, known = lookup.namespace, lookup.known
+    station_present, quarantined = lookup.station_present, lookup.quarantined
     counts = dict(raw_rows=0, joined_rows=0, rows_with_airings=0, airings_seen=0,
                   accepted=0, events=0, unknown_duration=0, missing_program_id=0,
                   unjoined=0, invalid_rows=0, invalid_airings=0, filtered=0,
@@ -264,9 +334,6 @@ def guide_window(payload: object, channels: tuple[Channel, ...], namespace: str,
     if not isinstance(payload, list):
         return _batch([], counts, ["invalid_guide_shape"], malformed=True)
     end = start + duration
-    known = {c.key for c in channels if c.key.namespace == namespace}
-    station_present = {c.key for c in channels if c.key.namespace == namespace
-                       and "Guide station present" in c.groups}
     events: dict[tuple[ChannelKey, str, int], Event] = {}
     partial = False
     counts["raw_rows"] = len(payload)
@@ -276,6 +343,9 @@ def guide_window(payload: object, channels: tuple[Channel, ...], namespace: str,
             channel = _object(row.get("Channel"))
             key = ChannelKey(namespace, _text(channel.get("DeviceID"), required=True),
                              _text(channel.get("ChannelID"), required=True))
+            if key in quarantined:
+                counts["quarantined_guide_rows"] = counts.get("quarantined_guide_rows", 0) + 1
+                continue
             for field in ("Number", "Name", "Station"):
                 if field in channel:
                     _text(channel[field])
@@ -390,6 +460,7 @@ def files_page(payload: object, namespace: str, *, art: ArtBuilder | None = None
     if partial:
         _warn(warnings, "files_total_mismatch")
     recordings: dict[str, Recording] = {}
+    rejected: set[str] = set()
     for value in rows:
         try:
             row = _object(value)
@@ -446,20 +517,28 @@ def files_page(payload: object, namespace: str, *, art: ArtBuilder | None = None
         if not resume_known:
             counts["unknown_resume"] += 1
             _warn(warnings, "unknown_file_resume")
+        if recording_id in rejected:
+            counts["duplicates"] += 1
+            continue
         if recording_id in recordings:
             counts["duplicates"] += 1
-            if recordings[recording_id] != recording:
+            old = recordings[recording_id]
+            if old != recording or old.facts != recording.facts:
                 counts["conflicts"] += 1
                 _warn(warnings, "conflicting_file")
                 partial = True
-            recordings[recording_id] = replace(recordings[recording_id], progress_program=None)
+                rejected.add(recording_id)
+                del recordings[recording_id]
             continue
         recordings[recording_id] = recording
         if art is not None:
             art.add(recording_key(recording), airing.get('Image'), ('Recordings', repr((
                 recording.namespace, recording.provenance, recording.id))))
     counts["recordings"] = len(recordings)
-    return _batch(list(recordings.values()), counts, warnings, partial=partial)
+    result = _batch(list(recordings.values()), counts, warnings, partial=partial)
+    return (_RecordingPage(result.items, result.state, result.warnings, result.counts,
+                           rejected_ids=frozenset(rejected))
+            if rejected else result)
 
 
 def scheduled_jobs(payload: object, namespace: str, *, art: ArtBuilder | None = None) -> MetadataBatch[Job]:

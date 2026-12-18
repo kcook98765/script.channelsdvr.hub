@@ -8,6 +8,7 @@ from typing import Callable
 import xbmcgui
 import xbmcvfs
 
+from .recordings_older import OlderRecordings
 from .event_details_ui import event_start, frame_context, recording_scope, selected_text
 from .guide_recording import RecordingAction, recording_action
 from .models import Event, Job
@@ -23,7 +24,7 @@ from .guide_pass_review import review_pass_cancellation
 from .ui_operation_errors import error_message, state_label, uncertainty
 from .ui_menu import command
 from .ui_modal import dialog_for, guarded_confirmation
-from .ui_routes import presentation_scope
+from .ui_routes import presentation_scope, route_fence
 
 
 @dataclass(frozen=True)
@@ -48,6 +49,7 @@ class RecordingUI:
         return formatter.stamp(event.start) if formatter else legacy
 
     def __init__(self, window) -> None:
+        self.older = OlderRecordings(window)
         self.window = window
         self.worker: RecordingWorker | None = None
         self.control_touched = False  # conservative for the rest of this window
@@ -76,6 +78,7 @@ class RecordingUI:
             return False
 
     def close(self) -> None:
+        self.older.close()
         self._prepare_context = None
         self._pane_request = self._owned_result = None
         self._scheduled_cancel = None
@@ -445,6 +448,16 @@ class RecordingUI:
 
     def poll(self) -> None:
         self.window._dispatcher.assert_owner()
+        before = (self.window.repository.recordings if self.window.view == 'Recordings'
+                  and self.window._live_session is not None else None)
+        if self.older.poll():
+            after = self.window.repository.recordings
+            if before is not None and after is not before:
+                # The archive worker swaps DTOs, not native rows. Fence input
+                # and bind the exact replacement before painting or searching.
+                route_fence(self.window, guide=False)
+                self.window.library.update(after)
+            self.window.render()
         self.preview.poll()
         worker = self.worker
         if worker is None:

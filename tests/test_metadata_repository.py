@@ -179,10 +179,10 @@ class RecordingProgressTests(unittest.TestCase):
                 self.calls.append(('episodes', 0, 0))
                 return [RecordingProgressTests.episode('0')]
 
-        for total in (146, 401, 1000, 1001):
+        for total in (146, 401, 1000, 1001, 1600, 1601, 5000, 5001, 10000, 50000):
             with self.subTest(total=total):
                 client = ProgressClient()
-                read = min(total, 1000)
+                read = 300 if total > 5000 else min(total, 1600)
                 client.windows = [[] for _ in range(4)]
                 client.pages = [
                     page(*(self.file(str(i)) for i in range(offset, min(offset + 100, read))),
@@ -196,7 +196,7 @@ class RecordingProgressTests(unittest.TestCase):
                 self.assertEqual(len(batch.items), read)
                 self.assertEqual([call for call in client.calls if call[0] == 'files'],
                                  [('files', 100, offset) for offset in range(0, read, 100)])
-                ready = total <= 1000
+                ready = total <= 1600
                 self.assertEqual(batch.state, DataState.READY if ready else DataState.PARTIAL)
                 self.assertEqual(client.calls.count(('episodes', 0, 0)), int(ready))
                 self.assertEqual([r.id for r in batch.items if r.continue_position is not None],
@@ -373,9 +373,9 @@ class MetadataRepositoryTests(unittest.TestCase):
         batch = collect_recordings(self.client, page_size=2)
         self.assertEqual(self.client.calls, [("files", 2, 0), ("files", 2, 2)])
         self.assertEqual([r.id for r in batch.items], ["a", "b", "c"])
-        self.assertEqual(batch.state, DataState.READY)
+        self.assertEqual(batch.state, DataState.PARTIAL)
         self.assertEqual(dict(batch.counts)["raw_rows"], 4)
-        self.assertEqual(dict(batch.counts)["complete"], 1)
+        self.assertEqual(dict(batch.counts)["complete"], 0)
 
     def test_repeated_ids_stop_even_at_apparent_terminal_offset(self) -> None:
         self.client.pages = [page(file_row(), total=2), page(file_row(), total=2)]
@@ -384,12 +384,12 @@ class MetadataRepositoryTests(unittest.TestCase):
         self.assertIn("files_no_progress", batch.warnings)
         self.assertEqual(dict(batch.counts)["complete"], 0)
 
-    def test_conflicting_duplicates_first_wins_and_are_partial(self) -> None:
+    def test_conflicting_duplicates_are_quarantined_and_partial(self) -> None:
         self.client.pages = [page(file_row(), total=2),
                              page(file_row(title="Different"), total=2)]
         batch = collect_recordings(self.client, page_size=1)
         self.assertEqual(batch.state, DataState.PARTIAL)
-        self.assertEqual(batch.items[0].title, "Synthetic")
+        self.assertEqual(batch.items, ())
         self.assertEqual(dict(batch.counts)["conflicts"], 1)
         self.assertIn("conflicting_file", batch.warnings)
 
@@ -482,7 +482,7 @@ class MetadataRepositoryTests(unittest.TestCase):
         for value in (True, False, 0, -1, 101, 1.0, "2"):
             with self.subTest(value=value), self.assertRaises(MetadataError):
                 collect_recordings(self.client, page_size=value)  # type: ignore[arg-type]
-        for value in (True, 0, 11, 2.0):
+        for value in (True, 0, 17, 2.0):
             with self.assertRaises(MetadataError):
                 collect_recordings(self.client, max_pages=value)  # type: ignore[arg-type]
         self.assertEqual(self.client.calls, [])
@@ -537,7 +537,7 @@ class MetadataRepositoryTests(unittest.TestCase):
                     visible_filtered=0, duplicates=0, conflicts=0))
                 self.assertEqual(snapshot.recordings.state, DataState.EMPTY)
                 self.assertEqual(snapshot.jobs.state, DataState.EMPTY)
-                self.assertEqual([c[0] for c in client.calls], ["status", "channels", "files", "jobs"])
+                self.assertEqual([c[0] for c in client.calls], ["status", "channels", "jobs", "files"])
                 self.assertIn("guide_no_visible_channels", json.dumps(safe_snapshot_summary(snapshot)))
 
     def test_populated_snapshot_preserves_unknown_flags(self) -> None:
@@ -553,7 +553,7 @@ class MetadataRepositoryTests(unittest.TestCase):
         self.assertFalse(snapshot.jobs.items[0].padding_known)
         self.assertEqual(snapshot.jobs.items[0].candidates, ())
         self.assertEqual([c[0] for c in self.client.calls],
-                         ["status", "channels", "guide", "files", "jobs"])
+                         ["status", "channels", "guide", "jobs", "files"])
 
     def test_four_windows_clip_join_full_keys_dedup_and_first_wins(self) -> None:
         self.client.channels = [channel(), channel("source-b", hidden=True), channel("source-c")]
@@ -572,6 +572,20 @@ class MetadataRepositoryTests(unittest.TestCase):
         self.assertEqual([c for c in self.client.calls if c[0] == "guide"],
                          [("guide", NOW + i * 1800, 1800) for i in range(4)])
         self.assertEqual(snapshot.horizon, (NOW, NOW + 7200))
+
+    def test_progress_counts_do_not_advance_for_failed_windows_or_pages(self):
+        client = self.client
+        client.windows = [[guide()], MetadataError('network_error')]
+        client.pages = [page(file_row('first'), total=5), page(file_row('second'), total=5),
+                        MetadataError('network_error')]
+        measurements = []
+        snapshot = load_metadata(client, time_s=NOW, guide_windows=4, page_size=1,
+                                 progress=lambda *args: measurements.append(args))
+        self.assertEqual(measurements, [
+            ('live_loading',), ('sync_guide_count', 0, 4), ('sync_guide_count', 1, 4),
+            ('sync_recordings',), ('sync_recordings_count', 1), ('sync_recordings_count', 2)])
+        self.assertEqual(snapshot.recordings.state, DataState.PARTIAL)
+        self.assertEqual(snapshot.events.state, DataState.PARTIAL)
 
     def test_guide_failure_stops_sequence_and_resources_are_independent(self) -> None:
         for failure, expected in ((MetadataError("unsupported"), DataState.UNSUPPORTED),
@@ -805,3 +819,112 @@ class GuideJobFlagsTests(unittest.TestCase):
         self.assertFalse(session.guide_job_flags(product))
         session.begin(2, NOW, 1)
         self.assertFalse(session.guide_job_flags(product))
+
+
+class GuideChannelQuarantineTests(unittest.TestCase):
+    def client_with_conflict(self, hidden=False):
+        client = FakeClient()
+        bad = channel('private-conflict', hidden=hidden)
+        bad['logo_url'] = 'https://example.invalid/private-logo'
+        bad['source_name'] = 'Quarantined label'
+        clean = dict(channel('selected'), source_name='Trusted source')
+        client.channels = [bad, clean, dict(bad, station_id='other-station'), dict(clean), dict(bad)]
+        client.windows = [[guide('private-conflict'), guide('selected')]] * 4
+        return client
+
+    def test_visible_and_hidden_conflicts_are_quarantined_in_live_guide(self):
+        from channels_dvr.live_loader import _read_details
+        for hidden in (False, True):
+            client = self.client_with_conflict(hidden)
+            result = load_metadata(client, time_s=NOW, guide_windows=4)
+            self.assertEqual(result.channels.state, DataState.READY)
+            self.assertEqual(result.events.state, DataState.READY)
+            self.assertEqual([ch.key.source_id for ch in result.channels.items], ['selected'])
+            self.assertEqual([e.channel.source_id for e in result.events.items], ['selected'])
+            self.assertEqual(result.channel_source_ids, ('selected',))
+            self.assertEqual(dict(result.channels.counts)['quarantined_channels'], 1)
+            self.assertEqual(dict(result.events.counts)['completed_windows'], 4)
+            self.assertEqual(dict(result.events.counts)['quarantined_guide_rows'], 4)
+            self.assertNotIn('unknown_guide_channel', result.events.warnings)
+            self.assertFalse(result.artwork.references)
+            detail = _read_details(result, client, None)
+            self.assertIn('guide_channels_quarantined', detail)
+            self.assertIn('quarantined_channels=1', detail)
+            report = detail + json.dumps(safe_snapshot_summary(result))
+            self.assertNotIn('private-conflict', report)
+            self.assertNotIn('private-logo', report)
+            self.assertNotIn('Quarantined label', report)
+            session = LiveDataSession(client.namespace, client.status['version'],
+                                      clock=lambda: result.fetched_at)
+            session.begin(1, NOW, 4)
+            self.assertTrue(session.apply(LoadResult(1, NOW, 4, result, None)))
+            self.assertIsNotNone(session.guide_origin)
+            self.assertTrue(session.guide().can_browse)
+            self.assertIn('Conflicting channels were left out', session.warning_details())
+
+    def test_one_join_snapshot_spans_all_four_verified_windows(self):
+        client = self.client_with_conflict()
+        for window, rows in enumerate(client.windows):
+            client.windows[window] = [guide('selected', start=NOW + 1800 * window),
+                                      guide('private-conflict', start=NOW + 1800 * window)]
+        with patch.object(dto.GuideChannelLookup, 'from_channels',
+                          wraps=dto.GuideChannelLookup.from_channels) as join:
+            result = load_metadata(client, time_s=NOW, guide_windows=4)
+        self.assertEqual(join.call_count, 1)
+        self.assertEqual(dict(result.events.counts)['completed_windows'], 4)
+        self.assertEqual(dict(result.events.counts)['quarantined_guide_rows'], 4)
+        self.assertEqual([ev.start for ev in result.events.items],
+                         [NOW + 1800 * window for window in range(4)])
+        self.assertTrue(all(ev.channel.source_id == 'selected' for ev in result.events.items))
+
+    def test_only_ambiguous_replaces_previous_lineup_without_an_action_target(self):
+        client = FakeClient()
+        client.windows = [[guide()]]
+        first = load_metadata(client, time_s=NOW)
+        session = LiveDataSession(client.namespace, client.status['version'], clock=lambda: first.fetched_at)
+        session.begin(1, NOW, 1)
+        self.assertTrue(session.apply(LoadResult(1, NOW, 1, first, None)))
+        self.assertTrue(session.guide().can_browse)
+        client.pages = [page()]
+        client.channels = [channel(), dict(channel(), name='Conflicting')]
+        result = load_metadata(client, time_s=NOW)
+        session.begin(2, NOW, 1)
+        self.assertTrue(session.apply(LoadResult(2, NOW, 1, result, None)))
+        self.assertEqual((session.guide().state, session.guide().items), (DataState.EMPTY, ()))
+        self.assertEqual(session.repository.channels, ())
+        self.assertFalse(session.guide().can_browse)
+        self.assertIn('guide_channels_quarantined', result.events.warnings)
+        self.assertEqual(sum(op[0] == 'guide' for op in client.calls), 1)
+
+    def test_unknown_nonquarantined_rows_still_reject_refresh(self):
+        client = self.client_with_conflict()
+        client.windows = [[guide('selected'), guide('private-conflict'), guide('not-known')]]
+        result = load_metadata(client, time_s=NOW, guide_windows=4)
+        self.assertEqual(result.events.state, DataState.PARTIAL)
+        self.assertIn('unknown_guide_channel', result.events.warnings)
+        self.assertEqual(dict(result.events.counts)['completed_windows'], 0)
+        self.assertEqual(sum(row[0] == 'guide' for row in client.calls), 1)
+
+    def test_full_key_scope_and_report_sized_fixture(self):
+        client = self.client_with_conflict()
+        client.channels += [dict(channel('selected'), id=f'extra-{i}') for i in range(7739)]
+        # The reporter's rough lineup size: many rows, some duplicated, with a
+        # distinct same-number/same-channel-ID station on a different source.
+        self.assertEqual(len(client.channels), 7744)
+        result = load_metadata(client, time_s=NOW, guide_windows=4)
+        self.assertEqual(len(result.channels.items), 7740)
+        self.assertEqual(dict(result.channels.counts)['quarantined_channels'], 1)
+        self.assertEqual(dict(result.events.counts)['completed_windows'], 4)
+        self.assertEqual(len(result.events.items), 1)
+
+    def test_default_action_catalog_and_fresh_live_lookup_remain_strict(self):
+        from channels_dvr.models import ChannelKey
+        from channels_dvr.playback_descriptors import live_label, live_url
+        from channels_dvr.playback_descriptors import PlaybackError
+        client = self.client_with_conflict()
+        self.assertEqual(dto.public_channels(client.channels, client.namespace).state, DataState.PARTIAL)
+        key = ChannelKey(client.namespace, 'private-conflict', '001')
+        with self.assertRaises(PlaybackError):
+            live_url('http://192.0.2.1:8089', key, client.channels, [], '')
+        with self.assertRaises(PlaybackError):
+            live_label(key, client.channels)

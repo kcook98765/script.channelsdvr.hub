@@ -4,20 +4,43 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
+from functools import lru_cache
 import unicodedata
 from .ui_text import FALLBACK, text
+
+
+_BRACKETS = {"[": "［", "]": "］"}
+_ASCII_INERT = {**dict.fromkeys((*range(32), 127), " "),
+                 **{ord(c): replacement for c, replacement in _BRACKETS.items()}}
+
+
+def _unicode_inert(prefix: str) -> str:
+    return "".join(" " if unicodedata.category(c).startswith("C") else _BRACKETS.get(c, c)
+                   for c in prefix).strip()
+
+
+@lru_cache(maxsize=512)
+def _short_inert(prefix: str) -> str:
+    """Only small text prefixes, no DTOs, routes, settings, locale or SDK state."""
+    return _unicode_inert(prefix)
 
 
 def display_text(value: object, limit: int, strings=FALLBACK) -> str | None:
     if type(value) is not str:
         return None
-    # Bound work before scanning optional text. Full-width brackets cannot be
-    # interpreted as Kodi formatting, including unknown/future formatting tags.
-    brackets = {"[": "［", "]": "］"}
-    rendered = "".join(" " if unicodedata.category(c).startswith("C") else brackets.get(c, c)
-                   for c in value[:limit]).strip()
+    # Slice first: cache and sanitize only the visible prefix. Full-width
+    # brackets stay inert even for unknown/future Kodi formatting tags.
+    prefix = value[:limit]
+    if prefix.isascii():
+        # The ASCII subset of Unicode category C is exactly C0 plus DEL.
+        rendered = prefix.translate(_ASCII_INERT).strip()
+    elif len(prefix) <= 256:
+        rendered = _short_inert(prefix)
+    else:
+        rendered = _unicode_inert(prefix)
     if not rendered:
         return None
+    # The caller's current locale owns the suffix; never memoize it.
     return rendered + (text(strings, 'truncated') if len(value) > limit else '')
 
 

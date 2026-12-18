@@ -1,6 +1,6 @@
 # Channels DVR Hub for Kodi
 
-**0.4.5 Alpha · Unofficial Kodi Program add-on**
+**0.4.6 Alpha · Unofficial Kodi Program add-on**
 
 Channels DVR Hub connects Kodi to your existing Channels DVR. It provides a
 Dashboard, a full-screen Guide, recordings, scheduling and passes, Search,
@@ -17,10 +17,10 @@ secondary DVR where practical.
 
 | Kodi release lane | In kcook-lab-repo | Manual ZIP |
 | --- | --- | --- |
-| 19.5 Matrix | See live catalog | 0.4.5 Alpha |
-| 20.5 Nexus | See live catalog | 0.4.5 Alpha |
-| 21.3 Omega | See live catalog | 0.4.5 Alpha |
-| 22.0 Piers RC2 | See live catalog | 0.4.5 Alpha |
+| 19.5 Matrix | See live catalog | 0.4.6 Alpha |
+| 20.5 Nexus | See live catalog | 0.4.6 Alpha |
+| 21.3 Omega | See live catalog | 0.4.6 Alpha |
+| 22.0 Piers RC2 | See live catalog | 0.4.6 Alpha |
 
 ### Recommended: install from kcook-lab-repo
 
@@ -32,14 +32,21 @@ expected update does not appear, choose **Check for updates** on the
 repository's information screen. The Kodi repository supplies future updates
 once your Kodi version is listed.
 
-### Alternative: install the 0.4.5 Alpha ZIP from GitHub
+### Alternative: install the 0.4.6 Alpha ZIP from GitHub
 
-Download [script.channelsdvr.hub-0.4.5.zip](https://github.com/kcook98765/script.channelsdvr.hub/releases/download/v0.4.5-alpha/script.channelsdvr.hub-0.4.5.zip)
+Download [script.channelsdvr.hub-0.4.6.zip](https://github.com/kcook98765/script.channelsdvr.hub/releases/download/v0.4.6-alpha/script.channelsdvr.hub-0.4.6.zip)
 from the release page and leave it zipped. Do not use GitHub's automatic
 **Source code** archive. In Kodi, choose **Settings → Add-ons → Install from
 zip file**, then select the downloaded ZIP. Kodi may ask you to enable
 **Unknown sources**. Open Channels DVR Hub from **Add-ons → Program add-ons**.
 For another manual update, repeat with the newer add-on ZIP.
+
+## What's new in 0.4.6 Alpha
+
+- Keep the Guide usable when the DVR sends conflicting entries. The Hub leaves out only the affected channel identities and reports the conflicts in Connection diagnostics.
+- Show verified recordings from partial reads, browse larger libraries in pages, and offer a separate whole-library title search that builds a local metadata index on demand.
+- Show listing sync progress by default, with an option to hide it in Add-on preferences. Incomplete and stale-data notices still appear.
+- Reduce work when scrolling dense Guides by reusing verified overlapping half-hour listings. Cached previews are for browsing; tuning and scheduling still require fresh verification.
 
 ## What's new in 0.4.5 Alpha
 
@@ -167,8 +174,10 @@ sample listings. Press OK to save or Back to keep your current theme.
 
 ![Forest theme preview in Channels DVR Hub](script.channelsdvr.hub/resources/screenshots/theme-preview.png)
 
-In **Library**, choose **Search** above the list to open the shared Search screen
-filtered to recordings. Back restores your Library row and page.
+In **Library**, choose **Search** above the list and enter a title or show name
+in the **Recordings** category. Hub builds its local recording index in the
+background on the first query so it can find older titles off the current page.
+**Refresh index** checks for changes. Back restores your Library row and page.
 The same top row holds available actions such as **Play**, **Source**, and
 **Sort**. The lower pane follows the highlighted recording. Use your remote’s
 **Back** button to leave a season or show.

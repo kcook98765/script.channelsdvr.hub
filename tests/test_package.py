@@ -51,7 +51,7 @@ class PackageTests(unittest.TestCase):
         root = ET.parse(ADDON / "addon.xml").getroot()
         self.assertEqual(root.tag, "addon")
         self.assertEqual(root.get("id"), "script.channelsdvr.hub")
-        self.assertEqual(root.get("version"), "0.4.5")
+        self.assertEqual(root.get("version"), "0.4.6")
         self.assertEqual([(n.get("addon"), n.get("version")) for n in root.findall("requires/import")],
                          [("xbmc.python", "3.0.0")])
         entries = {n.get("point"): n for n in root.findall("extension")}
@@ -659,8 +659,8 @@ class PackageTests(unittest.TestCase):
                 # Full-HD gallery captures are bounded separately; no broader asset exception.
                 screenshots = {ADDON / 'resources/screenshots' / (name + '.png')
                                for name in ('guide', 'dashboard', 'theme-preview', 'passes')}
-                # A narrow localization allowance covers Playback settings, Guide and Pass Studio labels.
-                special = {ADDON / 'resources/language/resource.language.en_gb/strings.po': 82 * 1024,
+                # A narrow localization allowance covers settings, Guide, Pass Studio page navigation and sync status.
+                special = {ADDON / 'resources/language/resource.language.en_gb/strings.po': 84 * 1024,
                            LIB / 'kodi_ui.py': 49 * 1024,
                            **dict.fromkeys(screenshots, 256 * 1024),
                            **dict.fromkeys(THEME_STILLS, 80 * 1024)}
@@ -729,6 +729,16 @@ class PackageTests(unittest.TestCase):
                         self.assertEqual(ast.unparse(node), {
                             'p.parent.mkdir': 'p.parent.mkdir(parents=True, exist_ok=True)',
                             'operation_storage.sqlite3.connect': 'sqlite3.connect(uri, uri=True, timeout=0.1)',
+                            'db.executescript': 'db.executescript(SCHEMA)',
+                        }[qualified])
+                    elif path == LIB / 'recording_search_store.py' and qualified in {
+                        'p.parent.mkdir', 'operation_storage.sqlite3.connect', 'db.executescript'
+                    }:
+                        # Only the private metadata index store owns these native writes.
+                        self.assertEqual(ast.unparse(node), {
+                            'p.parent.mkdir': 'p.parent.mkdir(parents=True, exist_ok=True)',
+                            'operation_storage.sqlite3.connect':
+                                "sqlite3.connect(p.as_uri() + '?mode=rwc', uri=True, timeout=0.1)",
                             'db.executescript': 'db.executescript(SCHEMA)',
                         }[qualified])
                     elif path == BOOKMARK_STORAGE and qualified in BOOKMARK_WRITES:

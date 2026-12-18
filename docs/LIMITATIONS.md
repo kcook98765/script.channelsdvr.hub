@@ -1,5 +1,74 @@
 # Limitations and acceptance status
 
+## Large channel lineups
+
+- Initial Guide acquisition, validation and indexing do more work as the
+  channel count and programme density grow. Once the Guide is loaded, it
+  renders a visible slice; it does not draw every channel on every move.
+- The initial Guide uses short time windows. Wider reads may exceed the 4 MiB
+  per-response limit or the separate 24,000-event day budget even though
+  short windows work. The disk warmer uses measured short-window density to
+  choose between a wider read and compact reads on very large lineups. If a
+  wide disk block cannot be stored, a large lineup can still browse a short
+  verified preview on a cache miss. That preview is browse-only; it is not
+  stored or treated as proof for DVR actions. Filtering within Hub changes
+  the local view, not how many rows the DVR returns.
+- An accepted short preview can reuse overlapping half-hour slots for up to
+  60 seconds from their original read, never from the time they were reused.
+  Hub checks the current DVR build and lineup and fetches missing or old
+  slots. It keeps only one accepted preview's overlap in memory; it does
+  not replay remote actions or continually reload a fully covered stationary
+  view. A slow in-flight request can still delay the newest page.
+- The optional sync-progress display does not change what Hub downloads or
+  verifies. Hiding active progress leaves coverage and failure warnings visible.
+
+## Large recording libraries (local #55 candidate)
+
+- Libraries reporting 5,000 recordings or fewer start with up to 1,600 validated
+  entries. **Load older** can add up to 300 per press to this list. Larger
+  libraries start with up to 300 newest entries and use **Browse recording
+  pages**, with older/newer navigation and jumps to the newest or oldest
+  window when available. Browsing beyond recording 5,000 does not retain the
+  intervening windows. The provider request retains its existing one-million
+  offset bound; the reported total may exceed that bound.
+- Sorting, grouping and filters in the Recordings browser cover only the
+  active window. The displayed range counts unfiltered entries.
+  Guide and scheduled jobs are requested first. A foreground deadline can
+  leave fewer rows, and an in-flight request can finish after the deadline.
+- **Stop loading**, leaving Recordings, a refresh or changing servers makes an
+  in-flight page result obsolete. Read-only pagination does not change any
+  recordings on the DVR.
+- A partial list says how many recordings were validated; the server total
+  appears only when confirmed by the pages read. Play from beginning can
+  use an eligible item on a partial page after fresh DVR verification of
+  the exact file ID, programme and recording source. If the server does not
+  supply that proof within the read limits, Hub does not start playback.
+  Continue Watching, Resume, and DVR writes keep their existing rules.
+  An incomplete refresh does not replace a previous complete list.
+- Channels offset paging does not promise an atomic snapshot. Pagination
+  rejects duplicate IDs in its reply or overlap, inconsistent totals, build
+  changes or shifted head/tail anchors. It cannot detect every concurrent
+  change in an unscanned range. Continue Watching does not perform a new
+  progress join for each page; artwork is shown only when verified.
+- Play on a partial page prefers a source-filtered show lookup where
+  supported, or other bounded, specifically qualified recording metadata.
+  A single show or a movie-only collection can still exceed the provider
+  response limits if its exact item does not report the recording source.
+- Dedicated **Recordings Search** uses a separate index. It keeps at most
+  50,000 entries and displays at most 100 matches. Empty results with incomplete
+  coverage do not mean the title is absent. A provider outage, changed offsets
+  or read/storage limits can end a scan early. Hub never treats the entire DVR
+  catalog as complete unless the observed pages support that claim.
+- The title index is stored in the local add-on profile as
+  `recording-search-v1.sqlite3`. It stores listing titles and their identifiers,
+  not DVR credentials, recordings, file paths, media URLs, artwork, nor saved
+  viewing positions. Indexing uses read-only requests, starts on demand, and
+  uses the current DVR scope and build. The index is not an authorization
+  source for playback, Resume or DVR writes.
+- Search-index coverage does not change the Recordings browse window,
+  Continue Watching, or the Guide cache. To discard the searchable metadata,
+  close Hub and remove just the title-index database from the add-on profile.
+
 ## 0.4.5 Alpha
 
 - A verified first recording-file scan can populate Recordings while Guide is

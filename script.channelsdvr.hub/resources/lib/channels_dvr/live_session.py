@@ -26,12 +26,13 @@ from .models import Channel, Event, Job, Recording
 from .normalization import DataResult, DataState
 from .paging import Query
 from .repository import MockRepository
-from .session import Presentation
+from .session import Presentation, RecordingsPresentation
 from .ui_text import FALLBACK, text
 from .ui_status import listing_warning_details, status_banner
 from .newbuild_compatibility import version_admitted
 from .artwork import ArtInventory
 from .dashboard_models import ResourceSummary
+from .recordings_older import ANCHOR_ROWS, MAX_VISIBLE, PAGE_ROWS, RecordingWindow
 
 if TYPE_CHECKING:
     from .live_loader import LoadResult
@@ -128,7 +129,11 @@ class LiveDataSession:
         self._recordings_query = Query("recordings", self._scope)
         self._jobs_query = Query("jobs", self._scope)
         self._channels: SnapshotCache[Channel] = SnapshotCache()
-        self._recordings: SnapshotCache[Recording] = SnapshotCache()
+        self._recordings: SnapshotCache[Recording] = SnapshotCache(allow_partial=True)
+        self._recordings_total: int | None = None
+        self._recordings_cursor_until = 0
+        self._recordings_offset = 0
+        self._recordings_head = ()
         self._jobs: SnapshotCache[Job] = SnapshotCache()
         self._windows: OrderedDict[tuple[int, int], _Window] = OrderedDict()
         self._generation: int | None = None
@@ -215,7 +220,8 @@ class LiveDataSession:
         if (origin is None or any(any(self.summary_health(resource)) for resource in ('events', 'channels'))):
             return LoadedGuide()
         window = self._windows[origin.horizon]
-        partial = any(code in window.warnings for code in ('guide_station_unqualified', 'guide_station_missing'))
+        partial = any(code in window.warnings for code in ('guide_station_unqualified', 'guide_station_missing',
+                                                         'guide_channels_quarantined'))
         return LoadedGuide.capture(origin, now, partial=partial)
 
     @property
@@ -264,6 +270,7 @@ class LiveDataSession:
         while len(self._windows) > cache_limit:
             self._windows.popitem(last=False)
         self._generation = generation
+        self._recordings_cursor_until = 0
         self._index_ticket = object() if index_ticket is None else index_ticket
         self._horizon = horizon
         if window.summary is not None:
@@ -324,8 +331,7 @@ class LiveDataSession:
                     # A verified file scan can populate an empty library before
                     # the Guide can establish a coherent session build.
                     self._bind_recordings(snapshot.version)
-                    self._update(self._recordings, self._recordings_query,
-                                 snapshot.recordings, snapshot.fetched_at)
+                    self._update_recordings(snapshot.recordings, snapshot.fetched_at)
                 else:
                     self._recordings.update(self._recordings_query, failure, now=now, ttl=self._ttl)
                 self._jobs.update(self._jobs_query, failure, now=now, ttl=self._ttl)
@@ -354,7 +360,7 @@ class LiveDataSession:
                                 and channel_view.updated_at == now)
             if channel_accepted:
                 self._catalog_epoch = object()
-            recordings_view = self._update(self._recordings, self._recordings_query, snapshot.recordings, now)
+            recordings_view = self._update_recordings(snapshot.recordings, now)
             jobs_view = self._update(self._jobs, self._jobs_query, snapshot.jobs, now)
             # Pair each artwork inventory with the exact accepted DTO tuple. A
             # different feed or rejected partial page cannot replace that pair.
@@ -362,8 +368,9 @@ class LiveDataSession:
                 for view_name, batch, accepted in (
                         ('Recordings', snapshot.recordings, recordings_view),
                         ('DVR', snapshot.jobs, jobs_view)):
-                    if (self._positive(batch) and accepted.items is batch.items
-                            and accepted.updated_at == now):
+                    if ((self._positive(batch) or (
+                            view_name == 'Recordings' and accepted.incomplete))
+                            and accepted.items is batch.items and accepted.updated_at == now):
                         self._media_art[view_name] = (accepted.items, snapshot.artwork)
             view = self._update(window.cache, window.query, snapshot.events, now, ttl=self._event_ttl)
             if view.state in _SUCCESS:
@@ -437,7 +444,105 @@ class LiveDataSession:
         query = Query('recordings', (("namespace", self._namespace), ("version", version)))
         if self._recordings_query != query:
             self._recordings_query = query
-            self._recordings = SnapshotCache()
+            self._recordings = SnapshotCache(allow_partial=True)
+            self._recordings_total = None
+            self._recordings_cursor_until = 0
+            self._recordings_offset = 0
+            self._recordings_head = ()
+
+    def _update_recordings(self, batch, now):
+        view = self._update(self._recordings, self._recordings_query, batch, now)
+        if view.incomplete and view.items is batch.items and view.updated_at == now:
+            self._recordings_offset = 0
+            self._recordings_head = ()
+            counts = dict(batch.counts)
+            total = counts.get('total')
+            self._recordings_total = (total if type(total) is int and total >= len(view.items)
+                and not set(batch.warnings) & {'files_total_changed', 'files_total_mismatch'}
+                else None)
+            self._recordings_cursor_until = (now + self._ttl
+                if self._recordings_total is not None and len(view.items) < total
+                and counts.get('raw_rows') == len(view.items)
+                and all(not counts.get(k) for k in ('duplicates', 'conflicts', 'invalid_rows'))
+                and bool(set(batch.warnings) & {'files_page_limit', 'files_time_limit', 'metadata_outage'}) else 0)
+            if (self._recordings_cursor_until and self._recordings_total > MAX_VISIBLE
+                    and len(view.items) <= PAGE_ROWS):
+                self._recordings_head = view.items[:ANCHOR_ROWS]
+        else:
+            self._recordings_cursor_until = 0
+        if not view.incomplete:
+            self._recordings_total = None
+            self._recordings_offset = 0
+            self._recordings_head = ()
+        return view
+
+    def recordings_window(self):
+        now = self._clock()
+        items = self._repository.recordings
+        if (self._closed or self._loading or self._version_blocked or self._version is None
+                or self._generation is None or now >= self._recordings_cursor_until
+                or not self._recordings_head or not items or len(items) > PAGE_ROWS
+                or self._recordings_total is None or self._recordings_total <= MAX_VISIBLE):
+            return None
+        return RecordingWindow(self._generation, self._version, self._recordings_total,
+                               self._recordings_offset, self._recordings_head, items)
+
+    def accept_recordings_window(self, ticket, offset, items, artwork):
+        cursor = self.recordings_window()
+        if (cursor is None or cursor != ticket or cursor.items is not ticket.items
+                or cursor.head is not ticket.head or type(offset) is not int
+                or all(offset != permitted for _, permitted in cursor.choices())
+                or type(items) is not tuple or not items
+                or len(items) != min(PAGE_ROWS, cursor.total - offset)
+                or not all(type(row) is Recording and row.namespace == self._namespace for row in items)
+                or len({row.id for row in items}) != len(items)
+                or type(artwork) is not ArtInventory):
+            return False
+        now = self._clock()
+        # Page completeness is not catalogue completeness. Never mark this
+        # slice as a complete source or give it the normal catalogue actions.
+        accepted = self._recordings.update(
+            self._recordings_query, DataResult(items, DataState.PARTIAL), now=now,
+            ttl=max(0, self._recordings_cursor_until - now))
+        if accepted.items is not items:
+            return False
+        self._recordings_offset = offset
+        self._repository.recordings = items
+        self._media_art['Recordings'] = (items, artwork)
+        return True
+
+    def recordings_cursor(self):
+        now = self._clock()
+        if (self._closed or self._loading or self._version_blocked or self._version is None
+                or now >= self._recordings_cursor_until or self._recordings_total is None
+                or self._recordings_total > MAX_VISIBLE):
+            return None
+        items = self._repository.recordings
+        if not items or len(items) >= min(MAX_VISIBLE, self._recordings_total):
+            return None
+        return self._version, self._recordings_total, items
+
+    def accept_older_recordings(self, version, total, prefix, additions):
+        cursor = self.recordings_cursor()
+        if (cursor is None or cursor[:2] != (version, total) or cursor[2] is not prefix
+                or not additions or len(additions) > 300
+                or len(prefix) + len(additions) > min(MAX_VISIBLE, total)):
+            return False
+        now = self._clock()
+        items = prefix + additions
+        complete = len(items) == total
+        state = DataState.READY if complete else DataState.PARTIAL
+        self._recordings.update(self._recordings_query, DataResult(items, state), now=now,
+                                ttl=max(0, self._recordings_cursor_until - now))
+        self._repository.recordings = items
+        # Art references already validated for the prefix are still valid.
+        art = self._media_art.get('Recordings')
+        if art is not None and art[0] is prefix:
+            self._media_art['Recordings'] = (items, art[1])
+        # Do not claim an episode-position join after a recording-only slice.
+        if complete and 'recording_progress_incomplete' not in self._snapshot_warning_codes:
+            self._snapshot_warning_codes += ('recording_progress_incomplete',)
+        return True
 
     @staticmethod
     def _safe_warnings(codes: tuple[str, ...]) -> tuple[str, ...]:
@@ -531,7 +636,26 @@ class LiveDataSession:
     def recordings(self) -> Presentation[Recording]:
         now = self._clock()
         self._sync_repository(now)
-        return self._present(self._recordings.get(self._recordings_query, now=now), now)
+        view = self._recordings.get(self._recordings_query, now=now)
+        result = self._present(view, now)
+        if view is not None and view.incomplete:
+            total = self._recordings_total
+            notice = (text(self.strings, 'recordings_partial_total', count=len(view.items), total=total)
+                      if total is not None else
+                      text(self.strings, 'recordings_partial_count', count=len(view.items)))
+            if self._recordings_head:
+                notice = text(self.strings, 'recordings_page_range',
+                              start=self._recordings_offset + 1,
+                              end=self._recordings_offset + len(view.items), total=total)
+                if self.recordings_window() is None and not self._loading:
+                    notice += ' | ' + text(self.strings, 'recordings_page_refresh')
+        elif view is not None and view.state not in _SUCCESS and view.items:
+            notice = text(self.strings, 'recordings_previous_complete')
+        else:
+            return result
+        return RecordingsPresentation(result.items, result.state, result.loading, result.stale,
+                                      result.updated_at, result.age_seconds, result.banner,
+                                      result.message, result.can_browse, notice)
 
     def jobs(self) -> Presentation[Job]:
         now = self._clock()

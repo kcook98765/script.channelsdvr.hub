@@ -59,6 +59,59 @@ class DailyGuideTests(unittest.TestCase):
         self.assertEqual(len(capped.events.items), 1)
         self.assertIn('guide_day_limit', capped.events.warnings)
 
+    def test_large_lineup_scroll_anchors_compact_fetch_at_visible_viewport(self):
+        from channels_dvr.guide_cache_policy import cover_scroll
+        viewport, end = NOW + 3600, NOW + 5400
+        guide_view = NS(repository=NS(horizon=(NOW, end)), viewport=viewport, span=7200,
+                        selection=NS(anchor=viewport))
+        window = NS(view='Guide', guide=guide_view, repository=NS(channels=(None,)*7744),
+                    _metadata_loader=NS(work_quiet=True), _chrome=NS(guide_region='grid'),
+                    _owns_input=lambda: True)
+        for direction in (1, -1):
+            runtime = NS(window=window, _scroll_direction=direction, context=None, _request=None,
+                         result=None, ready=True, _scroll_attempt=None)
+            with patch('channels_dvr.guide_cache_policy.time_range', return_value=(NOW,NOW+DAY_SECONDS)), \
+                    patch('channels_dvr.guide_cache_policy.request_page') as request:
+                cover_scroll(runtime)
+                request.assert_called_once_with(runtime,viewport,viewport,scroll=True)
+
+    def test_stationary_dense_scroll_never_reloads_a_fully_covered_viewport(self):
+        from channels_dvr.guide_cache_policy import cover_scroll
+        viewport = NOW + 3600
+        g = NS(repository=NS(horizon=(viewport, viewport+7200)), viewport=viewport,
+               span=7200, selection=NS(anchor=viewport))
+        w = NS(view='Guide', guide=g, repository=NS(channels=(None,)*7744),
+               _metadata_loader=NS(work_quiet=True), _chrome=NS(guide_region='grid'),
+               _owns_input=lambda: True)
+        runtime = NS(window=w, _scroll_direction=1, context=None, _request=None,
+                     result=None, ready=True, _scroll_attempt=None)
+        with patch('channels_dvr.guide_cache_policy.time_range', return_value=(NOW, NOW+DAY_SECONDS)), \
+                patch('channels_dvr.guide_cache_policy.request_page') as request, \
+                patch('channels_dvr.guide_cache_policy.monotonic', side_effect=range(0, 12, 2)):
+            for _ in range(6):
+                cover_scroll(runtime)
+            request.assert_not_called()
+        # Ordinary wide-page behavior is unmodified.
+        w.repository.channels = (None,)*500
+        with patch('channels_dvr.guide_cache_policy.time_range', return_value=(NOW, NOW+DAY_SECONDS)), \
+                patch('channels_dvr.guide_cache_policy.request_page') as request:
+            cover_scroll(runtime)
+            request.assert_called_once_with(runtime, viewport-3600, viewport, scroll=True)
+
+    def test_scroll_result_only_adds_visible_coverage_or_preserves_sparse_prefetch(self):
+        from channels_dvr.guide_cache_policy import scroll_relevant
+        vp = NOW+3600
+        guide = NS(viewport=vp, span=7200, timeline_limit=None,
+                   repository=NS(horizon=(NOW, NOW + 9000)))
+        self.assertFalse(scroll_relevant(guide, (NOW, vp+3600), dense=True))
+        self.assertFalse(scroll_relevant(guide, (NOW, vp+3600), dense=False))
+        self.assertFalse(scroll_relevant(guide, (NOW, NOW+9000), dense=True))
+        self.assertTrue(scroll_relevant(guide, (NOW, NOW+9000), dense=False))
+        self.assertTrue(scroll_relevant(guide, (vp, vp+7200), dense=True))
+        self.assertFalse(scroll_relevant(guide, (vp+1800, vp+9000), dense=True))
+        guide.timeline_limit = vp+1200
+        self.assertFalse(scroll_relevant(guide, (vp, vp+7200), dense=True))
+
     def test_daily_default_refresh_waits_for_idle_and_preserves_future_focus(self):
         window = NS(_live_session=object(), view='Guide', _metadata_loader=NS(work_quiet=True),
                     _route=NS(parent=None), _chrome=NS(guide_region='grid'),

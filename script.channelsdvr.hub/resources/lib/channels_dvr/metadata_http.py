@@ -24,6 +24,8 @@ _CODES = frozenset({
     "content_encoding", "malformed_json", "response_too_large", "request_budget",
     "identity_not_verified", "identity_mismatch", "response_timeout",
 })
+MAX_FILE_OFFSET = 1_000_000
+
 _PATHS = {
     "verify_status": "/status",
     "public_channels": "/api/v1/channels",
@@ -251,7 +253,7 @@ class ChannelsMetadataClient:
         elif operation == "files_page":
             if (set(params) != {"limit", "offset"}
                     or not _integer(params["limit"], 1, 100)
-                    or not _integer(params["offset"], 0, 1000000)):
+                    or not _integer(params["offset"], 0, MAX_FILE_OFFSET)):
                 raise MetadataError("invalid_argument") from None
             query = {"raw": "false", "sort": "date_added", "order": "desc",
                      "limit": params["limit"], "offset": params["offset"]}
@@ -294,6 +296,13 @@ class ChannelsMetadataClient:
             elif (media_type != "application/json"
                     and not re.fullmatch(r"application/[a-z0-9!#$&^_.+-]+\+json", media_type)):
                 raise MetadataError("content_type", status)
+            # A valid advertised length can reject early, never authorize
+            # a read. Still enforce the actual-byte cap for every stream.
+            sizes = response.headers.get_all("Content-Length", [])
+            if len(sizes) == 1:
+                declared = sizes[0].strip()
+                if re.fullmatch(r"[0-9]{1,20}", declared) and int(declared) > self._max_bytes:
+                    raise MetadataError("response_too_large", status)
             # Never fall back to read(n): that may wait to fill n bytes while a
             # slow peer continually resets the socket's idle timeout.
             read1 = response.read1

@@ -2,8 +2,9 @@ import tempfile
 import unittest
 from pathlib import Path
 from threading import Event as Signal
+from unittest.mock import patch
 
-from channels_dvr.guide_cache_refresh import IdleGuideCache, refresh_one
+from channels_dvr.guide_cache_refresh import GuideChannelLookup, IdleGuideCache, refresh_one
 from channels_dvr.guide_disk_cache import BLOCK,HORIZON,GuideDiskCache,cache_scope
 from channels_dvr.live_loader import DevelopmentConfig
 from channels_dvr.metadata_http import MetadataError
@@ -34,6 +35,20 @@ class RollingCacheTests(unittest.TestCase):
         self.assertEqual(refresh_one(self.store,CFG,client,START),(self.scope,START+BLOCK))
         self.assertEqual(self.store.window(self.scope,START+BLOCK,START+BLOCK+1800,channels),())
         self.assertIsNone(self.store.window('f'*64,START,START+1800,channels))
+
+    def test_conflicts_use_a_separate_archive_scope_without_ambiguous_rows(self):
+        from test_metadata_repository import channel
+        client = FakeClient()
+        clean, suspect = channel(), channel('other')
+        client.channels = [clean, suspect, dict(suspect, station_id='changed')]
+        client.windows = [[guide(start=START), guide('other', start=START)]]
+        old_key = ChannelKey('synthetic', 'other', '001')
+        old_scope = cache_scope(CFG, client.status, [LANE, old_key])
+        self.store.publish_block(old_scope, START,
+                                 [Event('old', old_key, START, START+1800, 'Old scope')], START)
+        self.assertEqual(refresh_one(self.store, CFG, client, START), (self.scope, START))
+        entries = self.store.window(self.scope, START, START+1800, [('source-a','001'), ('other','001')])
+        self.assertEqual([entry[:2] for entry in entries], [('source-a','001')])
 
     def test_cached_poster_is_exact_bounded_and_persists_without_image_requests(self):
         from channels_dvr.guide_archive_page import ArchiveSource, read_page
@@ -101,10 +116,51 @@ class RollingCacheTests(unittest.TestCase):
         e=guide(start=START+1800,title='Contains % percent')
         client.windows=[MetadataError('response_too_large')]+[
             [e] if 1<=i<5 else [] for i in range(12)]
-        self.assertEqual(refresh_one(self.store,CFG,client,START)[1],START)
+        with patch.object(GuideChannelLookup,'from_channels',wraps=GuideChannelLookup.from_channels) as join:
+            self.assertEqual(refresh_one(self.store,CFG,client,START)[1],START)
+        self.assertEqual(join.call_count,1)
         self.assertEqual(len(client.calls),16)
         self.assertEqual(len(self.store.search(self.scope,'%',START)[0]),1)
         self.assertFalse(self.store.search(self.scope,"x' OR 1=1 --",START)[0])
+
+    def test_dense_rolling_cache_avoids_futile_six_hour_request(self):
+        client = FakeClient()
+        client.windows = [[guide(start=START+i*1800, duration=1800)] for i in range(12)]
+        with patch('channels_dvr.guide_cache_refresh._PROBE_LINEUP', 1), \
+                patch('channels_dvr.guide_cache_refresh.MAX_ROWS', 2):
+            with self.assertRaisesRegex(ValueError, 'row budget'):
+                refresh_one(self.store, CFG, client, START)
+        self.assertEqual([d for name,_,d in client.calls if name=='guide'], [1800,1800,1800])
+        self.assertEqual(self.store.coverage(self.scope, START), ())
+
+    def test_sparse_large_lineup_probes_once_then_keeps_fast_wide_read(self):
+        client = FakeClient()
+        event = guide(start=START, duration=BLOCK)
+        client.windows = [[event], [event]]
+        with patch('channels_dvr.guide_cache_refresh._PROBE_LINEUP', 1):
+            self.assertEqual(refresh_one(self.store, CFG, client, START), (self.scope, START))
+        self.assertEqual([d for name,_,d in client.calls if name=='guide'], [1800, BLOCK])
+        self.assertEqual(self.store.coverage(self.scope, START), (START,))
+
+    def test_compact_fallback_reuses_probe_and_deduplicates_long_airings(self):
+        client = FakeClient()
+        event = guide(start=START, duration=BLOCK)
+        client.windows = [[event], MetadataError('response_too_large')] + [[event]]*11
+        with patch('channels_dvr.guide_cache_refresh._PROBE_LINEUP', 1), \
+                patch('channels_dvr.guide_cache_refresh.MAX_ROWS', 1):
+            self.assertEqual(refresh_one(self.store, CFG, client, START), (self.scope, START))
+        self.assertEqual(len(client.calls), 16)
+        self.assertEqual([d for name,_,d in client.calls if name=='guide'], [1800, BLOCK]+[1800]*11)
+        self.assertEqual(len(self.store.search(self.scope, 'Synthetic', START)[0]), 1)
+
+    def test_compact_fallback_rejects_conflicting_overlap(self):
+        client = FakeClient()
+        client.windows = [MetadataError('response_too_large'),
+                          [guide(start=START, duration=BLOCK, title='First')],
+                          [guide(start=START, duration=BLOCK, title='Conflicting')]]
+        with self.assertRaisesRegex(ValueError, 'conflicting guide row'):
+            refresh_one(self.store, CFG, client, START)
+        self.assertEqual(self.store.coverage(self.scope, START), ())
 
     def test_bookend_change_leaves_existing_file(self):
         self.store.publish_block(self.scope,START,[],START)

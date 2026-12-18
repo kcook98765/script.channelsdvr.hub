@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.6 Alpha
+
+- Keep the Guide usable when the DVR sends conflicting entries. The Hub leaves out only the affected channel identities and reports the conflicts in Connection diagnostics.
+- Show verified recordings from partial reads, browse larger libraries in pages, and offer a separate whole-library title search that builds a local metadata index on demand.
+- Show listing sync progress by default, with an option to hide it in Add-on preferences. Incomplete and stale-data notices still appear.
+- Reduce work when scrolling dense Guides by reusing verified overlapping half-hour listings. Cached previews are for browsing; tuning and scheduling still require fresh verification.
+
 ## 0.4.5 Alpha
 
 - Keep a verified first Recordings scan if Guide is incomplete. Show separate redacted read outcomes in Connection diagnostics. The exact cause of the forum reporter's Guide failure is unknown.

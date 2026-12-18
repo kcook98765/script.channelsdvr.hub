@@ -225,6 +225,108 @@ class MetadataTransport(unittest.TestCase):
         self.assertEqual(descriptor.recording, LibraryRecording(NS, 'dvr', 'file-A'))
         self.assertEqual(descriptor.selection.identity.provenance, 'unknown')
 
+    def test_partial_play_proves_only_selected_recording_via_documented_show_scope(self):
+        selected = replace(selection(), partial=True,
+                           identity=LibraryRecording(NS, 'unknown', 'file-A', 'p'))
+        file = dict(FILE, Airing={'SeriesID': 'show-42', 'ProgramID': 'p'})
+        opener = Opener([status(), Response(file),
+                         Response([dict(EPISODES[0], show_id='show-42')]), status()])
+        descriptor = PlaybackMetadataClient(CONFIG, opener=opener).prepare(selected, 'a')
+        self.assertEqual(descriptor.url, ORIGIN + '/dvr/files/file-A/hls')
+        self.assertEqual(descriptor.start_offset, 0)
+        self.assertEqual([r[0][len(ORIGIN):] for r in opener.requests], [
+            '/status', '/dvr/files/file-A?raw=false',
+            '/api/v1/shows/show-42/episodes?source=recordings', '/status'])
+
+    def test_partial_show_lookup_rejects_ambiguous_mismatched_and_bad_replies(self):
+        selected = replace(selection(), partial=True,
+                           identity=LibraryRecording(NS, 'unknown', 'file-A', 'p'))
+        file = dict(FILE, Airing={'SeriesID': 'show-42', 'ProgramID': 'p'})
+        for payload in ([], EPISODES * 2, None, [dict(EPISODES[0], source='imports')],
+                        [dict(EPISODES[0], show_id='other')], [dict(EPISODES[0], program_id='other')]):
+            with self.subTest(payload=payload):
+                opener = Opener([status(), Response(file), Response(payload)])
+                with self.assertRaises(PlaybackError):
+                    PlaybackMetadataClient(CONFIG, opener=opener).prepare(selected, 'a')
+                self.assertEqual(len(opener.requests), 3)
+        for bad_file in (dict(file, Completed=False), dict(file, Corrupt=True),
+                         dict(file, Airing={'ProgramID': 'reused'})):
+            with self.subTest(file=bad_file):
+                opener = Opener([status(), Response(bad_file)])
+                with self.assertRaises(PlaybackError):
+                    PlaybackMetadataClient(CONFIG, opener=opener).prepare(selected, 'a')
+                self.assertEqual(len(opener.requests), 2)
+
+    def test_partial_exact_detail_needs_explicit_recording_source_or_original_fallback(self):
+        selected = replace(selection(), partial=True,
+                           identity=LibraryRecording(NS, 'unknown', 'file-A', 'p'))
+        no_episode = HTTPError(ORIGIN, 404, '', Message(), io.BytesIO())
+        movie = dict(EPISODES[0], source='recordings')
+        opener = Opener([status(), Response(FILE), no_episode, Response(movie), status()])
+        self.assertEqual(PlaybackMetadataClient(CONFIG, opener=opener).prepare(selected, 'a').start_offset, 0)
+        self.assertEqual([r[0][len(ORIGIN):] for r in opener.requests],
+                         ['/status', '/dvr/files/file-A?raw=false', '/api/v1/episodes/file-A',
+                          '/api/v1/movies/file-A', '/status'])
+        thumbnail_only = dict(EPISODES[0], thumbnail_url='/dvr/files/file-A/preview.jpg')
+        opener = Opener([status(), Response(FILE), Response(thumbnail_only), Response(EPISODES), status()])
+        self.assertEqual(PlaybackMetadataClient(CONFIG, opener=opener).prepare(selected, 'a').start_offset, 0)
+        self.assertTrue(opener.requests[3][0].endswith('/api/v1/episodes?source=recordings'))
+        for bad in (dict(movie, source='imports'), dict(movie, id='other'), {'id':'file-A'}, None):
+            with self.subTest(bad=bad):
+                opener = Opener([status(), Response(FILE), Response(bad)])
+                with self.assertRaises(PlaybackError):
+                    PlaybackMetadataClient(CONFIG, opener=opener).prepare(selected, 'a')
+                self.assertEqual(len(opener.requests), 3)
+
+    def test_partial_movie_scope_does_not_download_a_mixed_library(self):
+        selected = replace(selection(), partial=True,
+                           identity=LibraryRecording(NS, 'unknown', 'file-A', 'p'))
+        file = dict(FILE, Airing=dict(ProgramID='p', Categories=['Movie']))
+        opener = Opener([status(), Response(file), Response(EPISODES[0]),
+                         Response(EPISODES), status()])
+        self.assertEqual(PlaybackMetadataClient(CONFIG, opener=opener).prepare(selected, 'a').start_offset, 0)
+        self.assertEqual([r[0][len(ORIGIN):] for r in opener.requests], [
+            '/status', '/dvr/files/file-A?raw=false', '/api/v1/episodes/file-A',
+            '/api/v1/movies?source=recordings', '/status'])
+
+    def test_complete_list_can_recover_from_legacy_body_or_token_budget_only_for_play(self):
+        selected = replace(selection(), identity=LibraryRecording(NS, 'unknown', 'file-A', 'p'))
+        file = dict(FILE, GroupID='group-42', Airing={'SeriesID': 'series-42', 'ProgramID': 'p'})
+        for budget_exhausted in (b'[' + b'0,'*100001 + b'0]', b' '*(4*1024*1024+1)):
+            with self.subTest(response_size=len(budget_exhausted)):
+                opener = Opener([status(), Response(file), Response(budget_exhausted),
+                                 Response([dict(EPISODES[0], show_id='group-42')]), status()])
+                self.assertEqual(PlaybackMetadataClient(CONFIG, opener=opener).prepare(
+                    selected, 'a').start_offset, 0)
+                self.assertTrue(opener.requests[3][0].endswith(
+                    '/api/v1/shows/group-42/episodes?source=recordings'))
+                opener = Opener([status(), Response(file), Response(budget_exhausted)])
+                with self.assertRaises(PlaybackError):
+                    PlaybackMetadataClient(CONFIG, opener=opener).prepare(
+                        replace(selected, resume=True), 'a')
+                self.assertEqual(len(opener.requests), 3)
+        for bad in ({}, [], EPISODES*2, [dict(EPISODES[0], source='imports')],
+                    b'[{"id":"file-A","id":"different"}]'):
+            with self.subTest(bad=bad):
+                opener = Opener([status(), Response(file), Response(bad)])
+                with self.assertRaises(PlaybackError):
+                    PlaybackMetadataClient(CONFIG, opener=opener).prepare(selected, 'a')
+                self.assertEqual(len(opener.requests), 3)
+
+    def test_indexed_play_does_not_follow_a_changed_dvr_build(self):
+        chosen = replace(selection(), partial=True, expected_build='2026.10.23.1200')
+        opener = Opener([status()])
+        with self.assertRaises(PlaybackError):
+            PlaybackMetadataClient(CONFIG, opener=opener).prepare(chosen, 'a')
+        self.assertEqual([url for url, _, _ in opener.requests], [ORIGIN + '/status'])
+
+    def test_partial_resume_refused_without_metadata_reads(self):
+        opener = Opener([])
+        with self.assertRaises(PlaybackError):
+            PlaybackMetadataClient(CONFIG, opener=opener).prepare(
+                replace(selection(), partial=True, resume=True), 'a')
+        self.assertFalse(opener.requests)
+
     def test_explicit_resume_uses_fresh_join_but_play_still_starts_at_zero(self):
         episodes = [dict(EPISODES[0], playback_time=42, duration=148.2, watched=False)]
         for resume, expected in ((False, 0), (True, 42)):

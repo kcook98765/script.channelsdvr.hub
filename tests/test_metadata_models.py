@@ -53,7 +53,7 @@ class MetadataModelsTests(unittest.TestCase):
     def test_batch_interface_is_frozen_and_generic(self) -> None:
         batch: MetadataBatch[Channel] = MetadataBatch((), DataState.EMPTY)
         self.assertEqual([f.name for f in fields(batch)],
-                         ["items", "state", "warnings", "counts"])
+                         ["items", "state", "warnings", "counts", "quarantined"])
         self.assertEqual((batch.warnings, batch.counts), ((), ()))
         with self.assertRaises(FrozenInstanceError):
             setattr(batch, "state", DataState.READY)
@@ -582,7 +582,7 @@ class MetadataModelsTests(unittest.TestCase):
         self.assertEqual(len(inconsistent.items), 1)
         self.assertIn("files_total_mismatch", inconsistent.warnings)
 
-    def test_files_dedup_first_wins_and_secret_unknowns_ignored(self) -> None:
+    def test_files_dedup_quarantine_and_secret_unknowns_ignored(self) -> None:
         secret = "synthetic-secret-marker"
         original = files_page({"items": [file_row()], "total": 1}, NS)
         ignored = files_page({"items": [file_row(media={"url": secret},
@@ -591,7 +591,7 @@ class MetadataModelsTests(unittest.TestCase):
         duplicate = files_page({"items": [file_row(), file_row()], "total": 2}, NS)
         self.assertEqual((duplicate.state, len(duplicate.items)), (DataState.READY, 1))
         batch = files_page({"items": [file_row(), file_row(Duration=10)], "total": 2}, NS)
-        self.assertEqual((batch.state, batch.items[0].duration), (DataState.PARTIAL, 900))
+        self.assertEqual((batch.state, batch.items), (DataState.PARTIAL, ()))
         self.assertEqual(dict(batch.counts)["conflicts"], 1)
 
     def test_jobs_exact_interval_no_padding_double_application(self) -> None:

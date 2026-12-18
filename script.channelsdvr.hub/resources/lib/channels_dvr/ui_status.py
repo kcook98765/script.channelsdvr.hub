@@ -28,6 +28,7 @@ def status_banner(state, loading, updated_at, age, stale, strings=FALLBACK, *, d
 # interpolated into the normal scroller. Counts come from the saved public DTO
 # projection, not from Guide coverage, tuning or station-mapping inference.
 _WARNING_GROUPS = (
+    ('warning_channels_quarantined', frozenset(('guide_channels_quarantined',))),
     ('warning_read_unavailable', frozenset(('metadata_outage', 'guide_channels_unavailable'))),
     ('warning_response_unusable', frozenset((
         'metadata_malformed', 'invalid_files_page', 'invalid_channels_shape',
@@ -38,7 +39,7 @@ _WARNING_GROUPS = (
         'invalid_jobs_shape', 'invalid_job', 'unknown_job_channel_join', 'conflicting_job'))),
     ('warning_response_unsupported', frozenset(('metadata_unsupported',))),
     ('warning_file_incomplete', frozenset((
-        'files_total_changed', 'files_no_progress', 'files_early_empty', 'files_page_limit'))),
+        'files_total_changed', 'files_no_progress', 'files_early_empty', 'files_page_limit', 'files_time_limit'))),
     ('warning_unknown_fields', frozenset((
         'missing_program_id', 'unknown_guide_duration', 'unknown_file_duration',
         'fractional_duration_unknown', 'unknown_file_watched', 'unknown_file_resume', 'unknown_job_padding'))),
@@ -57,5 +58,7 @@ def listing_warning_details(codes, public_details='', guide_warnings=(), strings
         parts.append(text(strings, 'public_station_detail', details=public_details.strip(' |')))
     if (codes | guide_codes) & {'guide_station_unqualified', 'guide_station_missing'}:
         parts.append(text(strings, 'guide_station_detail'))
-    parts.extend(text(strings, key) for key, group in _WARNING_GROUPS if codes & group)
+    # A quarantined key does not imply the remaining scoped Guide failed.
+    generic = codes - {'conflicting_channel'} if 'guide_channels_quarantined' in codes else codes
+    parts.extend(text(strings, key) for key, group in _WARNING_GROUPS if generic & group)
     return (text(strings, 'warning_details_heading') + '\n' + '\n\n'.join(parts)) if parts else ''
