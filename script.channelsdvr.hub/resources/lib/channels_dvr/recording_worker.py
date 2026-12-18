@@ -49,7 +49,7 @@ def selected_plan(channels_payload, guide_payload, namespace: str, selected: Eve
 def _selected_airing(channels_payload, guide_payload, namespace, selected, now, *, strict_source,
                      compare_facts=False):
     """Exact full-key fresh join, station qualification, no raw-airing truncation."""
-    if selected.channel.namespace != namespace:
+    if not selected.action_qualified or selected.channel.namespace != namespace:
         raise RecordingError("invalid_airing")
     all_channels = dto.public_channels(channels_payload, namespace, include_hidden=True)
     channels = dto.public_channels(channels_payload, namespace)
@@ -458,6 +458,8 @@ class RecordingWorker:
         self._guide_dispatch = None
         stock_review, self._stock_review = self._stock_review, None
         self._stock_dispatch_version = None
+        if isinstance(event, Event) and not event.action_qualified:
+            raise RecordingError('invalid_airing')
         if guide_current is not None:
             self._require_guide(operation, event, job_id, guide_current)
             if job_start is not None:

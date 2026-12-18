@@ -19,7 +19,7 @@ class RecordingAction:
 
 
 def recording_action(event, jobs, now, *, create_allowed, owned=None):
-    if event is None or event.start <= now:
+    if event is None or not event.action_qualified or event.start <= now:
         return RecordingAction()
     lead = event.start - now
     eligible = bool(event.id and event.end is not None and 1 <= event.end - event.start <= 43200

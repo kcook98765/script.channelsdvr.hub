@@ -1702,7 +1702,8 @@ class NavigationTests(unittest.TestCase):
         loader.replace_display = Mock(return_value=object())
         loader.commit_retirement = Mock()
 
-        def publish(channels, *, source_ids=None, channel_state=None, event_state=DataState.READY):
+        def publish(channels, *, source_ids=None, channel_state=None, event_state=DataState.READY,
+                    event_batch=None):
             generation = (session._generation or 0) + 1
             ticket = object()
             session.begin(generation, start, guide_windows=4, index_ticket=ticket)
@@ -1710,14 +1711,17 @@ class NavigationTests(unittest.TestCase):
             snapshot = source = product = None
             if channels is not None:
                 state = channel_state or (DataState.READY if channels else DataState.EMPTY)
-                events = tuple(Event('airing', c.key, start, start + 7200, c.name) for c in channels
-                               if event_state == DataState.READY)
+                if event_batch is None:
+                    events = tuple(Event('airing', c.key, start, start + 7200, c.name) for c in channels
+                                   if event_state == DataState.READY)
+                    event_batch = MetadataBatch(events, event_state if channels else DataState.EMPTY)
                 horizon = (start, start + 7200)
                 snapshot = DevelopmentSnapshot(config.namespace, config.expected_version, start + 60, horizon,
-                    MetadataBatch(channels, state), MetadataBatch(events, event_state if channels else DataState.EMPTY),
+                    MetadataBatch(channels, state), event_batch,
                     MetadataBatch((), DataState.EMPTY), MetadataBatch((), DataState.EMPTY), channel_source_ids=source_ids)
-                if state in (DataState.READY, DataState.EMPTY) and event_state == DataState.READY:
-                    source = IndexInput(events, channels, config.namespace, config.expected_version, horizon,
+                if (state in (DataState.READY, DataState.EMPTY)
+                        and event_batch.state in (DataState.READY, DataState.EMPTY)):
+                    source = IndexInput(event_batch.items, channels, config.namespace, config.expected_version, horizon,
                                         snapshot.fetched_at, generation, ticket, session.incarnation, generation)
                     product = build_index(source)
             runtime.context = runtime._context(receipt)
@@ -1730,6 +1734,55 @@ class NavigationTests(unittest.TestCase):
         stations = tuple(Channel(ChannelKey(config.namespace, ident, '1'), '1', name, ('Visible', 'Favorites'),
                                  'Xfinity 98335') for ident, name in (('lineup-a', 'First'), ('lineup-b', 'Second')))
         return w, publish, stations
+
+    def test_stationless_programmes_keep_exact_guide_and_search_scope(self):
+        from channels_dvr.metadata_repository import load_metadata
+        from test_metadata_repository import FakeClient, channel, guide
+
+        self.w, publish, _ = self.source_filter_window({'server_origin': '192.0.2.10'})
+        w = self.w
+        client = FakeClient()
+        client.namespace = w._development_config.namespace
+        client.channels = [dict(channel('lineup-a', station=''), name='Same station', source_name='Antenna'),
+                           dict(channel('lineup-b', station=None), name='Same station', source_name='Cable TV'),
+                           channel('hidden', station='', hidden=True)]
+        start = 1_800_000_000
+        rows = [guide('lineup-a', start=start, station='', title='Fixture blank'),
+                guide('lineup-b', start=start, station=None, title='Fixture omitted'),
+                guide('hidden', start=start, station='', title='Fixture hidden')]
+        client.windows = [rows] * 4
+        accepted = load_metadata(client, time_s=start, guide_windows=4)
+        publish(accepted.channels.items, event_batch=accepted.events)
+        self.assertIs(w.repository.events, accepted.events.items)
+        playback = w._playback_ui
+        playback._factory = self.forbidden('Guide display must not start a tuner request')
+        first, second = accepted.events.items
+        for event, source in ((first, 'Antenna'), (second, 'Cable TV')):
+            self.assertTrue(w.guide.focus_event(event))
+            w.render()
+            self.assertEqual(w.controls[TITLE].properties['setLabel'], (event.title,))
+            self.assertEqual(w.guide.projection.source_label(event.channel), source)
+            self.assertIs(w.selected_indexed_event(), event)
+            self.assertEqual(playback.selection(rebind=False).identity, event.channel)
+
+        self.enter('Search')
+        w._search_ui.set_category(SearchCategory.GUIDE)
+        w._set_search_query('Fixture')
+        w.render()
+        hits = w._search_ui.page().groups[0].hits
+        self.assertEqual({hit.id.channel for hit in hits}, {first.channel, second.channel})
+        for event in (first, second):
+            hit = next(hit for hit in hits if hit.id.channel == event.channel)
+            w._search_ui.select_hit(hit.id)
+            self.assertIs(w._search_ui._entity(hit.id), event)
+            self.assertEqual(w._search_ui.reveal_label(), 'show_in_guide')
+            self.assertIsNone(playback.selection(rebind=False))
+        playback._factory.assert_not_called()
+
+        self.enter('Guide')
+        w.guide.set_source_filter((second.channel.namespace, second.channel.source_id))
+        self.assertEqual(tuple(c.key for c in w.guide.channels), (second.channel,))
+        self.assertIsNone(w.selected_indexed_event(first))
 
     def test_guide_burst_crosses_the_live_horizon_through_cache_once(self):
         self.w, publish, stations = self.source_filter_window({'server_origin': '192.0.2.10'})
@@ -4190,6 +4243,17 @@ class NavigationTests(unittest.TestCase):
         self.assertEqual(w.search_selection, airing)
         self.assertIn((airing,), self.hits('row'))
         self.assertIs(w._selected_search_event(), repo.events[0])
+
+        # Changing only action eligibility keeps the identity revealable and
+        # retires playback even when Search still has complete display coverage.
+        repo.events = w.data_session._events = (replace(repo.events[0], action_qualified=False),)
+        w.data_session.choose('healthy')
+        self.publish_search_guide(repo)
+        w._clear_search_cache()
+        w.render()
+        self.assertEqual(w._search_ui._target(complete=True), airing)
+        self.assertIs(w._search_ui._entity(airing), repo.events[0])
+        self.assertIsNone(w._selected_search_event())
 
     def test_stale_search_content_can_reach_fresh_sibling_without_activating(self):
         self.search_fixture()

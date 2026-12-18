@@ -39,7 +39,7 @@ def refresh_one(cache, config, client, now, *, interval=DAY_SECONDS, check=lambd
         check()
         payload = client.guide_window(start, duration=duration)
         check()
-        normalized = lookup.window(payload, start, duration=duration, art=art, require_station=True)
+        normalized = lookup.display_window(payload, start, duration=duration, art=art)
         if normalized.state not in _OK:
             raise ValueError('guide range incomplete')
         return tuple(e for e in normalized.items if e.channel in visible)

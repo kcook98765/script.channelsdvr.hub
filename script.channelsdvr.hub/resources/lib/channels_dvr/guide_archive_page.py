@@ -8,7 +8,7 @@ from .artwork import MAX_REFERENCES, ArtBuilder, event_key
 from .artwork_refs import cache_poster_reference
 from .guide_disk_cache import BLOCK, MAX_DAYS, MAX_ROWS, GuideDiskCache, browse_until, cache_scope
 from .guide_limits import COMPACT_SLOTS, SLOT
-from .metadata_models import GuideChannelLookup, public_channels
+from .metadata_models import GuideChannelLookup, merge_guide_duplicate, public_channels
 from .normalization import DataState
 from .models import Event
 from .python_compat import dataclass
@@ -71,7 +71,7 @@ def read_page(config, source, start, check):
         key = keys.get((device,channel))
         if key is not None:
             events.append(Event(program,key,begin,end,title,description,
-                                archive_art=cache_poster_reference(poster)))
+                                archive_art=cache_poster_reference(poster), action_qualified=False))
     return tuple(events), (start, stop)
 
 
@@ -170,7 +170,7 @@ def compact_preview(config, source, start, client, check, memo=None, *, clock=mo
             observed = clock()
             check()
             art = ArtBuilder()
-            page = lookup.window(payload, instant, SLOT, require_station=True, art=art)
+            page = lookup.display_window(payload, instant, SLOT, art=art)
             del payload
             if page.state not in _OK:
                 return None
@@ -187,7 +187,7 @@ def compact_preview(config, source, start, client, check, memo=None, *, clock=mo
             key = (event.channel, event.id, event.start)
             saved = events.get(key)
             previous = saved[0] if saved is not None else None
-            if saved is not None and previous != event:
+            if saved is not None and merge_guide_duplicate(previous, event) is None:
                 if saved[1] != fresh:
                     raise CompactPreviewConflict("compact_preview_memo_conflict")
                 return None
@@ -207,7 +207,7 @@ def compact_preview(config, source, start, client, check, memo=None, *, clock=mo
                           if refs and memo_posters < MAX_REFERENCES else "")
                 memo_posters += bool(poster)
                 preview = Event(event.id, event.channel, event.start, event.end,
-                                event.title, event.description, archive_art=poster)
+                                event.title, event.description, archive_art=poster, action_qualified=False)
             if fresh and keep:
                 slot_rows.append((event, preview))
             if previous is None:

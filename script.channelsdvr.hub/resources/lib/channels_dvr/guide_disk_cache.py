@@ -58,7 +58,8 @@ def cache_scope(config, status, channel_keys):
     if status.get('identity_verified') is not True or not isinstance(build, str) or not build:
         raise ValueError('unverified guide identity')
     identities = sorted({(x.source_id, x.channel_id) for x in channel_keys})
-    parts = (config.origin, config.namespace, build, identities)
+    # Existing station-filtered blocks must miss and be refreshed under this policy.
+    parts = (config.origin, config.namespace, build, identities, 'station-independent-display')
     return sha256(json.dumps(parts, separators=(',', ':')).encode()).hexdigest()
 
 

@@ -434,7 +434,8 @@ class SearchUI:
         # Playback (also after the consent modal) needs complete local input;
         # the typed detail/reveal path independently permits disclosed partial data.
         identity = self._target(complete=True)
-        return self._entity(identity) if isinstance(identity, ProgrammeId) else None
+        event = self._entity(identity) if isinstance(identity, ProgrammeId) else None
+        return event if event is not None and event.action_qualified else None
 
     def actionable(self):
         identity = self._target()

@@ -219,7 +219,8 @@ def command_label(w, code):
                     or not w._dvr_write_policy.allows(RECORD_CREATE)):
                 return None
             data, event = w._current_data(), w.selected_indexed_event()
-            return 'schedule_short' if (data.can_browse and not (data.loading or data.stale) and event is not None
+            return 'schedule_short' if (data.can_browse and not (data.loading or data.stale)
+                                        and event is not None and event.action_qualified
                                         and event.start > w.utc_now()) else None
         data = w._current_data()
         if view == 'Recordings' and data.can_browse and w.library.selected is not None:

@@ -640,7 +640,7 @@ class MetadataRepositoryTests(unittest.TestCase):
             self.assertEqual(snapshot.recordings.state, DataState.EMPTY)
             self.assertEqual(snapshot.jobs.state, DataState.EMPTY)
 
-    def test_station_mapping_setup_gap_is_warning_not_global_partial(self) -> None:
+    def test_blank_station_airings_display_but_do_not_qualify_for_actions(self) -> None:
         self.client.channels = ([channel(f"mapped-{i}") for i in range(5)]
                                 + [channel(f"gap-{i}", station="") for i in range(8)])
         self.client.windows = [[guide(f"mapped-{i}") for i in range(5)]
@@ -648,12 +648,16 @@ class MetadataRepositoryTests(unittest.TestCase):
         snapshot = load_metadata(self.client, time_s=NOW)
         self.assertEqual(snapshot.events.state, DataState.READY)
         self.assertEqual(len(snapshot.channels.items), 13)
-        self.assertEqual(len(snapshot.events.items), 5)
+        self.assertEqual(len(snapshot.events.items), 13)
+        self.assertEqual({e.channel.source_id for e in snapshot.events.items if not e.action_qualified},
+                         {f"gap-{i}" for i in range(8)})
         self.assertIn("guide_station_missing", snapshot.events.warnings)
         self.assertEqual(dict(snapshot.events.counts)["station_missing_rows"], 8)
         self.assertEqual(dict(snapshot.events.counts)["unqualified_airings"], 8)
+        self.assertEqual(dict(snapshot.events.counts)["display_only_events"], 8)
+        self.assertEqual(dict(snapshot.events.counts)["visible_with_suppressed_airings"], 0)
 
-    def test_omitted_station_placeholders_are_not_qualified_snapshot_coverage(self) -> None:
+    def test_omitted_station_airings_display_across_windows_without_action_qualification(self) -> None:
         inventory = ([channel(f"mapped-{i}") for i in range(5)]
                      + [channel(f"gap-{i}", station=None) for i in range(8)])
         rows: list[object] = []
@@ -679,17 +683,18 @@ class MetadataRepositoryTests(unittest.TestCase):
                 self.assertEqual(sum("Guide station unqualified" in c.groups
                                      for c in snapshot.channels.items), 8)
                 self.assertEqual(snapshot.events.state, DataState.READY)
-                self.assertEqual(len(snapshot.events.items), 10)
-                self.assertEqual({e.channel for e in snapshot.events.items},
+                self.assertEqual(len(snapshot.events.items), 26)
+                self.assertEqual({e.channel for e in snapshot.events.items if e.action_qualified},
                                  {c.key for c in snapshot.channels.items
                                   if "Guide station present" in c.groups})
                 self.assertEqual(snapshot.events.warnings, ("guide_station_unqualified",))
                 counts = dict(snapshot.events.counts)
                 for key, value in dict(rows=13, joined_rows=13, airings_seen=26,
-                                       accepted=10, station_unqualified_rows=8,
+                                       accepted=26, station_unqualified_rows=8,
                                        unqualified_airings=16).items():
                     self.assertEqual(counts[key], value * windows)
-                self.assertEqual(counts["events"], 10)
+                self.assertEqual(counts["events"], 26)
+                self.assertEqual(counts["display_only_events"], 16)
                 self.assertEqual(counts["station_missing_rows"], 0)
                 self.assertEqual(counts["completed_windows"], windows)
                 self.assertEqual(snapshot.horizon, (NOW, NOW + windows * 1800))
@@ -701,6 +706,21 @@ class MetadataRepositoryTests(unittest.TestCase):
                 self.assertNotIn("mapped-", summary)
                 self.assertNotIn("gap-", summary)
                 self.assert_counts(snapshot.events.counts)
+
+    def test_station_qualification_disagreement_never_promotes_a_duplicate(self) -> None:
+        for first_station in (True, False):
+            with self.subTest(first_station=first_station):
+                client = FakeClient()
+                client.channels = [channel(station=None)]
+                qualified = guide()
+                unqualified = guide(station=None)
+                first, second = (qualified, unqualified) if first_station else (unqualified, qualified)
+                client.windows = [[first, second], [first]]
+                snapshot = load_metadata(client, time_s=NOW, guide_windows=2)
+                self.assertEqual(snapshot.events.state, DataState.READY)
+                event, = snapshot.events.items
+                self.assertFalse(event.action_qualified)
+                self.assertEqual(dict(snapshot.events.counts)["duplicates"], 2)
 
     def test_summary_excludes_content_ids_origins_and_error_strings(self) -> None:
         self.client.windows = [[guide(title="PRIVATE_TITLE")]]
@@ -936,27 +956,42 @@ class GuideChannelQuarantineTests(unittest.TestCase):
         self.assertEqual(counts['visible_with_suppressed_airings'], 0)
         self.assertEqual(len(result.events.items), 18087)
 
-    def test_coverage_separates_missing_rows_empty_rows_and_station_exclusions(self):
+    def test_coverage_separates_missing_empty_suppressed_and_accepted_rows(self):
         from channels_dvr.live_loader import _read_details
         client = FakeClient()
         client.channels = [channel('ready-private'), channel('empty-private'), channel('absent-private'),
-                           channel('suppressed-private', station=''), channel('hidden-private', hidden=True)]
+                           channel('suppressed-private', station=''), channel('hidden-private', hidden=True),
+                           channel('display-private', station=None)]
         usable = guide('ready-private')
         suppressed = guide('suppressed-private', station='')
+        good = suppressed['Airings'][0]
+        suppressed['Airings'] = [
+            {key: value for key, value in good.items() if key != 'ProgramID'},
+            dict(good, Time='invalid'), dict(good, Duration=0), dict(good, Duration=None),
+            dict(good, Title=' '), dict(good, ProgramID=[]),
+        ]
         client.windows = [[usable, usable, dict(guide('empty-private'), Airings=[]), suppressed,
-                           guide('hidden-private')], [], [usable], []]
+                           guide('hidden-private', station=''), guide('display-private', station=None)],
+                          [], [usable], []]
         result = load_metadata(client, time_s=NOW, guide_windows=4)
+        self.assertEqual(result.events.state, DataState.READY)
         counts = dict(result.events.counts)
-        self.assertEqual((counts['lineup_entries'], counts['visible_lineup_entries']), (5, 4))
-        self.assertEqual([counts[f'window_{i}_rows'] for i in range(1, 5)], [5, 0, 1, 0])
-        self.assertEqual([counts[f'window_{i}_visible_with_rows'] for i in range(1, 5)], [3, 0, 1, 0])
+        self.assertEqual((counts['lineup_entries'], counts['visible_lineup_entries']), (6, 5))
+        self.assertEqual([counts[f'window_{i}_rows'] for i in range(1, 5)], [6, 0, 1, 0])
+        self.assertEqual([counts[f'window_{i}_visible_with_rows'] for i in range(1, 5)], [4, 0, 1, 0])
         self.assertEqual((counts['visible_with_rows'], counts['visible_with_accepted_airings'],
-                          counts['visible_with_suppressed_airings']), (3, 1, 1))
-        self.assertEqual({event.channel.source_id for event in result.events.items}, {'ready-private'})
+                          counts['visible_with_suppressed_airings'], counts['visible_without_rows']),
+                         (4, 2, 1, 1))
+        self.assertEqual(counts['missing_program_id'], 1)
+        self.assertEqual({event.channel.source_id for event in result.events.items},
+                         {'ready-private', 'display-private'})
+        self.assertEqual({event.id for event in result.events.items}, {'program'})
         details = _read_details(result, client, None)
         self.assertIn('window_2_rows=0', details)
-        self.assertIn('visible_with_rows=3', details)
-        self.assertIn('unqualified_airings=1', details)
+        self.assertIn('visible_with_rows=4', details)
+        self.assertIn('visible_without_rows=1', details)
+        self.assertIn('unqualified_airings=8', details)
+        self.assertIn('display_only_events=1', details)
         self.assertNotIn('-private', details + json.dumps(safe_snapshot_summary(result)))
 
     def test_coverage_distinguishes_empty_delivered_window_from_failed_request(self):

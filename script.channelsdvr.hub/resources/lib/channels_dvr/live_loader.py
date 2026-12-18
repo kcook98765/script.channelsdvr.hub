@@ -273,7 +273,9 @@ def _read_details(snapshot: DevelopmentSnapshot | None, client: MetadataClient |
                 ('channels', snapshot.channels, ('raw_rows', 'accepted', 'hidden', 'quarantined_channels')),
                 ('events', snapshot.events, ('completed_windows', 'requested_windows', 'delivered_windows', 'rows',
                                              'quarantined_guide_rows', 'unjoined', 'invalid_rows',
-                                             'invalid_airings', 'unqualified_airings', 'filtered',
+                                             'invalid_airings', 'missing_program_id', 'unknown_duration',
+                                             'station_missing_rows', 'station_unqualified_rows',
+                                             'unqualified_airings', 'display_only_events', 'filtered',
                                              'visible_filtered')),
                 ('recordings', snapshot.recordings, ('pages', 'complete')),
                 ('jobs', snapshot.jobs, ())):
@@ -286,7 +288,7 @@ def _read_details(snapshot: DevelopmentSnapshot | None, client: MetadataClient |
                     if type(counts.get(row_count)) is int and type(counts.get(visible_count)) is int:
                         lines.append(f'{row_count}={counts[row_count]}, {visible_count}={counts[visible_count]}')
                 lines.append(', '.join(f'{key}={counts[key]}' for key in (
-                    'visible_lineup_entries', 'visible_with_rows',
+                    'visible_lineup_entries', 'visible_with_rows', 'visible_without_rows',
                     'visible_with_accepted_airings', 'visible_with_suppressed_airings')
                     if type(counts.get(key)) is int))
             warnings = ', '.join(code for code in batch.warnings if code in _SAFE_WARNINGS

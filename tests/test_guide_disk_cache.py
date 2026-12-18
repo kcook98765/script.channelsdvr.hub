@@ -1,5 +1,7 @@
 import tempfile
 import unittest
+from hashlib import sha256
+import json
 from pathlib import Path
 from threading import Event as Signal
 from unittest.mock import patch
@@ -35,6 +37,45 @@ class RollingCacheTests(unittest.TestCase):
         self.assertEqual(refresh_one(self.store,CFG,client,START),(self.scope,START+BLOCK))
         self.assertEqual(self.store.window(self.scope,START+BLOCK,START+BLOCK+1800,channels),())
         self.assertIsNone(self.store.window('f'*64,START,START+1800,channels))
+
+    def test_legacy_station_filtered_scope_misses_then_roundtrips_read_only_airings(self):
+        from channels_dvr.guide_archive_page import ArchiveSource, read_page
+        from channels_dvr.metadata_models import public_channels
+        from test_metadata_repository import channel
+
+        client = FakeClient()
+        client.channels = [channel(station=''), channel('source-b', station=None), channel('mapped'),
+                           channel('hidden', hidden=True, station='')]
+        channels = public_channels(client.channels, CFG.namespace).items
+        ids = sorted((c.key.source_id, c.key.channel_id) for c in channels)
+        old_parts = CFG.origin, CFG.namespace, client.status['version'], ids
+        old_scope = sha256(json.dumps(old_parts, separators=(',', ':')).encode()).hexdigest()
+        self.store.publish_block(old_scope, START, [], START)
+        before = self.store.path.read_bytes()
+        source = ArchiveSource(str(self.store.path.parent), client.status['version'], channels, START)
+        self.assertIsNone(read_page(CFG, source, START, lambda: None))
+        self.assertEqual(self.store.path.read_bytes(), before)
+
+        client.windows = [[guide(start=START, station='', title='Fixture blank'),
+                           guide('source-b', start=START, station=None, title='Fixture omitted'),
+                           guide('mapped', start=START, title='Fixture mapped'),
+                           guide('hidden', start=START, station='', title='Fixture hidden')]]
+        scope, block = refresh_one(self.store, CFG, client, START, preferred=START)
+        self.assertEqual(block, START)
+        self.assertNotEqual(scope, old_scope)
+        self.assertEqual(self.store.coverage(old_scope, START), ())
+        events, _ = read_page(CFG, source, START, lambda: None)
+        self.assertEqual({(e.channel.source_id, e.id, e.title, e.action_qualified) for e in events},
+                         {('source-a', 'program', 'Fixture blank', False),
+                          ('source-b', 'program', 'Fixture omitted', False),
+                          ('mapped', 'program', 'Fixture mapped', False)})
+        new_store = GuideDiskCache(str(self.store.path.parent))
+        rows, more, coverage = new_store.search_with_coverage(scope, 'Fixture', START)
+        self.assertEqual({row[:2] for row in rows}, set(ids))
+        self.assertFalse(more)
+        self.assertEqual(coverage, 1)
+        other_config = DevelopmentConfig('http://192.0.2.2:8089', namespace=CFG.namespace)
+        self.assertIsNone(read_page(other_config, source, START, lambda: None))
 
     def test_conflicts_use_a_separate_archive_scope_without_ambiguous_rows(self):
         from test_metadata_repository import channel

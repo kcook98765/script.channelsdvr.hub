@@ -60,6 +60,8 @@ class Event:
     quality_rating: float | None = None
     facts: AiringFacts = field(default_factory=AiringFacts, compare=False, repr=False)
     archive_art: str = field(default="", compare=False, repr=False)
+    # Station eligibility only. Workers still have to requalify actions.
+    action_qualified: bool = True
 
 
 @dataclass(frozen=True)

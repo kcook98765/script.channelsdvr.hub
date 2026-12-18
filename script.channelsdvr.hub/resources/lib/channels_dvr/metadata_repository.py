@@ -271,7 +271,10 @@ def _guide(client: MetadataClient, all_channels: MetadataBatch[Channel],
 
     def finish(state):
         counts.update(events=len(events), visible_with_rows=len(delivered),
-                      visible_with_accepted_airings=len(accepted), visible_with_suppressed_airings=len(suppressed))
+                      visible_with_accepted_airings=len(accepted), visible_with_suppressed_airings=len(suppressed),
+                      display_only_events=sum(not event.action_qualified for event in events.values()))
+        if counts["delivered_windows"]:
+            counts["visible_without_rows"] = len(visible_keys) - len(delivered)
         return _batch(tuple(events.values()), state, warnings, counts)
 
     state = DataState.EMPTY
@@ -290,7 +293,7 @@ def _guide(client: MetadataClient, all_channels: MetadataBatch[Channel],
                 state = DataState.PARTIAL
             break
         coverage = dto.GuideWindowCoverage()
-        page = lookup.window(payload, start, duration=duration, require_station=True, art=art, coverage=coverage)
+        page = lookup.display_window(payload, start, duration=duration, art=art, coverage=coverage)
         present = coverage.delivered & visible_keys
         if isinstance(payload, list):
             counts["delivered_windows"] += 1
@@ -313,13 +316,14 @@ def _guide(client: MetadataClient, all_channels: MetadataBatch[Channel],
             identity = (event.channel, event.id, event.start)
             if identity in events:
                 counts["duplicates"] += 1
-                if events[identity] != event:
+                merged = dto.merge_guide_duplicate(events[identity], event)
+                if merged is None:
                     counts["conflicts"] += 1
                     _warnings(warnings, ("conflicting_event",))
                     partial = True
                     suppressed.add(event.channel)
                 else:
-                    events[identity] = dto.agree_pass_facts(events[identity], event)
+                    events[identity] = merged
             else:
                 if windows == DAY_SLOTS and len(events) == DAY_EVENT_LIMIT:
                     warnings.append("guide_day_limit")
@@ -411,7 +415,8 @@ _SAFE_WARNINGS = frozenset({
 _SAFE_COUNTS = frozenset("""
     pages raw_rows unique total complete duplicates conflicts invalid_rows
     requested_windows completed_windows delivered_windows rows events visible_filtered accepted
-    lineup_entries visible_lineup_entries visible_with_rows visible_with_accepted_airings visible_with_suppressed_airings
+    lineup_entries visible_lineup_entries visible_with_rows visible_without_rows
+    visible_with_accepted_airings visible_with_suppressed_airings display_only_events
     channels hidden filtered missing_names joined_rows rows_with_airings
     quarantined_channels quarantined_guide_rows
     airings_seen unknown_duration missing_program_id unjoined invalid_airings

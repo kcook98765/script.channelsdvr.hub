@@ -309,7 +309,8 @@ class ChannelsWindow(xbmcgui.WindowXML):
         if (self.view != 'Guide' or self._live_session is None or self._live_session.loading
                 or not self._current_data().can_browse):
             return None
-        return self.selected_indexed_event()
+        event = self.selected_indexed_event()
+        return event if event is not None and event.action_qualified else None
 
     def _initialize(self) -> None:
         self._dispatcher.fence_input()

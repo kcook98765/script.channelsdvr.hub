@@ -4,9 +4,15 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from channels_dvr.metadata_models import guide_window
+from channels_dvr.dvr_write_controls import PASS_CREATE
+from channels_dvr.metadata_models import GuideChannelLookup, guide_window
+from channels_dvr.models import Job
+from channels_dvr.normalization import DataState
 from channels_dvr.operation_storage import DB_NAME
+from channels_dvr.pass_preview import PreviewError, selected_series
+from channels_dvr.recording_commands import RecordingError
 from channels_dvr.recording_journal import PrivateJournal
+from channels_dvr.recording_worker import selected_plan
 from channels_dvr.ui_navigation import GUIDE_CONTEXT, GUIDE_MORE, command_label, execute_command
 from channels_dvr.ui_text import FALLBACK
 from test_matrix_guide_recording import GuideRecordingFixture
@@ -159,6 +165,47 @@ class StockGuideRecordingTests(GuideRecordingFixture):
         self.dialog.select.return_value = -1  # Dismiss the legacy success menu.
         self.run_command('recording.schedule')
         self.assertEqual(self.dvr.writes, [POST])
+
+    def test_stationless_series_cannot_seed_pass_or_record_even_if_fresh_guide_qualifies(self):
+        self.enabled.add(PASS_CREATE)
+        self.dvr.airing['SeriesID'] = 'SH-fixture'
+        lookup = GuideChannelLookup.from_channels(self.w.repository.channels, self.config.namespace)
+        start = self.event.start
+        arguments = self.dvr.channels, self.dvr.guide, self.config.namespace
+        self.assertEqual(selected_series(*arguments, self.event), 'SH-fixture')
+        selected_plan(*arguments, self.event, self.now, strict_source=True)
+        job = Job('instance', self.event.title, start, self.event.end, (self.event.channel,), (self.event.id,))
+        self.jobs = replace(self.jobs, items=(job,), state=DataState.READY)
+        for omitted in (False, True):
+            with self.subTest(omitted=omitted):
+                fresh = self.dvr.guide[0]
+                fields = dict(fresh['Channel'], Station='')
+                if omitted:
+                    del fields['Station']
+                raw = [dict(fresh, Channel=fields)]
+                self.selected, = lookup.display_window(raw, start).items
+                self.assertFalse(self.selected.action_qualified)
+                self.assertEqual(self.selected.facts.kind, 'series')
+                self.assertIsNone(command_label(self.w, 'guide.record'))
+                self.assertIsNone(command_label(self.w, 'guide.pass_check'))
+                self.assertIsNone(command_label(self.w, 'recording.schedule'))
+                self.assertIsNone(self.ui.preview._selection())
+                self.assertFalse(self.ui.pane_action(self.selected).enabled)
+                self.assertFalse(execute_command(self.w, self.modal.gui, 'guide.record'))
+                self.assertFalse(execute_command(self.w, self.modal.gui, 'recording.schedule'))
+                self.ui.request_pane()
+                self.ui.request(schedule=True)
+                for payload, event in ((raw, self.event), (self.dvr.guide, self.selected)):
+                    with self.assertRaises(PreviewError):
+                        selected_series(self.dvr.channels, payload, self.config.namespace, event)
+                    with self.assertRaises(RecordingError):
+                        selected_plan(self.dvr.channels, payload, self.config.namespace, event, self.now)
+                self.assertTrue(self.worker.submit('prepare', event=self.selected))
+                self.settle()
+                self.assertEqual(self.worker.poll().error, 'invalid_airing')
+        self.assertEqual(self.dvr.calls, [])
+        self.journal.save.assert_not_called()
+        self.dialog.yesno.assert_not_called()
 
     def test_failed_confirmation_token_cannot_be_reused(self):
         def run(operation, **kwargs):
