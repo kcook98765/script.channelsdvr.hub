@@ -228,7 +228,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
                 self._guide_input.publish_grid()
         if not self._closed:
             self._guide_input.picker.open_pending()
-        # Paint only after onInit has bound the native controls.
+        # Wait for onInit before painting.
         if not self.initialized:
             return
         if not self._closed:
@@ -250,7 +250,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
             if self._status_tick is None or now - self._status_tick >= 1:
                 if self.view == 'Search':
                     search_publication = self._search_ui.publication
-                    self._search_ui.page()
+                    self._search_ui.tick()
                     if search_publication is not self._search_ui.publication:
                         self.render()
                 elif self.view == 'Guide':
@@ -282,6 +282,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
         self._closed = True
         self._dvr_write_policy.revoke()
         self._dashboard_ui.close()
+        self._search_ui.close()
         self._playback_ui.close()
         self._artwork_ui.close()
         self._guide_input.match.close()

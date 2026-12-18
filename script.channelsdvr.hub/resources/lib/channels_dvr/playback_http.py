@@ -202,6 +202,7 @@ class PlaybackMetadataClient:
         require(type(selection.resume) is bool and type(selection.partial) is bool
                 and (not selection.partial or selection.kind == 'recording' and not selection.resume))
         version = self.status()
+        require(selection.expected_build is None or selection.expected_build == version)
         start_offset = 0
         resolved_label = None
         live_scope = None

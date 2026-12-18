@@ -4014,3 +4014,51 @@ msgstr ""
 msgctxt "#31916"
 msgid "Refresh listings to browse other pages"
 msgstr ""
+
+msgctxt "#31920"
+msgid "Refresh index"
+msgstr ""
+
+msgctxt "#31922"
+msgid "Indexed {count} of {total} recordings"
+msgstr ""
+
+msgctxt "#31923"
+msgid "Indexed {count} recordings"
+msgstr ""
+
+msgctxt "#31924"
+msgid "Indexing recordings…"
+msgstr ""
+
+msgctxt "#31925"
+msgid "Index limit reached"
+msgstr ""
+
+msgctxt "#31926"
+msgid "Library changed; refresh"
+msgstr ""
+
+msgctxt "#31927"
+msgid "Index unavailable"
+msgstr ""
+
+msgctxt "#31928"
+msgid "Index incomplete"
+msgstr ""
+
+msgctxt "#31929"
+msgid "Showing older results"
+msgstr ""
+
+msgctxt "#31930"
+msgid "Narrow search for more matches"
+msgstr ""
+
+msgctxt "#31931"
+msgid "Local recordings index, not live DVR data"
+msgstr ""
+
+msgctxt "#31932"
+msgid "Search limited to current page"
+msgstr ""

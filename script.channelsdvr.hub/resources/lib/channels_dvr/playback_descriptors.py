@@ -62,6 +62,7 @@ class PlaybackSelection:
     title: str = field(compare=False)
     resume: bool = False
     partial: bool = False
+    expected_build: str | None = None
 
 
 @dataclass(frozen=True)

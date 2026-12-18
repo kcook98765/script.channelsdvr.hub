@@ -77,10 +77,25 @@ class PlaybackUI:
     def selection(self, *, rebind=True):
         w = self.window
         w._dispatcher.assert_owner()
-        if w.view in ('Guide', 'Search') and getattr(w._guide_runtime, 'cached_display', False):
-            return None
         config = self._source() if rebind else self._config()
         if config is None:
+            return None
+        if w.view == 'Search':
+            indexed = w._search_ui.indexed_recording()
+            if indexed is not None:
+                record, _ = indexed
+                binding = w._search_ui.record_index.current()
+                if (binding is None or record.namespace != config.namespace or type(record.progress_program) is not str
+                        or not record.progress_program.strip()):
+                    return None
+                try:
+                    identity = LibraryRecording.selected(record)
+                except PlaybackError:
+                    return None
+                return PlaybackSelection('recording', identity, self._epoch,
+                    display_text(record.title, 512, w.strings) or w.t('untitled'),
+                    partial=True, expected_build=binding[2])
+        if w.view in ('Guide', 'Search') and getattr(w._guide_runtime, 'cached_display', False):
             return None
         data = w._current_data()
         if (not data.can_browse or data.loading or data.updated_at is None
@@ -129,7 +144,10 @@ class PlaybackUI:
     def menu_label(self):
         # A view label is presentation, not selection/connection admission.
         self.window._dispatcher.assert_owner()
-        return 'play_live' if self.window.view in ('Guide', 'Search') else 'play_recording'
+        w = self.window
+        if w.view == 'Search' and w._search_ui.indexed_recording() is not None:
+            return 'play_recording'
+        return 'play_live' if w.view in ('Guide', 'Search') else 'play_recording'
 
     def _preference(self, key):
         try:
@@ -158,7 +176,16 @@ class PlaybackUI:
             self.state = 'selection_unavailable'
             gui.Dialog().ok(self.window.t('playback'), self.window.t('play_read_hint_required'))
             return
-        self._submit(replace(selection, resume=resume), self.window._current_data().items)
+        receipt = self._playback_receipt(selection)
+        if receipt is not None:
+            self._submit(replace(selection, resume=resume), receipt)
+
+    def _playback_receipt(self, selection):
+        w = self.window
+        if w.view == 'Search' and selection.kind == 'recording':
+            indexed = w._search_ui.indexed_recording()
+            return indexed[1] if indexed is not None else None
+        return w._current_data().items
 
     def _submit(self, selection, items):
         if self.worker is None:
@@ -196,8 +223,7 @@ class PlaybackUI:
         if (current != replace(selection, resume=False) or not w._dispatcher.playback_input_current(context[2])
                 or w.view != context[0]):
             return False
-        data = w._current_data()
-        if data.items is not context[1]:
+        if self._playback_receipt(selection) is not context[1]:
             return False
         return w._owns_playback_foreground()
 
@@ -360,7 +386,7 @@ class PlaybackUI:
                     from .playback_native import NativePlayer
                     factory = NativePlayer
                 # A selected past/future programme image is NOT live station art.
-                artwork = getattr(w, '_artwork_ui', None) if selection.kind == 'recording' else None
+                artwork = getattr(w, '_artwork_ui', None) if selection.kind == 'recording' and w.view == 'Recordings' else None
                 reference = artwork.ready() if artwork is not None else None
                 if reference:
                     descriptor = replace(descriptor, art=(('thumb', reference),))

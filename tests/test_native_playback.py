@@ -313,6 +313,13 @@ class MetadataTransport(unittest.TestCase):
                     PlaybackMetadataClient(CONFIG, opener=opener).prepare(selected, 'a')
                 self.assertEqual(len(opener.requests), 3)
 
+    def test_indexed_play_does_not_follow_a_changed_dvr_build(self):
+        chosen = replace(selection(), partial=True, expected_build='2026.10.23.1200')
+        opener = Opener([status()])
+        with self.assertRaises(PlaybackError):
+            PlaybackMetadataClient(CONFIG, opener=opener).prepare(chosen, 'a')
+        self.assertEqual([url for url, _, _ in opener.requests], [ORIGIN + '/status'])
+
     def test_partial_resume_refused_without_metadata_reads(self):
         opener = Opener([])
         with self.assertRaises(PlaybackError):

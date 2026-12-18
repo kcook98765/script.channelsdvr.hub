@@ -1,4 +1,4 @@
-"""Owner-only Search adapter. It observes local publications, never requests one."""
+"""Owner-only Search adapter; recordings also support an explicit local index."""
 
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ from .search_projection import (MAX_LISTING_RECORDS, GuideScope, GuideSnapshot, 
                                 ListingCoverage, PassEntry, PassId, ProgrammeId, RecordingId,
                                 ScheduledId, SearchCategory, SearchHit, project_search)
 from .session import Presentation
+from .ui_recording_index import RecordingIndexUI
 from .ui_menu import command, group_label, select
 from .ui_modal import dialog_for, modal_input
 from .ui_routes import ScheduledReveal, SearchReturn, enter, route_fence
@@ -28,6 +29,7 @@ TABS = dict(zip(range(220, 225), TAB_COMMANDS))
 LABELS = {**{code: CATEGORIES[category] for code, category in TAB_COMMANDS.items()},
     'search.tab.scheduled': 'scheduled',  # Full category name remains in heading and Coverage.
     'search.programmes': 'search_programmes', 'search.context': 'search', 'search.query': 'search',
+    'search.record_index_refresh': 'record_index_refresh',
     'search.clear': 'search_clear', 'search.reveal': 'show_in_guide', 'search.coverage': 'search_coverage',
 }
 
@@ -55,6 +57,7 @@ class SearchUI:
         self._scheduled_current: bool | None = None
         self._selection_scope: tuple | None = None
         self._guide_anchor: ProgrammeId | None = None
+        self.record_index = RecordingIndexUI(window)
         self.invalidate()
 
     def invalidate(self):
@@ -63,9 +66,14 @@ class SearchUI:
         self._hits: tuple[SearchHit, ...] = ()
         self._rows: tuple[Row, ...] = ()
         self._empty = {}
+        self._shown_record_index = None
         self.publication = object()
 
+    def close(self):
+        self.record_index.close()
+
     def reset(self):
+        self.close()
         self.category = SearchCategory.ALL
         self._source = None
         self._guide_anchor = self._selection_scope = None
@@ -144,13 +152,15 @@ class SearchUI:
         live = w._live_session
         product = w.guide.current_product
         warnings = getattr(live, 'snapshot_warning_codes', ())
+        index_result = self.record_index.active()
         key = (normalize_query(w.search_query), self.category, admitted is not None, self._serial,
                getattr(live, '_generation', None), getattr(live, '_catalog_epoch', None),
                getattr(w.data_session, '_revision', None), w._guide_runtime.revision,
                w._guide_runtime.error, w._guide_runtime._mode is not None,
                w.guide.group, w.repository.horizon, id(w.guide.channels),
                product.source.ticket if product is not None else None, id(w.library.search_records),
-               tuple(warnings), tuple(_signature(item) for item in data))
+               tuple(warnings), tuple(_signature(item) for item in data), id(index_result),
+               self.record_index.requested(), self.record_index.failed)
         if self._page is not None and key == self._key:
             return self._page
         pending = w._guide_runtime._mode
@@ -170,6 +180,14 @@ class SearchUI:
                         or 'offset_scan_not_snapshot_consistent' in warnings,
                         capped=bool({'files_page_limit', 'files_time_limit'}.intersection(warnings)),
                         loading=records is None and recordings.updated_at is not None))
+            if index_result is not None and (index_result.indexed or index_result.complete):
+                listing_recordings = Listing(index_result.items, ListingCoverage(
+                    loading=index_result.building, stale=index_result.stale,
+                    partial=not index_result.complete,
+                    unavailable=index_result.status in ('changed', 'unavailable'),
+                    capped=index_result.limited))
+            else:
+                index_result = None
             listing_jobs = Listing(jobs.items if jobs.updated_at is not None else None, _health(jobs))
             entries = (tuple(PassEntry(row.key, row.name) for row in islice(passes.items, MAX_LISTING_RECORDS))
                        if passes.updated_at is not None else None)
@@ -188,7 +206,9 @@ class SearchUI:
         rows, hits = [], []
         for group in page.groups:
             snapshot = snapshots[group.category]
-            empty[group.category] = (snapshot == () or (isinstance(snapshot, GuideSnapshot)
+            index_category = index_result is not None and group.category is SearchCategory.RECORDINGS
+            empty[group.category] = ((index_result.complete and index_result.indexed == 0) if index_category else
+                snapshot == () or (isinstance(snapshot, GuideSnapshot)
                 and not group.hits and not group.coverage.capped and not snapshot.index.coverage_partial
                 and not snapshot.index.has_programmes(snapshot.scope.channels, snapshot.scope.horizon)))
             for hit in group.hits:
@@ -221,13 +241,24 @@ class SearchUI:
         pos = min(w.positions.get('Search', 0), max(0, len(hits)-1))
         pos = next((i for i, hit in enumerate(hits) if hit.id == match), pos)
         w.positions['Search'] = pos
-        w.search_selection = hits[pos].id if hits else None
+        if self.record_index.requested():
+            # Async publications do not select a different row. The position
+            # is only a visual cursor; OK or directional navigation selects.
+            w.search_selection = match if any(hit.id == match for hit in hits) else None
+        else:
+            w.search_selection = hits[pos].id if hits else None
+        self._shown_record_index = index_result
         self._page, self._key, self._rows, self._hits = page, key, tuple(rows), tuple(hits)
         self._empty = empty
         self.publication = object()
         if w.view == 'Search':
             w._paint_pending = True  # Revalidation may discover change before the idle status tick.
         return page
+
+    def tick(self):
+        if self.record_index.poll():
+            self.invalidate()
+        return self.page()
 
     def rows(self):
         self.page()
@@ -237,6 +268,22 @@ class SearchUI:
         if self.w._live_session is None or not data.items:
             return data.items
         return self.w.library.search_records_for(data.items)
+
+    def index_can_select(self):
+        self.page()
+        return self.record_index.requested() and bool(self._hits)
+
+    def indexed_recording(self):
+        self.page()
+        identity = self.w.search_selection
+        result = self._shown_record_index
+        if result is None or not isinstance(identity, RecordingId):
+            return None
+        if self._page.find(identity) is None:
+            return None
+        key = identity.namespace, identity.provenance, identity.recording_id
+        matches = [row for row in result.items if recording_key(row) == key]
+        return (matches[0], result) if len(matches) == 1 else None
 
     def _scheduled_observation(self, admitted, data):
         w, live = self.w, self.w._live_session
@@ -312,7 +359,8 @@ class SearchUI:
 
     def paint_status(self):
         page = self.page()
-        self.w._label(114, '  •  '.join(self._coverage(page, compact=True)))
+        self.w._label(114, self.record_index.status()
+                      or '  •  '.join(self._coverage(page, compact=True)))
 
     def render(self):
         w, page = self.w, self.page()
@@ -330,11 +378,16 @@ class SearchUI:
         else:
             status = 'search_coverage'
         w._label(113, w.t(status, position=selected + 1, count=len(self._rows)))
-        w._label(115, w.t('search_local') + (' | ' + w.t('demo_footer') if w.demo_allowed() else ''))
+        scope = ('record_index_local' if self._shown_record_index is not None else
+                 'record_index_page' if self.record_index.requested() else 'search_local')
+        w._label(115, w.t(scope) + (' | ' + w.t('demo_footer') if w.demo_allowed() else ''))
         self.paint_status()
 
     def _target(self, *, complete=False):
         w, page = self.w, self.page()
+        if self._shown_record_index is not None:
+            indexed = self.indexed_recording()
+            return w.search_selection if indexed is not None and not complete else None
         for group in page.groups:
             health = group.coverage
             if (not group.has_snapshot or health.loading or health.stale or health.unavailable
@@ -365,6 +418,9 @@ class SearchUI:
                 event = next((event for event, _ in records if airing_key(event) == airing_lookup), None)
             return w.selected_indexed_event(event) if event is not None else None
         if isinstance(identity, RecordingId):
+            if self._shown_record_index is not None:
+                indexed = self.indexed_recording()
+                return indexed[0] if indexed is not None else None
             records = self._records(admitted.recordings()) or ()
             recording_lookup = identity.namespace, identity.provenance, identity.recording_id
             return next((r for r in islice(records, MAX_LISTING_RECORDS) if recording_key(r) == recording_lookup), None)
@@ -434,6 +490,8 @@ class SearchUI:
 
     def details(self, gui, allow_reveal, origin):
         w = self.w
+        if self.w.search_selection is None and self.index_can_select():
+            self.select(self.w.positions.get('Search', 0))
         identity = self._target()
         entity = self._entity(identity)
         dialog = dialog_for(w, gui)
@@ -474,16 +532,29 @@ class SearchUI:
         if code == 'search.reveal':
             self.reveal(gui, origin)
             return
+        if code == 'search.record_index_refresh':
+            with modal_input(w):
+                if self.record_index.request(refresh=True):
+                    w.search_selection = None
+                    self.invalidate()
+                    route_fence(w, guide=False)
+                    w.render()
+                    w._chrome.initialize_focus(origin)
+            return
         if code == 'search.coverage':
             page = self.page()
-            dialog_for(w, gui).textviewer(w.t('search_coverage'), '\n'.join(
-                (w.t('search_local'), self._scope_label(page), *self._coverage(page))))
+            index_status = self.record_index.status()
+            scope = ('record_index_local' if self._shown_record_index is not None else
+                     'record_index_page' if index_status else 'search_local')
+            dialog_for(w, gui).textviewer(w.t('search_coverage'), '\n'.join(filter(None,
+                (w.t(scope), index_status, self._scope_label(page), *self._coverage(page)))))
             return
         if code in TAB_COMMANDS:
             category = TAB_COMMANDS[code]
             if category is not self.category:
                 with modal_input(w):
                     self.set_category(category)
+                    self.record_index.request()
                     route_fence(w, guide=False)
                     w.render()
                     w._chrome.initialize_focus(origin)
@@ -499,13 +570,16 @@ class SearchUI:
             return
         with modal_input(w):
             w._set_search_query(value)
+            if self.record_index.request():
+                w.search_selection = None
+                self.invalidate()
             if receipt is not None:
                 w._hub_session.remember_search_term(receipt, value)
             route_fence(w, guide=False)
             w.render()
             # A successful explicit search should hand the remote to the results;
             # with no actionable result, keep it on Search instead of Coverage.
-            preferred = (100 if self.actionable() else 306) if code == 'search.query' else 306
+            preferred = (100 if self.actionable() and not self.record_index.requested() else 306)
             w._chrome.initialize_focus(preferred)
 
     def _query(self, gui):

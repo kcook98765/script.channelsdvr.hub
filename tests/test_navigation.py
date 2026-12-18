@@ -3342,6 +3342,102 @@ class NavigationTests(unittest.TestCase):
         w._dvr._factory = self.forbidden('pass request from Search')
         return repo
 
+    def indexed_search_fixture(self):
+        w = self.w
+        worker, player, start = self.playback_fixture()
+        live, config = w._live_session, w._development_config
+        live.actual_version = '2026.10.24.0621'
+        w._recording_ui._programme_profile = lambda: '/tmp/kodi-hub-index-fixture'
+        index = Mock(request=Mock(return_value=True), poll=Mock(return_value=None))
+        w._search_ui.record_index.factory = Mock(return_value=index)
+
+        # Use the user-visible Recordings Search action and normal text dialog.
+        self.click(303)
+        self.assertEqual(w.view, 'Search')
+        self.assertEqual(w._search_ui.category, SearchCategory.RECORDINGS)
+        self.dialog.input.return_value = 'Archive Compass'
+        self.click(306)
+        self.assertEqual(w.search_query, 'Archive Compass')
+        index.request.assert_called_once_with(config, live.actual_version, 'Archive Compass', refresh=False)
+        self.assertEqual(w.getFocusId(), 306)
+        row = replace(w.repository.recordings[0], id='archive-5250', title='Archive Compass',
+                      namespace=config.namespace, progress_program='archive-program')
+        result = SimpleNamespace(query='archive compass', indexed=5251, total=9000, building=True,
+                                 complete=False, stale=False, limited=False, truncated=False,
+                                 status='building', items=(row,))
+        return index, result, worker, player, start
+
+    def publish_recording_index(self, index, result):
+        prior_focus = self.w.getFocusId()
+        index.poll.return_value = result
+        self.w._status_tick = None
+        self.w.process_pending()
+        index.poll.return_value = None
+        self.assertEqual(self.w.getFocusId(), prior_focus)
+
+    def test_recordings_index_ui_async_play_details_without_resume_or_focus_jump(self):
+        w = self.w
+        index, result, worker, _, start = self.indexed_search_fixture()
+        self.assertIn('Indexing recordings', w.controls[114].properties['setLabel'][0])
+        self.assertNotIn(result.items[0], w.repository.recordings)
+        self.publish_recording_index(index, result)
+        self.assertIn('5251 of 9000', w.controls[114].properties['setLabel'][0])
+        self.assertIn('Indexing', w.controls[114].properties['setLabel'][0])
+        self.assertIn('Local recordings index', w.controls[115].properties['setLabel'][0])
+        self.assertIsNone(w.search_selection)
+        self.assertIsNone(w._chrome.capture(301))
+        self.click(100)
+        self.assertIn('Archive Compass', self.dialog.textviewer.call_args.args[0])
+        self.assertIsNone(command_label(w, 'playback.resume'))
+        self.assertIsNone(command_label(w, 'search.reveal'))
+        self.assertEqual(w._chrome.capture(301).command, 'playback.play')
+        self.click(301)
+        selection = worker.submit.call_args.args[0]
+        self.assertTrue(selection.partial)
+        self.assertEqual(selection.identity.file_id, 'archive-5250')
+        self.assertEqual(selection.expected_build, w._live_session.actual_version)
+        self.assertFalse(selection.resume)
+        descriptor = self.prepare_playback_result(worker)
+        w.process_pending()
+        start.assert_called_once_with(descriptor)
+
+    def test_recordings_index_discards_stale_wrong_query_and_invalidates_preparing_play(self):
+        w = self.w
+        index, result, worker, _, start = self.indexed_search_fixture()
+        self.publish_recording_index(index, SimpleNamespace(**dict(vars(result), query='not our query')))
+        self.assertFalse(self.hits('row'))
+        self.publish_recording_index(index, result)
+        self.click(100)
+        self.click(301)
+        # A later publication for this query is a different receipt even if
+        # the same recording ID is still present. It revokes pending handoff.
+        newer = SimpleNamespace(**dict(vars(result), indexed=9000, building=False, complete=True, status='ready'))
+        self.prepare_playback_result(worker)
+        self.publish_recording_index(index, newer)
+        start.assert_not_called()
+        self.click(308)
+        self.assertTrue(index.request.call_args.kwargs['refresh'])
+        self.assertIsNone(w.search_selection)
+        self.assertIsNone(w._chrome.capture(301))
+
+    def test_index_is_opt_in_recordings_only_and_can_report_a_healthy_no_match(self):
+        w = self.w
+        index, result, _, _, _ = self.indexed_search_fixture()
+        self.click(220)  # All categories deliberately keep the existing local scope.
+        self.assertEqual(w._search_ui.category, SearchCategory.ALL)
+        index.request.assert_called_once()
+        self.assertNotIn('recordings index', w.controls[115].properties['setLabel'][0])
+        self.click(222)
+        self.assertEqual(w._search_ui.category, SearchCategory.RECORDINGS)
+        done = SimpleNamespace(**dict(vars(result), indexed=9000, building=False, complete=True,
+                                      status='ready', items=()))
+        self.publish_recording_index(index, done)
+        self.assertFalse(self.hits('row'))
+        self.assertIn('9000 of 9000', w.controls[114].properties['setLabel'][0])
+        self.assertIn('No', w.controls[113].properties['setLabel'][0])
+        w._reset_search()
+        index.close.assert_called_once()
+
     def test_blank_search_enters_keyboard_directly_and_empty_results_keep_search_focused(self):
         w = self.w
         self.click(204)
