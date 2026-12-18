@@ -8,6 +8,7 @@
 !/tests/
 /tests/*
 !/tests/test_data.py
+!/tests/test_display_text.py
 !/tests/test_guide.py
 !/tests/test_guide_channel_picker.py
 !/tests/test_search.py
