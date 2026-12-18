@@ -18,15 +18,21 @@
   in-flight page result obsolete. Read-only pagination does not change any
   recordings on the DVR.
 - A partial list says how many recordings were validated; the server total
-  appears only when confirmed by the pages read. Partial results are for
-  browsing. Playback and resume keep their existing qualification rules.
+  appears only when confirmed by the pages read. Play from beginning can
+  use an eligible item on a partial page after fresh DVR verification of
+  the exact file ID, programme and recording source. If the server does not
+  supply that proof within the read limits, Hub does not start playback.
+  Continue Watching, Resume, and DVR writes keep their existing rules.
   An incomplete refresh does not replace a previous complete list.
 - Channels offset paging does not promise an atomic snapshot. Pagination
   rejects duplicate IDs in its reply or overlap, inconsistent totals, build
-  changes or shifted head/tail anchors;
-  it cannot detect every concurrent change in an unscanned range. Artwork or
-  resume positions for any added rows may be unavailable until a regular
-  complete refresh; continuation does not perform a new progress join.
+  changes or shifted head/tail anchors. It cannot detect every concurrent
+  change in an unscanned range. Continue Watching does not perform a new
+  progress join for each page; artwork is shown only when verified.
+- Play on a partial page prefers a source-filtered show lookup where
+  supported, or other bounded, specifically qualified recording metadata.
+  A single show or a movie-only collection can still exceed the provider
+  response limits if its exact item does not report the recording source.
 - Recordings metadata stays in Hub memory. There is no disk cache for recording
   titles, artwork references or other metadata. A disk cache would need a
   separate plan for DVR/installation identity, stale reads, bounded storage
