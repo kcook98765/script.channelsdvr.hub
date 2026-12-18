@@ -87,9 +87,7 @@ def command_label(w, code):
     if code == 'dvr.cancel_recording':
         return label if view == 'DVR' and w._recording_ui.scheduled_cancel_job() is not None else None
     if code == 'dvr.new_pass':
-        from .pass_write_permissions import CREATE
-        return label if (view == 'DVR' and w._dvr.passes and not w._dvr.child
-                         and w._dvr.config() is not None and w.dvr_write_allowed(CREATE)) else None
+        return label if w._dvr.can_create() else None
     if code in ('dvr.manage', 'dvr.advanced', 'dvr.edit_pass'):
         if view != 'DVR' or not w._dvr.passes or w._dvr.child:
             return None
@@ -372,8 +370,9 @@ def _execute_workflow(w, gui, selected, origin):
         from .dvr_health import show
         show(w, gui)
     elif selected == 'connection.diagnostics':
-        from .build_status_ui import status_text
-        body = '\n\n'.join((status_text(w), w._artwork_ui.diagnostic_text(), w._playback_ui.diagnostic_text()))
+        from .build_status_ui import read_details, status_text
+        body = '\n\n'.join(filter(None, (status_text(w), read_details(w), w._artwork_ui.diagnostic_text(),
+                                         w._playback_ui.diagnostic_text())))
         dialog_for(w, gui).textviewer(w.t('connection_diagnostics'), body)
     elif selected == 'settings.preferences':
         settings(w)
@@ -391,7 +390,7 @@ def _execute_workflow(w, gui, selected, origin):
         developer_menu(w, gui)
     elif selected == 'dvr.new_pass':
         if command_label(w, selected) is not None:
-            w._series_manager(gui).new_scoped()
+            w._dvr.request(w._series_manager(gui), create=True, origin=origin)
     elif selected == 'dvr.advanced':
         w._dvr.show(dialog_for(w, gui), advanced=True)
     elif selected == 'dvr.cancel_recording':
@@ -400,7 +399,9 @@ def _execute_workflow(w, gui, selected, origin):
         if selected == 'dvr.status' and w._recording_ui._current_config() is None:
             dialog_for(w, gui).ok(w.t('dvr_series_status'), w.t('connect_first'))
         else:
-            w._dvr.request(w._series_manager(gui), status=selected == 'dvr.status', edit=selected == 'dvr.edit_pass')
+            edit = selected == 'dvr.edit_pass'
+            w._dvr.request(w._series_manager(gui), status=selected == 'dvr.status', edit=edit,
+                           origin=origin if edit else None)
     elif selected == 'playback.resume':
         w._playback_ui.request(ModalGui(w, gui), resume=True)
     elif selected == 'playback.play':
@@ -481,7 +482,7 @@ def settings(w):
 
 
 def execute_connection(w, gui, selected):
-    from .build_status_ui import status_text
+    from .build_status_ui import read_details, status_text
     if selected == 'connection.configure':
         w._configure_development()
     elif selected == 'connection.connect':
@@ -526,9 +527,9 @@ def execute_connection(w, gui, selected):
             body += '\n\n' + artwork.diagnostic_text()
         body += '\n\n' + w._playback_ui.diagnostic_text()
         from .pass_ui import _programme_scope
+        body = '\n\n'.join(filter(None, (body, read_details(w), status_text(w), w.t('disconnect_help'))))
         _programme_scope(w.path, w.t('connection_status'),
-                          body + '\n\n' + status_text(w) + '\n\n' + w.t('disconnect_help'), w.strings,
-                          modal_owner=w)
+                          body, w.strings, modal_owner=w)
     elif selected == 'connection.disconnect':
         # Explicit connection action only. Demo never alters this saved preference.
         if w._addon is not None and not w._save_development(enabled=False):

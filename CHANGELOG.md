@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.5 Alpha
+
+- Keep a verified first Recordings scan if Guide is incomplete. Show separate redacted read outcomes in Connection diagnostics. The exact cause of the forum reporter's Guide failure is unknown.
+- Add opt-in Direct file playback for eligible finished recordings on a Linux POSIX mount. Streaming remains the default, and Kodi handles any adjacent `.edl` file.
+- Explain unavailable Pass Studio review, reject duplicate conditions, and restore the originating Passes control after a verified result when it still applies. Matrix Passes remains read-only.
+- Restore the matching Play or Watch action on return from fullscreen playback.
+
 ## 0.4.4 Alpha
 
 - Keep verified Continue Watching entries when unrelated metadata is malformed, show saved time in poster layouts, and withdraw expired entries. Resume verifies that the selected recording and programme still match.

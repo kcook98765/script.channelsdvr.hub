@@ -212,6 +212,9 @@ class ChannelsWindow(xbmcgui.WindowXML):
             elif not self._owns_input():
                 continue
             else:
+                self._chrome.playback_return = None
+                if self.view == 'DVR':
+                    self._dvr.note_input()
                 self._guide_runtime.note_input()
                 previous = self._hub_session.input_state()
                 if kind == 'guide_direction':
@@ -367,9 +370,9 @@ class ChannelsWindow(xbmcgui.WindowXML):
     def get_setting(self, key: str) -> str | bool:
         toggles = ('development_metadata_enabled', 'ShowDeveloperTools',
                    'playback_start_windowed', 'guide_local_library_match', 'hub_header_clock', 'hub_header_temperature', 'guide_match_sources', *WRITE_KEYS)
-        if key not in (*toggles, 'server_origin', 'server_expected_version',
-                       'dashboard_refresh_minutes', 'guide_refresh_hours', 'guide_cache_days', 'hub_startup_view', 'hub_channel_preferences',
-                       'hub_theme', 'hub_guide_source', 'hub_guide_origin_labels'):
+        if key not in (*toggles, 'server_origin', 'server_expected_version', 'recording_playback_method',
+                       'recordings_root', 'dashboard_refresh_minutes', 'guide_refresh_hours', 'guide_cache_days',
+                       'hub_startup_view', 'hub_channel_preferences', 'hub_theme', 'hub_guide_source', 'hub_guide_origin_labels'):
             raise ValueError("Unknown owned setting")
         if self._addon is None:
             return key in ('hub_header_clock', 'guide_match_sources') if key in toggles else ""
@@ -774,6 +777,8 @@ class ChannelsWindow(xbmcgui.WindowXML):
                 paint_source_notice(self)
             self._chrome.render(xbmcgui, tuple(self._hit_plan))
             self._render_memo.finish(self, xbmcgui)
+            if self.view == 'DVR':
+                self._dvr.restore_focus()
             self._guide_input.after_render(retained)
             self._paint_pending = False
         finally:

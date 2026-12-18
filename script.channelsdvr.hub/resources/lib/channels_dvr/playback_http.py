@@ -145,13 +145,14 @@ class PlaybackMetadataClient:
             raise PlaybackError('unsupported_build')
         return value['version']
 
-    def prepare(self, selection, attempt):
+    def prepare(self, selection, attempt, *, include_recording_path=False):
         require(selection.identity.namespace == self.config.namespace)
         version = self.status()
         start_offset = 0
         require(type(selection.resume) is bool)
         resolved_label = None
         live_scope = None
+        recording_path = None
         if selection.kind == 'recording':
             require(type(selection.identity) is LibraryRecording)
             file = self._get('/dvr/files/' + component(selection.identity.file_id) + '?raw=false')
@@ -160,6 +161,8 @@ class PlaybackMetadataClient:
             url = media_url(self.origin, '/dvr/files/' + component(selection.identity.file_id) + '/hls')
             if selection.resume:
                 start_offset = resume_position(episode, file, selection.identity)
+            if include_recording_path is True and type(file.get('Path')) is str:
+                recording_path = file['Path']
             mime, pinned = 'application/vnd.apple.mpegurl', False
         else:
             require(selection.kind == 'live' and not selection.resume)
@@ -179,4 +182,5 @@ class PlaybackMetadataClient:
                      if type(selection.identity) is LibraryRecording else None)
         return PlaybackDescriptor(selection, url, mime, attempt, self.clock(), source_pinned=pinned,
                                   recording=qualified, resolved_label=resolved_label, live_scope=live_scope,
-                                  start_from_beginning=start_offset == 0, start_offset=start_offset)
+                                  start_from_beginning=start_offset == 0, start_offset=start_offset,
+                                  recording_path=recording_path)

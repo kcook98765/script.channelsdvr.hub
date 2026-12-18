@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<addon id="script.channelsdvr.hub" name="Channels DVR Hub" version="0.4.4" provider-name="kcook98765">
+<addon id="script.channelsdvr.hub" name="Channels DVR Hub" version="0.4.5" provider-name="kcook98765">
   <requires>
     <import addon="xbmc.python" version="3.0.0"/>
   </requires>
@@ -18,6 +18,6 @@
       <screenshot>resources/screenshots/theme-preview.png</screenshot>
       <screenshot>resources/screenshots/passes.png</screenshot>
     </assets>
-    <news>0.3.20 Alpha adds remote number channel search, taller Guide rows, improved title matching, and stored critic ratings for verified Kodi movie matches.</news>
+    <news>0.4.5 Alpha retains verified recordings when the first Guide read is incomplete, adds opt-in Direct file playback, and improves Pass Studio review and playback return focus.</news>
   </extension>
 </addon>

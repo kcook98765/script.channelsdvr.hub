@@ -2239,6 +2239,14 @@ msgctxt "#30987"
 msgid "Intent cleared; not sent."
 msgstr ""
 
+msgctxt "#30998"
+msgid "Pass review unavailable. Check the DVR connection and refresh DVR data in Settings."
+msgstr ""
+
+msgctxt "#30999"
+msgid "Pass Studio is read-only on this DVR build. Use the Channels web pass editor."
+msgstr ""
+
 msgctxt "#30988"
 msgid "Scheduled recordings"
 msgstr ""
@@ -2325,6 +2333,34 @@ msgstr ""
 
 msgctxt "#30717"
 msgid "Channels has no usable resume position for this recording. Nothing started. Choose Play to start from the beginning."
+msgstr ""
+
+msgctxt "#30718"
+msgid "Recording playback method"
+msgstr ""
+
+msgctxt "#30719"
+msgid "Streaming is the default. Choose Direct file after setting up a recordings mount on this device."
+msgstr ""
+
+msgctxt "#30720"
+msgid "Streaming"
+msgstr ""
+
+msgctxt "#30721"
+msgid "Direct file"
+msgstr ""
+
+msgctxt "#30722"
+msgid "Recordings root"
+msgstr ""
+
+msgctxt "#30723"
+msgid "Enter the local mount path on this device, such as /mnt/<recordings-share>. Keep share credentials in your operating system."
+msgstr ""
+
+msgctxt "#30724"
+msgid "Streaming this recording. Check the recordings root in Playback settings."
 msgstr ""
 
 msgctxt "#31024"
@@ -3009,6 +3045,10 @@ msgstr ""
 
 msgctxt "#30678"
 msgid "No matching teams in this DVR guide. Try another name."
+msgstr ""
+
+msgctxt "#30679"
+msgid "Use the Channels web pass editor to change this rule or choose a visible channel."
 msgstr ""
 
 msgctxt "#31255"
@@ -3708,7 +3748,7 @@ msgid "Start another condition"
 msgstr ""
 
 msgctxt "#31494"
-msgid "Only the verified exact-title options can be saved here. Other changes are preview-only."
+msgid "Choose an exact title to review Save. Other rules are preview-only."
 msgstr ""
 
 msgctxt "#31495"
@@ -3897,4 +3937,20 @@ msgstr ""
 
 msgctxt "#31550"
 msgid "Apply or discard the pending condition before reviewing Save."
+msgstr ""
+
+msgctxt "#31551"
+msgid "Latest listing read (redacted)"
+msgstr ""
+
+msgctxt "#31552"
+msgid "This condition already exists. Select it in the condition list to edit it."
+msgstr ""
+
+msgctxt "#31553"
+msgid "Change the exact title and apply it to review Save."
+msgstr ""
+
+msgctxt "#31554"
+msgid "Restore the original recording options to review Save."
 msgstr ""

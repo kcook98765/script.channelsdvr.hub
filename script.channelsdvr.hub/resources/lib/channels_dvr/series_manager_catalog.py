@@ -39,5 +39,6 @@ ROWS = (
     ('series_new_summary', 30676, 'Matches: {count}\nKeep all; no padding. Create this pass?'),
     ('series_find_team', 30677, 'Find a team by name'),
     ('series_team_empty', 30678, 'No matching teams in this DVR guide. Try another name.'),
+    ('series_edit_unsupported', 30679, 'Use the Channels web pass editor to change this rule or choose a visible channel.'),
     ('series_padding_invalid', 30663, 'Enter a different whole number from −18000 to 18000 seconds. No change was sent.'),
 )

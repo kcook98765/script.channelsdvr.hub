@@ -15,4 +15,11 @@ ROWS = (
     ('live_recheck_notice', 30712, 'Channel: {channel}\nYes checks this same channel again before tuning. No does not tune. Confirmation is one use and lasts up to five minutes. Channels DVR decides stream availability.'),
     ('play_read_hint_required', 30713, 'Select a recording file or channel from connected DVR listings. Play rechecks the DVR. Folders, jobs, imports, demo and failed or incomplete listings cannot play.'),
     ('playback_start_windowed', 30714, 'Start video in background'),
+    ('recording_playback_method', 30718, 'Recording playback method'),
+    ('recording_playback_help', 30719, 'Streaming is the default. Choose Direct file after setting up a recordings mount on this device.'),
+    ('recording_streaming', 30720, 'Streaming'),
+    ('recording_direct_file', 30721, 'Direct file'),
+    ('recordings_root', 30722, 'Recordings root'),
+    ('recordings_root_help', 30723, 'Enter the local mount path on this device, such as /mnt/<recordings-share>. Keep share credentials in your operating system.'),
+    ('recording_direct_fallback', 30724, 'Streaming this recording. Check the recordings root in Playback settings.'),
 )

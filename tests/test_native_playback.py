@@ -3,9 +3,12 @@ from dataclasses import replace
 from email.message import Message
 import io
 import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from threading import Event, get_ident
 import time
 import unittest
+from unittest.mock import patch
 from urllib.error import HTTPError
 
 from channels_dvr.live_loader import DevelopmentConfig
@@ -16,6 +19,7 @@ from channels_dvr.playback_descriptors import (PlaybackError, PlaybackSelection,
     m3u)
 from channels_dvr.playback_http import PlaybackMetadataClient
 from channels_dvr.playback_worker import PlaybackWorker
+from channels_dvr import recording_files
 
 ORIGIN = 'http://192.0.2.10:8089'
 CONFIG = DevelopmentConfig(ORIGIN)
@@ -371,3 +375,185 @@ class Worker(unittest.TestCase):
         worker.close()
         self.assertIsNone(worker.poll())
         release.set()
+
+
+class RecordingFilePlayback(unittest.TestCase):
+    PATH = 'TV/Fixture Show/Café & friends.mpg'
+    STREAM = ORIGIN + '/dvr/files/file-A/hls'
+    GETS = ['/status', '/dvr/files/file-A?raw=false', '/api/v1/episodes?source=recordings', '/status']
+
+    def setUp(self):
+        workspace = TemporaryDirectory()
+        self.addCleanup(workspace.cleanup)
+        self.workspace = Path(workspace.name)
+        self.root = self.workspace / 'recordings'
+        self.video = self.root / self.PATH
+        self.video.parent.mkdir(parents=True)
+        self.video.touch()
+
+    def worker_with(self, file, episodes=EPISODES):
+        requests = []
+
+        def client(config, cancelled):
+            opener = Opener([status(), Response(file), Response(episodes), status()])
+            requests.append(opener.requests)
+            return PlaybackMetadataClient(config, cancelled, opener=opener)
+
+        worker = PlaybackWorker(CONFIG, client_factory=client)
+        self.addCleanup(worker.close)
+        return worker, requests
+
+    def result_from(self, worker):
+        deadline = time.monotonic() + 2
+        while time.monotonic() < deadline:
+            result = worker.poll()
+            if result is not None:
+                return result
+            time.sleep(.001)
+        self.fail('Playback result missing')
+
+    def assert_stream(self, result, *, notified):
+        self.assertIsNone(result.error)
+        self.assertEqual(result.descriptor.url, self.STREAM)
+        self.assertEqual(result.descriptor.mime, 'application/vnd.apple.mpegurl')
+        self.assertEqual(result.descriptor.transport, 'native_http')
+        self.assertIsNone(result.descriptor.recording_path)
+        self.assertIs(result.direct_fallback, notified)
+
+    def test_completed_file_with_or_without_sidecar_and_explicit_resume(self):
+        episodes = [dict(EPISODES[0], playback_time=42, duration=148, watched=False)]
+        worker, requests = self.worker_with(dict(FILE, Path=self.PATH), episodes)
+        for resume in (False, True):
+            if resume:
+                self.video.with_suffix('.edl').write_text('10 20 3\n')
+            worker.submit(replace(selection(), resume=resume), str(resume), recordings_root=str(self.root) + '/')
+            result = self.result_from(worker)
+            self.assertIsNone(result.error)
+            self.assertFalse(result.direct_fallback)
+            descriptor = result.descriptor
+            self.assertEqual((descriptor.url, descriptor.mime, descriptor.transport),
+                             (str(self.video.resolve()), 'video/mpeg', 'native_file'))
+            self.assertEqual(descriptor.start_offset, 42 if resume else 0)
+            self.assertIsNone(descriptor.recording_path)
+            self.assertNotIn(self.PATH, repr(descriptor))
+            self.assertEqual(descriptor.recording, LibraryRecording(NS, 'dvr', 'file-A'))
+        self.assertEqual([[url[len(ORIGIN):] for url, _, _ in attempt] for attempt in requests], [self.GETS] * 2)
+        self.assertTrue(all(method == 'GET' for attempt in requests for _, method, _ in attempt))
+
+    def test_streaming_and_unset_root_skip_all_direct_file_checks(self):
+        worker, requests = self.worker_with(dict(FILE, Path=self.PATH))
+        with patch('channels_dvr.playback_worker.probe_recording') as probe:
+            worker.submit(selection(), 'streaming')
+            self.assert_stream(self.result_from(worker), notified=False)
+            worker.submit(selection(), 'unset', recordings_root='')
+            self.assert_stream(self.result_from(worker), notified=False)
+        probe.assert_not_called()
+        self.assertEqual([len(attempt) for attempt in requests], [4, 4])
+
+    def test_missing_invalid_or_unsupported_direct_file_keeps_checked_stream(self):
+        for file in (FILE, dict(FILE, Path={'path': self.PATH}), dict(FILE, Path='TV/not-there.mpg'),
+                     dict(FILE, Path='/outside/recording.mpg'), dict(FILE, Path='TV/fixture.strm')):
+            with self.subTest(file=file):
+                worker, requests = self.worker_with(file)
+                worker.submit(selection(), 'attempt', recordings_root=str(self.root))
+                self.assert_stream(self.result_from(worker), notified=True)
+                self.assertEqual(len(requests[0]), 4)
+        worker, requests = self.worker_with(dict(FILE, Path=self.PATH))
+        worker.submit(selection(), 'vfs', recordings_root='smb://host/share')
+        self.assert_stream(self.result_from(worker), notified=True)
+        self.assertEqual(len(requests[0]), 4)
+
+    def test_failed_identity_or_resume_never_probes_or_starts(self):
+        worker, _ = self.worker_with(dict(FILE, ID='different', Path=self.PATH))
+        resume_worker, _ = self.worker_with(dict(FILE, Path=self.PATH))
+        with patch('channels_dvr.playback_worker.probe_recording') as probe:
+            worker.submit(selection(), 'id', recordings_root=str(self.root))
+            resume_worker.submit(replace(selection(), resume=True), 'resume', recordings_root=str(self.root))
+            for expected, active in (('metadata_rejected', worker), ('resume_unavailable', resume_worker)):
+                result = self.result_from(active)
+                self.assertEqual(result.error, expected)
+                self.assertIsNone(result.descriptor)
+                self.assertFalse(result.direct_fallback)
+        probe.assert_not_called()
+
+    def test_invalid_path_syntax_is_rejected_before_any_filesystem_call(self):
+        paths = ('', None, 'TV//a.mpg', '/TV/a.mpg', '../a.mpg', 'TV/./a.mpg', 'TV/../a.mpg',
+                 'TV/%2e%2E/a.mpg', 'TV/%252e%252e/a.mpg', 'TV/a%2Fb.mpg', 'TV/a%5Cb.mpg',
+                 'TV/a%00.mpg', 'TV/\\outside.mpg', r'\\server\share\a.mpg', 'C:/a.mpg',
+                 'https://server/a.mpg', 'TV/a.mpg?foo=.mpg', 'TV/a.mpg#x.mpg', 'TV/x:y.mpg',
+                 'TV/a.mpg|option=.mpg', 'TV/a;option.mpg', 'TV/a\x00.mpg', 'TV/a\x7f.mpg',
+                 'TV/a\u202e.mpg', 'TV/a\ud800.mpg', 'TV/playlist.m3u', 'TV/file.strm')
+        roots = ('relative/root', '/', '//host/share', 'special://home', 'nfs://host/share',
+                 'smb://user:password@host/share', 'C:/mount', '/mnt/../outside', '/mnt/%2e%2e')
+        with patch.object(recording_files, '_mounted_file') as resolve:
+            for path in paths:
+                with self.subTest(path=path):
+                    self.assertIsNone(recording_files.probe_recording(str(self.root), path, lambda: False))
+            for root in roots:
+                with self.subTest(root=root):
+                    self.assertIsNone(recording_files.probe_recording(root, self.PATH, lambda: False))
+        resolve.assert_not_called()
+
+    def test_local_containment_regular_file_and_read_access(self):
+        outside = self.workspace / 'recordings-sibling'
+        outside.mkdir()
+        (outside / 'outside.mpg').touch()
+        (self.root / 'TV' / 'alias').symlink_to(outside, target_is_directory=True)
+        (self.root / 'link.mpg').symlink_to(outside / 'outside.mpg')
+        (self.root / 'folder.mpg').mkdir()
+        for path in ('TV/alias/outside.mpg', 'link.mpg', 'folder.mpg'):
+            with self.subTest(path=path):
+                self.assertIsNone(recording_files.probe_recording(str(self.root), path, lambda: False))
+        with patch.object(recording_files.os, 'access', return_value=False):
+            self.assertIsNone(recording_files.probe_recording(str(self.root), self.PATH, lambda: False))
+
+    def test_blocked_mount_does_not_hold_worker_or_publish_a_late_direct_result(self):
+        worker, requests = self.worker_with(dict(FILE, Path=self.PATH))
+        entered, release = Event(), Event()
+
+        def blocked(*args):
+            self.assertEqual(len(requests[0]), 4)
+            entered.set()
+            release.wait(2)
+            return str(self.video)
+
+        with patch.object(recording_files, '_mounted_file', side_effect=blocked) as probe, \
+                patch.object(recording_files, '_PROBE_SECONDS', .15):
+            try:
+                worker.submit(selection(), 'timeout', recordings_root=str(self.root))
+                self.assertTrue(entered.wait(2))
+                self.assert_stream(self.result_from(worker), notified=True)
+                worker.submit(selection(), 'busy', recordings_root=str(self.root))
+                self.assert_stream(self.result_from(worker), notified=True)
+                worker.submit(selection(), 'streaming')
+                self.assert_stream(self.result_from(worker), notified=False)
+                probe.assert_called_once()
+            finally:
+                release.set()
+                self.assertTrue(recording_files._PROBE_SLOT.acquire(timeout=2))
+                recording_files._PROBE_SLOT.release()
+        self.assertIsNone(worker.poll())
+
+    def test_cancel_during_mount_suppresses_direct_and_fallback(self):
+        worker, _ = self.worker_with(dict(FILE, Path=self.PATH))
+        entered, release = Event(), Event()
+
+        def blocked(*args):
+            entered.set()
+            release.wait(2)
+            return str(self.video)
+
+        with patch.object(recording_files, '_mounted_file', side_effect=blocked):
+            try:
+                worker.submit(selection(), 'cancelled', recordings_root=str(self.root))
+                self.assertTrue(entered.wait(2))
+                worker.cancel()
+                worker.submit(selection(), 'next-stream')
+                result = self.result_from(worker)
+                self.assertEqual(result.attempt, 'next-stream')
+                self.assert_stream(result, notified=False)
+            finally:
+                release.set()
+                self.assertTrue(recording_files._PROBE_SLOT.acquire(timeout=2))
+                recording_files._PROBE_SLOT.release()
+        self.assertIsNone(worker.poll())

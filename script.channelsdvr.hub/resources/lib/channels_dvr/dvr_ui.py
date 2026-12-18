@@ -9,7 +9,8 @@ from . import dvr_list_ui
 from .dvr_catalog import STATUS_MESSAGES
 from .normalization import DataState
 from .pass_browser import display_text
-from .pass_write_permissions import CHANGE
+from .pass_write_permissions import CHANGE, CREATE
+from .series_manager_commands import SCOPE_BUILDS
 from .series_models import pass_family
 from .series_http import segment
 from .series_manager_models import GeneralSeriesPlan, ManagerError, ManagerView, RuleRow, TTL, rule_rows
@@ -78,6 +79,8 @@ class DvrUI:
         self._selected: str | None = None
         self.position = 0
         self._selection_epoch = 0
+        self._input_epoch = 0
+        self._return_focus: tuple | None = None
         self.notice: str | None = None
 
     @property
@@ -140,6 +143,7 @@ class DvrUI:
         self.refresh()
         self.tab = 'dvr.scheduled'
         self._selected, self.position, self.notice = None, 0, None
+        self.note_input()
         self._selection_epoch += 1
 
     def poll(self):
@@ -314,11 +318,43 @@ class DvrUI:
         return row
 
     def editable(self):
-        row = self.manageable()
+        row = self.manageable() if self.studio_blocker() is None else None
         if (row is not None and self.w.dvr_write_allowed(CHANGE)
                 and pass_family(row.payload()) in ('series', 'team', 'advanced')):
             return row
         return None
+
+    def studio_blocker(self):
+        scope = self._scope()
+        if scope is None or self.w._live_session.loading:
+            return 'dvr_pass_review_refresh'
+        result = self._result if self._frame == scope else None
+        if result is not None and result.error in ('source', 'unsupported'):
+            return 'dvr_pass_review_unsupported'
+        if result is None or result.error is not None or self._aged(result):
+            return 'dvr_pass_review_refresh'
+        if not self._browse_matches(result, scope[1:]) or result.browse_version not in SCOPE_BUILDS:
+            return 'dvr_pass_review_unsupported'
+        return 'dvr_series_pending' if self.notice == 'dvr_series_pending' else None
+
+    def can_create(self):
+        return self.w.dvr_write_allowed(CREATE) and self.studio_blocker() is None
+
+    def note_input(self):
+        self._input_epoch += 1
+        self._return_focus = None
+
+    def restore_focus(self):
+        pending = self._return_focus
+        if pending is None or not self.w._owns_input():
+            return
+        scope, control, key = pending
+        if scope != self._scope():
+            self._return_focus = None
+        elif self._result is not None and self._frame == scope:
+            self._return_focus = None
+            if control in self.w._chrome.presented and (key is None or self._selected == key):
+                self.w._chrome.initialize_focus(control)
 
     def status_finished(self, result):
         """Apply an exact-source status result, independent of the current view."""
@@ -333,17 +369,23 @@ class DvrUI:
             return  # A failed read cannot release a pending source-wide notice.
         self.w._paint_pending = True
 
-    def request(self, manager, *, status=False, edit=False):
+    def request(self, manager, *, status=False, edit=False, create=False, origin=None):
         if status:
             source = self._source(self._read_config())
             scope = (presentation_scope(self.w), *source) if source is not None else None
-            row = None
         else:
             scope = self._scope()
-            row = self.editable() if edit else self.manageable()
-        if scope is None or (not status and row is None):
+        if scope is None:
             return
+        if create and not self.can_create():
+            return
+        row = None
+        if not (status or create):
+            row = self.editable() if edit else self.manageable()
+            if row is None:
+                return
         snapshot, selection = self._result, self._selection_epoch
+        input_epoch = self._input_epoch
         source, config = scope[1:3]
 
         def source_current():
@@ -356,6 +398,8 @@ class DvrUI:
             if status:
                 return (scope[0] is presentation_scope(self.w)
                         and scope[1:] == self._source(self._read_config()))
+            if create:
+                return scope == self._scope()
             return (scope == self._scope() and self._result is snapshot
                     and self._selection_epoch == selection and self.selected() is row)
 
@@ -369,12 +413,22 @@ class DvrUI:
                 self.notice = 'dvr_series_verified'
             elif self.notice in STATUS_MESSAGES.values():
                 self.notice = None
+            if origin is not None and input_epoch == self._input_epoch and current():
+                # Kodi may temporarily reset focus when the result reader
+                # closes. Resume the user's action once the shelf is painted.
+                control = 231 if result.error == 'pending' else origin
+                self._return_focus = (scope, control, row.key if row is not None else None)
             if result.error is None or result.error == 'stale':
                 self._observed = self._observed_source = None
                 self.refresh()
             self.w._paint_pending = True
 
-        if manager.request_dvr(row, current, finished, source_current=source_current, edit=edit):
+        if create:
+            from .series_manager_ui import DvrReview
+            started = manager.new_scoped(dvr=DvrReview(None, current, finished, source_current))
+        else:
+            started = manager.request_dvr(row, current, finished, source_current=source_current, edit=edit)
+        if started:
             if self.notice in STATUS_MESSAGES.values():
                 self.notice = None  # An earlier success says nothing about this request.
 
@@ -419,8 +473,11 @@ class DvrUI:
         w._label(113, '' if native and rows else message)
         if self.passes:
             notice = self.notice if self.config() is not None else None
+            blocker = (self.studio_blocker() if not data.loading and self.config() is not None
+                       and any(w.dvr_write_allowed(key) for key in (CREATE, CHANGE)) else None)
             footer = ('demo_footer' if w.demo_allowed() else 'dvr_pass_stale'
-                      if data.stale and notice != 'dvr_series_pending' else notice or 'dvr_pass_observed')
+                      if data.stale and notice != 'dvr_series_pending'
+                      else notice or blocker or 'dvr_pass_observed')
         else:
             footer = 'demo_scheduled_readonly' if w.demo_allowed() else 'scheduled_readonly'
         w._label(115, w.t(footer))

@@ -95,6 +95,7 @@ class PlaybackDescriptor:
     recording: LibraryRecording | None = None
     resolved_label: str | None = field(default=None, repr=False)
     live_scope: LiveProviderScope | None = field(default=None, repr=False)
+    recording_path: str | None = field(default=None, repr=False)
 
 
 def rows(value, limit=10000):
