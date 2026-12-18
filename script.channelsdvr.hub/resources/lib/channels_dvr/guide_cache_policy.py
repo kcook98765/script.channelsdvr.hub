@@ -3,7 +3,7 @@ from time import monotonic
 
 from .guide_archive_page import ArchiveSource, COMPACT_ARCHIVE_MIN_CHANNELS
 from .guide_disk_cache import browse_until, guide_days
-from .guide_limits import SLOT, refresh_interval
+from .guide_limits import SLOT, refresh_interval, response_preset
 
 
 def archive_source(runtime, config):
@@ -31,13 +31,15 @@ def warm(runtime, tick):
         runtime._disk_cache.tick(tick,None,None,0,0)
         return
     if (not runtime.ready or runtime.context is not None or not w._metadata_loader.work_quiet
+            or runtime._request is not None
             or w.view not in ('Guide','Dashboard') or not w._owns_input()
             or w._route.parent is not None or tick-runtime._last_input<3
             or (w.view=='Guide' and w._chrome.guide_region!='grid')):
         runtime._disk_cache.cancel()
         return
     runtime._disk_cache.tick(tick,config,source.profile,source.now,
-                            refresh_interval(w.get_setting('guide_refresh_hours')),source.days)
+                            refresh_interval(w.get_setting('guide_refresh_hours')),source.days,
+                            guide_preset=response_preset(w.get_setting('guide_response_limit')))
 
 
 def time_range(runtime):

@@ -363,6 +363,14 @@ times, deadlines, recording lengths, or DVR schedules.
 
 ### Guide cache and refresh
 
+In **Settings → Add-on preferences → Guide**, **Guide response limit** controls how
+much data Hub accepts per Guide listings response. Standard (12 MiB) is the default
+for new and upgraded profiles. Choose Low memory (4 MiB) on a memory-constrained
+device, or Large lineup (16 MiB) if Standard reports an oversized response.
+Larger responses can use more memory while Hub reads and parses them. Resetting
+settings restores Standard. Connection status and diagnostics show the preset and
+how much size information the DVR supplied when Hub rejected a response.
+
 When **Startup view** is set to **Guide**, Hub opens the Guide directly if a
 DVR connection is configured. The Guide shows a loading state until data is
 verified, rather than opening Home and switching views afterward.

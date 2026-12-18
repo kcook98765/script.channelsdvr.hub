@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from email.message import Message
+from http.client import HTTPResponse
+from io import BytesIO
 import json
 import socket
 from typing import Callable, IO, cast
@@ -13,8 +15,9 @@ from urllib.parse import parse_qs, urlsplit
 from urllib.request import Request
 
 from channels_dvr.metadata_http import (
-    ChannelsMetadataClient, MetadataError, _NoRedirect,
+    ChannelsMetadataClient, GuideSizeRejection, MetadataError, _NoRedirect,
 )
+from channels_dvr.guide_limits import MIB, RESPONSE_LIMITS
 from channels_dvr.live_loader import _read_details
 from channels_dvr.metadata_repository import load_metadata
 from channels_dvr.normalization import DataState
@@ -544,6 +547,77 @@ class MetadataHttpTests(unittest.TestCase):
         self.assertEqual(client.receipts[-1]["bytes"], 65541)
         self.assertTrue(response.closed)
         self.assertEqual(len(opener.calls), 2)
+
+    def test_guide_presets_accept_exact_boundary_and_reject_one_byte_more(self):
+        for preset, limit in RESPONSE_LIMITS.items():
+            for advertised in (False, True):
+                with self.subTest(preset=preset, advertised=advertised):
+                    exact = FakeResponse(b"[]" + b" " * (limit - 2))
+                    oversized = FakeResponse(exact.body + b" ")
+                    if advertised:
+                        exact.headers["Content-Length"] = str(limit)
+                        oversized.headers["Content-Length"] = str(limit + 1)
+                    client, opener = self.client(exact, oversized, guide_max_bytes=limit)
+                    self.assertEqual(client.guide_window(0), [])
+                    self.assertEqual(exact.position, limit)
+                    self.assertEqual(exact.read_sizes[-1], 1)
+                    error = self.error("response_too_large", lambda: client.guide_window(1800))
+                    self.assertEqual(error.guide_size, GuideSizeRejection(limit, limit + 1 if advertised else None))
+                    self.assertEqual(oversized.position, 0 if advertised else limit + 1)
+                    self.assertTrue(oversized.closed)
+                    for request, _ in opener.calls[1:]:
+                        self.assertEqual(urlsplit(request.full_url).path, '/devices/ANY/guide')
+                        self.assertEqual(set(parse_qs(urlsplit(request.full_url).query)), {'time', 'duration', 'raw'})
+
+    def test_http_chunk_framing_ignores_content_length_as_size_evidence(self):
+        class Wire:
+            def makefile(self, *args):
+                chunk = b' ' * 65536
+                parts = [b'HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n',
+                         b'Transfer-Encoding: chunked\r\nContent-Length: 99999999\r\n\r\n']
+                parts.extend([b'10000\r\n' + chunk + b'\r\n'] * 64)
+                parts.append(b'1\r\n \r\n0\r\n\r\n')
+                return BytesIO(b''.join(parts))
+
+        response = HTTPResponse(Wire())
+        response.begin()
+        client, _ = self.client(response, guide_max_bytes=4 * MIB)
+        error = self.error("response_too_large", lambda: client.guide_window(0))
+        self.assertEqual(error.guide_size, GuideSizeRejection(4 * MIB))
+        self.assertEqual(client.receipts[-1]["bytes"], 4 * MIB + 1)
+        self.assertTrue(response.isclosed())
+
+    def test_guide_size_diagnostics_require_trustworthy_framing(self):
+        limit = 4 * MIB
+        for lengths in (("4",), ("4", "99999999"), ("99999999, 99999999",), ("bogus",)):
+            with self.subTest(lengths=lengths):
+                response = FakeResponse(b"[]" + b" " * (limit - 1))
+                for length in lengths:
+                    response.headers["Content-Length"] = length
+                client, _ = self.client(response, guide_max_bytes=limit)
+                error = self.error("response_too_large", lambda: client.guide_window(0))
+                self.assertEqual(error.guide_size, GuideSizeRejection(limit))
+                self.assertEqual(response.position, limit + 1)
+        truncated = FakeResponse()
+        truncated.headers["Content-Length"] = "3"
+        client, _ = self.client(truncated, guide_max_bytes=limit)
+        self.assertIsNone(self.error("network_error", lambda: client.guide_window(0)).guide_size)
+
+    def test_large_preset_leaves_other_metadata_and_explicit_xmltv_caps_intact(self):
+        options = {'guide_max_bytes': 16 * MIB}
+        for operation in ('public_channels', 'files_page', 'scheduled_jobs', 'recording_episodes'):
+            with self.subTest(operation=operation):
+                response = FakeResponse(b" " * (4 * MIB + 1))
+                client, _ = self.client(response, **options)
+                error = self.error("response_too_large", getattr(client, operation))
+                self.assertIsNone(error.guide_size)
+                self.assertEqual(response.position, 4 * MIB + 1)
+        exact = FakeResponse(b" " * (8 * MIB), content_type="application/xml")
+        oversized = FakeResponse(exact.body + b" ", content_type="application/xml")
+        client, _ = self.client(exact, oversized, max_bytes=8 * MIB, **options)
+        self.assertEqual(len(client.guide_xmltv()), 8 * MIB)
+        self.assertIsNone(self.error("response_too_large", client.guide_xmltv).guide_size)
+        self.assertEqual(oversized.position, 8 * MIB + 1)
 
     def test_missing_read1_is_sanitized_without_fallback_read(self) -> None:
         response = FakeResponse()

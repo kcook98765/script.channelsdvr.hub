@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.7 Alpha
+
+- Guide listings use a 12 MiB response limit by default. Choose Low memory (4 MiB) or Large lineup (16 MiB) under **Settings → Add-on preferences → Guide**.
+- Guide reports oversized responses and keeps previous verified listings available for browsing. Connection status and diagnostics show the selected preset and size evidence from the rejected read.
+
 ## 0.4.6 Alpha
 
 - Keep the Guide usable when the DVR sends conflicting entries. The Hub leaves out only the affected channel identities and reports the conflicts in Connection diagnostics.

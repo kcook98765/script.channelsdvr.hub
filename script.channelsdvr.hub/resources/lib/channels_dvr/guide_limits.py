@@ -6,6 +6,13 @@ DAY_SLOTS = 48
 DAY_BATCH = 21600
 DAY_EVENT_LIMIT = 24000
 DAY_SECONDS = SLOT * DAY_SLOTS
+MIB = 1024 * 1024
+RESPONSE_LIMITS = {'low': 4 * MIB, 'standard': 12 * MIB, 'large': 16 * MIB}
+DEFAULT_RESPONSE_PRESET = 'standard'
+
+
+def response_preset(value):
+    return value if type(value) is str and value in RESPONSE_LIMITS else DEFAULT_RESPONSE_PRESET
 
 
 def valid_slots(slots):

@@ -383,7 +383,8 @@ def _execute_workflow(w, gui, selected, origin):
         show(w, gui)
     elif selected == 'connection.diagnostics':
         from .build_status_ui import read_details, status_text
-        body = '\n\n'.join(filter(None, (status_text(w), read_details(w), w._artwork_ui.diagnostic_text(),
+        from .guide_response_ui import diagnostic
+        body = '\n\n'.join(filter(None, (status_text(w), diagnostic(w), read_details(w), w._artwork_ui.diagnostic_text(),
                                          w._playback_ui.diagnostic_text())))
         dialog_for(w, gui).textviewer(w.t('connection_diagnostics'), body)
     elif selected == 'settings.preferences':
@@ -474,6 +475,9 @@ def choose_startup(w, gui):
 def settings(w):
     if w._addon is None:
         return
+    from .guide_response_ui import current_preset
+    preset = current_preset(w)
+    active_config = getattr(w, '_development_config', None)
     hub = getattr(w, '_hub_session', None)
     if hub is not None:
         hub.cancel_startup()
@@ -491,10 +495,13 @@ def settings(w):
             w._suspend_development()
         elif w._development_blocked is None:
             w._activate(config)
+            if config == active_config and current_preset(w) != preset:
+                w._refresh_live()
 
 
 def execute_connection(w, gui, selected):
     from .build_status_ui import read_details, status_text
+    from .guide_response_ui import diagnostic
     if selected == 'connection.configure':
         w._configure_development()
     elif selected == 'connection.connect':
@@ -539,7 +546,7 @@ def execute_connection(w, gui, selected):
             body += '\n\n' + artwork.diagnostic_text()
         body += '\n\n' + w._playback_ui.diagnostic_text()
         from .pass_ui import _programme_scope
-        body = '\n\n'.join(filter(None, (body, read_details(w), status_text(w), w.t('disconnect_help'))))
+        body = '\n\n'.join(filter(None, (body, diagnostic(w), read_details(w), status_text(w), w.t('disconnect_help'))))
         _programme_scope(w.path, w.t('connection_status'),
                           body, w.strings, modal_owner=w)
     elif selected == 'connection.disconnect':

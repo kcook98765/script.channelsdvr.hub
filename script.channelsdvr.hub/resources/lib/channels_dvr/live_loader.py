@@ -8,13 +8,15 @@ from __future__ import annotations
 
 import ipaddress
 import re
+from functools import partial
 from threading import Condition, Thread
 from typing import Callable, Sized, Union
 
 from .python_compat import dataclass, field
-from .metadata_http import ChannelsMetadataClient, MetadataError, StatusSample, status_sample, _CODES, _origin
+from .metadata_http import (ChannelsMetadataClient, GuideSizeRejection, MetadataError, StatusSample,
+                            status_sample, _CODES, _origin)
 from .metadata_repository import DevelopmentSnapshot, MetadataClient, load_metadata, _SAFE_WARNINGS
-from .guide_limits import valid_slots
+from .guide_limits import DEFAULT_RESPONSE_PRESET, RESPONSE_LIMITS, response_preset, valid_slots
 from .guide_archive_page import (COMPACT_ARCHIVE_MIN_CHANNELS, ArchiveSource,
                                  CompactPreviewConflict, CompactPreviewMemo,
                                  compact_preview, fill_page, read_page)
@@ -112,6 +114,7 @@ class _Intent:
     # until the worker takes it. Never release the old large tuple on submit.
     discarded_source: IndexInput | None = field(default=None, repr=False)
     archive: ArchiveSource | None = field(default=None, repr=False)
+    guide_preset: str = DEFAULT_RESPONSE_PRESET
 
 
 @dataclass(frozen=True, eq=False, slots=True)
@@ -155,6 +158,7 @@ class IndexedLoadResult(LoadResult):
     archive: ArchiveSource | None = field(default=None, kw_only=True, repr=False)
     _compact_memo: CompactPreviewMemo | None = field(default=None, kw_only=True, repr=False, compare=False)
     read_details: str = field(default='', kw_only=True, repr=False)
+    guide_size: GuideSizeRejection | None = field(default=None, kw_only=True, repr=False)
 
 
 @dataclass(frozen=True, eq=False, slots=True)
@@ -244,10 +248,11 @@ class _GuardedClient:
         return self._client.recording_episodes()
 
 
-def _default_client(config: DevelopmentConfig) -> MetadataClient:
+def _default_client(config: DevelopmentConfig, *, guide_preset=DEFAULT_RESPONSE_PRESET) -> MetadataClient:
     return ChannelsMetadataClient(config.origin, namespace=config.namespace,
                                   expected_version=config.expected_version,
-                                  request_budget=24, timeout=5, max_bytes=4 * 1024 * 1024)
+                                  request_budget=24, timeout=5, max_bytes=4 * 1024 * 1024,
+                                  guide_max_bytes=RESPONSE_LIMITS[guide_preset])
 
 
 def _request_count(client: MetadataClient | None) -> int:
@@ -331,7 +336,8 @@ class MetadataLoader:
 
     def request(self, config: DevelopmentConfig, time_s: int,
                 guide_windows: int = 4, *, index_owner: object | None = None,
-                index_ticket: object | None = None, archive: ArchiveSource | None = None) -> int:
+                index_ticket: object | None = None, archive: ArchiveSource | None = None,
+                guide_preset: str = DEFAULT_RESPONSE_PRESET) -> int:
         # Validate/copy before touching tokens, pending work or the result slot.
         if (type(config) is not DevelopmentConfig or type(time_s) is not int
                 or time_s < 0 or not valid_slots(guide_windows)
@@ -350,7 +356,7 @@ class MetadataLoader:
             discarded = (self._pending if type(self._pending) is IndexInput else
                          self._pending.discarded_source if type(self._pending) is _Intent else None)
             self._pending = _Intent(self._generation, captured, time_s, guide_windows,
-                                    self._metadata_receipt, discarded, archive)
+                                    self._metadata_receipt, discarded, archive, response_preset(guide_preset))
             self._wake()
             return self._generation
 
@@ -741,6 +747,9 @@ class MetadataLoader:
         client: MetadataClient | None = None
         snapshot: DevelopmentSnapshot | None = None
         code: str | None = None
+        make_client = self._client_factory
+        if make_client is _default_client:
+            make_client = partial(_default_client, guide_preset=intent.guide_preset)
         try:
             self._check(intent.receipt.work_generation)
             if intent.archive is not None:
@@ -748,6 +757,7 @@ class MetadataLoader:
                 receipt = intent.receipt
                 archive = intent.archive
                 memo = None
+                guide_size = None
                 try:
                     check = lambda: self._check_prepare(receipt.work_generation, receipt.index_revision)
                     page = read_page(intent.config, archive, intent.time_s, check)
@@ -764,7 +774,7 @@ class MetadataLoader:
                                 previous = None
                             try:
                                 candidate = compact_preview(intent.config, archive, intent.time_s,
-                                            self._client_factory(intent.config), check, previous)
+                                            make_client(intent.config), check, previous)
                             except CompactPreviewConflict:
                                 # Don't make a fifth Guide request during this attempt.
                                 # The next viewport retry can rebuild all four fresh.
@@ -773,8 +783,11 @@ class MetadataLoader:
                             if candidate is not None:
                                 page, memo = candidate
                         else:
-                            page = fill_page(intent.config,archive,intent.time_s,self._client_factory,check)
-                except (OSError, StorageError, ValueError, MetadataError):
+                            page = fill_page(intent.config,archive,intent.time_s,make_client,check)
+                except MetadataError as exc:
+                    page = None
+                    guide_size = exc.guide_size
+                except (OSError, StorageError, ValueError):
                     page = None
                 except Exception as e:
                     if sqlite3 is None or not isinstance(e, sqlite3.Error):
@@ -792,8 +805,9 @@ class MetadataLoader:
                         _compact_memo=memo if product is not None else None)
                 if archive.cache_only:
                     return IndexedLoadResult(intent.generation,intent.time_s,intent.guide_windows,
-                        None,None,0,receipt.work_generation,receipt,index_error='cache_page_pending',archive=archive)
-            client = self._client_factory(intent.config)
+                        None,None,0,receipt.work_generation,receipt,index_error='cache_page_pending',
+                        archive=archive, guide_size=guide_size)
+            client = make_client(intent.config)
             guarded = _GuardedClient(client, lambda: self._check(intent.receipt.work_generation))
             snapshot = load_metadata(guarded, time_s=intent.time_s,
                                      guide_windows=intent.guide_windows,
@@ -837,7 +851,8 @@ class MetadataLoader:
                 index_error = "index_ineligible"
         return IndexedLoadResult(*args, receipt.work_generation, receipt, source,
                                  product, index_error, status_observation=observation,
-                                 read_details=_read_details(snapshot, client, code))
+                                 read_details=_read_details(snapshot, client, code),
+                                 guide_size=client.guide_size if type(client) is ChannelsMetadataClient else None)
 
     def _pure(self, intent: IndexInput | FixtureSubmission) -> IndexResult | None:
         source = fixture = None

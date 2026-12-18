@@ -590,6 +590,7 @@ class MetadataRepositoryTests(unittest.TestCase):
     def test_guide_failure_stops_sequence_and_resources_are_independent(self) -> None:
         for failure, expected in ((MetadataError("unsupported"), DataState.UNSUPPORTED),
                                   (MetadataError("network_error"), DataState.OUTAGE),
+                                  (MetadataError("response_too_large"), DataState.OUTAGE),
                                   ({"secret": "private"}, DataState.MALFORMED),
                                   ([{"Channel": {}}], DataState.PARTIAL)):
             for prior in (False, True):
@@ -598,6 +599,9 @@ class MetadataRepositoryTests(unittest.TestCase):
                 client.jobs = MetadataError("unsupported")
                 snapshot = load_metadata(client, time_s=NOW, guide_windows=4)
                 self.assertEqual(snapshot.events.state, DataState.PARTIAL if prior else expected)
+                if isinstance(failure, MetadataError) and failure.code == "response_too_large":
+                    self.assertIn("guide_response_oversized", snapshot.events.warnings)
+                    self.assertNotIn("metadata_malformed", snapshot.events.warnings)
                 self.assertEqual(dict(snapshot.events.counts)["completed_windows"], int(prior))
                 self.assertEqual(len([c for c in client.calls if c[0] == "guide"]), 1 + int(prior))
                 self.assertEqual(snapshot.recordings.state, DataState.EMPTY)

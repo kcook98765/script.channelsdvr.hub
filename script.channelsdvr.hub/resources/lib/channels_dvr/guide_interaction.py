@@ -52,7 +52,7 @@ class GuideInteraction:
         slotted = False
         if action in (LEFT, RIGHT):
             direction = -1 if action == LEFT else 1
-            if w._live_session is not None and runtime.standard_cache:
+            if w._live_session is not None and runtime.standard_cache and (live or runtime.guide_size is None):
                 shifted = runtime.scroll_slot(direction)
                 if shifted is False:
                     return True  # No movement at the configured edge: no redraw.

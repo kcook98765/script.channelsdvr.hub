@@ -395,6 +395,10 @@ class WindowChrome:
             # Stale rows remain focusable and pageable. This command is not
             # registered for dispatch, even if the row later becomes current.
             state[CONTENT] = self._activation(CONTENT, 'selection.focus', '')
+        elif guide and self.guide_region == 'grid' and getattr(w._guide_runtime, 'guide_size', None) is not None:
+            from .guide_response_ui import can_scroll_retained
+            if can_scroll_retained(w, w._current_data()):
+                state[CONTENT] = self._activation(CONTENT, 'selection.focus', '')
         anchor = self._activation(0, 'selection.anchor', '')
         # Withdraw before SDK removals; do not let an old ID resolve to a new row.
         self.presented = MappingProxyType(dict(state))

@@ -145,7 +145,12 @@ def _layout_guide(w, active):
 
 
 def paint_guide_notice(w, data):
+    from .guide_response_ui import short_notice
     from .sync_status import enabled, guide_line
+    failure = getattr(w._guide_runtime, 'guide_size', None)
+    if failure is not None and not data.loading and w._development_blocked is None:
+        w._label(114, short_notice(w, failure))
+        return
     key = ''
     show = enabled(w)
     if w._development_blocked is None:
@@ -337,7 +342,8 @@ def paint_guide(w, retained):
     _context(w, retained)
     status = getattr(getattr(w, '_guide_input', None), 'match_text', '')
     paint_match_badge(w, '' if retained else status)
-    if region == 'grid' and (retained or not channels):
+    from .guide_response_ui import can_scroll_retained
+    if region == 'grid' and (not channels or retained and not can_scroll_retained(w, w._current_data())):
         w._label(115, w.t('guide_empty_keys'))
     if limited:
         w._label(113, w.t('guide_dense_notice'))
