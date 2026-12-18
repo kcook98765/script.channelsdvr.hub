@@ -1737,6 +1737,83 @@ class NavigationTests(unittest.TestCase):
                                  'Xfinity 98335') for ident, name in (('lineup-a', 'First'), ('lineup-b', 'Second')))
         return w, publish, stations
 
+    def test_grouped_guide_watch_rechecks_scoped_export_before_one_native_send(self):
+        from guide_parity_fixture import SOURCE_A, SOURCE_B
+        from channels_dvr.playback_http import PlaybackMetadataClient
+        from channels_dvr.playback_worker import PlaybackWorker
+        from test_native_playback import LivePlaylistFixture
+
+        for answer, state in ((False, 'cancelled'), (True, 'handoff'), (True, 'live_route_missing')):
+            with self.subTest(state=state):
+                self.w, publish, _ = self.source_filter_window({'server_origin': '192.0.2.10'}, group_numbers=True)
+                w = self.w
+                config = w._development_config
+                fixture = LivePlaylistFixture(number_only=True)
+                channels = tuple(Channel(ChannelKey(config.namespace, source, fixture.number),
+                                         fixture.number, 'Fixture station', ('Visible',), f'Fixture {source}')
+                                 for source in (SOURCE_A, SOURCE_B))
+                target = channels[1].key
+                start = w.utc_now() - 60
+                publish(channels, event_batch=MetadataBatch((
+                    Event('B-airing', target, start, start + 1800, 'Fixture B airing'),), DataState.READY))
+                self.assertEqual(w.guide.selection.channel, target)
+
+                item, send = Mock(), Mock()
+
+                class Player:
+                    def play(self, *args, **kwargs):
+                        send(*args, **kwargs)
+
+                path = ADAPTER.with_name('playback_native.py')
+                spec = spec_from_file_location('channels_dvr._fake_live_player', path)
+                native = module_from_spec(spec)
+                with patch.dict(sys.modules, {'xbmc': SimpleNamespace(Player=Player),
+                                              'xbmcgui': SimpleNamespace(ListItem=Mock(return_value=item))}):
+                    spec.loader.exec_module(native)
+
+                reader = Mock(side_effect=lambda config, cancelled: PlaybackMetadataClient(
+                    config, cancelled, opener=fixture))
+                w._playback_ui = PlaybackUI(w, worker_factory=lambda config: PlaybackWorker(config, client_factory=reader),
+                                           player_factory=native.NativePlayer)
+                prepared = fixture.metadata_paths + [fixture.scoped_export, '/status']
+                rechecked_url = fixture.media(SOURCE_B).replace('format=ts&codec=copy', 'codec=copy&format=ts')
+
+                def review(_, body, *, defaultbutton):
+                    self.assertEqual(defaultbutton, self.gui.DLG_YESNO_NO_BTN)
+                    self.assertIn(f'Fixture {SOURCE_B}', body)
+                    self.assertEqual(fixture.paths, prepared)
+                    send.assert_not_called()
+                    if state == 'live_route_missing':
+                        fixture.scoped_body = fixture.playlist(SOURCE_A)
+                    else:
+                        fixture.scoped_body = fixture.scoped_body.replace(fixture.media(SOURCE_B).encode(),
+                                                                        rechecked_url.encode())
+                    return answer
+
+                self.dialog.yesno.reset_mock()
+                self.dialog.yesno.side_effect = review
+                self.click(CONTENT)
+                self.assertEqual(w.getFocusId(), GUIDE_WATCH)
+                reader.assert_not_called()
+                self.assertTrue(w._playback_ui.selection(rebind=False).require_source)
+                self.click(GUIDE_WATCH)
+                deadline = monotonic() + 2
+                while w._playback_ui.state in ('preparing', 'rechecking_live') and monotonic() < deadline:
+                    w.process_pending()
+                    sleep(0.001)
+                self.assertEqual(w._playback_ui.state, state)
+                self.dialog.yesno.assert_called_once()
+                self.assertEqual(reader.call_count, 2 if answer else 1)
+                w.process_pending()
+                if state == 'handoff':
+                    self.assertEqual(fixture.paths, prepared * 2)
+                    send.assert_called_once_with(rechecked_url, item, windowed=False)
+                    item.setContentLookup.assert_called_once_with(False)
+                    item.setMimeType.assert_called_once_with('video/mp2t')
+                else:
+                    self.assertEqual(fixture.paths, prepared + (prepared[:-1] if answer else []))
+                    send.assert_not_called()
+
     def test_grouped_guide_actions_and_search_reveal_return_to_exact_bookmark(self):
         from channels_dvr.metadata_repository import load_metadata
         from guide_parity_fixture import MetadataFixture, SOURCE_A, SOURCE_B

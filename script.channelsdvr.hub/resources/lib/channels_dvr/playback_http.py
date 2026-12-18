@@ -8,7 +8,7 @@ from .metadata_http import _NoRedirect, _origin, _unique_object, _finite_float, 
 from .newbuild_compatibility import supported_build
 from .playback_descriptors import (PlaybackError, PlaybackDescriptor, LibraryRecording, LiveProviderScope,
     LIVE_PLAYLIST_BYTES, component, require, media_url, recording_episode, require_recording_file,
-    resume_position, live_url, live_label)
+    resume_position, live_channel_evidence, live_playlist_url, live_label)
 
 
 _ROUTE_UNSUPPORTED = object()
@@ -256,15 +256,18 @@ class PlaybackMetadataClient:
             require(selection.kind == 'live' and not selection.resume)
             channels = self._get('/api/v1/channels', live_stage='channels')
             devices = self._get('/devices', live_stage='devices')
-            playlist = self._get('/devices/ANY/channels.m3u?format=ts&codec=copy',
+            evidence = live_channel_evidence(selection.identity, channels, devices)
+            scoped = selection.require_source or evidence.duplicate_id or evidence.number_needs_source
+            require(not scoped or evidence.key.source_id != 'ANY', 'live_identity_conflict', 'channels')
+            source = component(evidence.key.source_id) if scoped else 'ANY'
+            playlist = self._get(f'/devices/{source}/channels.m3u?format=ts&codec=copy',
                                  playlist=True, live_stage='playlist')
             # DVR activity is global, not a per-channel availability decision.
             # Kodi makes a single confirmed handoff. Channels arbitrates tuning.
-            url, pinned = live_url(self.origin, selection.identity, channels, devices, playlist,
-                                   check=lambda: self.check('playlist'))
-            require(not selection.require_source or pinned, 'live_route_missing', 'playlist')
+            url, pinned = live_playlist_url(self.origin, evidence, playlist, scoped=scoped,
+                                            check=lambda: self.check('playlist'))
             resolved_label = live_label(selection.identity, channels)
-            # live_url allows exactly this source or ANY, with no other device aliases.
+            # The advertised route allows exactly this source or ANY.
             live_scope = LiveProviderScope(version, selection.identity.source_id if pinned else 'ANY')
             mime = 'video/mp2t'
         require(self.status(stage=stage) == version, 'unsupported_build' if stage else 'metadata_rejected', stage)

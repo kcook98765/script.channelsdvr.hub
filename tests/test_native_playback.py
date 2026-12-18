@@ -12,6 +12,7 @@ import unittest
 from unittest.mock import patch
 from urllib.error import HTTPError
 
+from guide_parity_fixture import SOURCE_A, SOURCE_B
 from channels_dvr.live_loader import DevelopmentConfig
 from channels_dvr.models import ChannelKey, Recording
 from channels_dvr.library import LibraryBrowser
@@ -274,7 +275,159 @@ def status():
     return Response(dict(version='2026.10.24.0621'))
 
 
+class LivePlaylistFixture:
+    number = '2.1'
+    any_export = '/devices/ANY/channels.m3u?format=ts&codec=copy'
+    scoped_export = f'/devices/{SOURCE_B}/channels.m3u?format=ts&codec=copy'
+    metadata_paths = ['/status', '/api/v1/channels', '/devices']
+
+    def __init__(self, *, number_only=False):
+        self.requests = []
+        self.ids = {source: self.number if number_only else label + '-' + self.number
+                    for source, label in ((SOURCE_A, 'A'), (SOURCE_B, 'B'))}
+        self.channels = [dict(id=channel, number=self.number, source_id=source)
+                         for source, channel in self.ids.items()]
+        self.devices = [dict(DeviceID=source, Channels=[dict(GuideNumber=self.number) if number_only else
+                        dict(ID=channel, GuideNumber=self.number)]) for source, channel in self.ids.items()]
+        self.scoped_body = self.playlist(SOURCE_B)
+
+    @property
+    def paths(self):
+        return [url[len(ORIGIN):] for url, _, _ in self.requests]
+
+    def media(self, source):
+        channel_id = self.ids[SOURCE_B]
+        return f'{ORIGIN}/devices/{source}/channels/{channel_id}/stream.mpg?format=ts&codec=copy'
+
+    def playlist(self, source):
+        return (f'#EXTM3U\n#EXTINF:-1 channel-id="{self.ids[SOURCE_B]}" tvg-chno="{self.number}",Fixture\n'
+                f'{self.media(source)}\n').encode()
+
+    def open(self, request, *, timeout):
+        self.requests.append((request.full_url, request.get_method(), timeout))
+        if not request.full_url.startswith(ORIGIN + '/') or request.get_method() != 'GET':
+            raise AssertionError('Unexpected fixture origin or method')
+        path = request.full_url[len(ORIGIN):]
+        if path == '/status':
+            return status()
+        if path == '/api/v1/channels':
+            return Response(self.channels)
+        if path == '/devices':
+            return Response(self.devices)
+        if path == self.scoped_export and isinstance(self.scoped_body, Exception):
+            raise self.scoped_body
+        if path in (self.any_export, self.scoped_export):
+            return Response(self.playlist('ANY') if path == self.any_export else self.scoped_body, 'audio/x-mpegurl')
+        raise AssertionError(f'Unexpected fixture request {path}')
+
+    def prepare(self, *, require_source=True):
+        key = ChannelKey(NS, SOURCE_B, self.ids[SOURCE_B])
+        selected = replace(selection('live'), identity=key, require_source=require_source)
+        return PlaybackMetadataClient(CONFIG, opener=self).prepare(selected, 'fixture')
+
+
 class MetadataTransport(unittest.TestCase):
+    def test_grouped_live_uses_scoped_export_when_any_export_is_unpinned(self):
+        for number_only in (False, True):
+            with self.subTest(number_only=number_only):
+                fixture = LivePlaylistFixture(number_only=number_only)
+                fixture.scoped_body += ('#EXTINF:-1 channel-id="3.1" tvg-chno="3.1",Other\n'
+                                        f'/devices/{SOURCE_B}/channels/3.1/stream.mpg\n').encode()
+                try:
+                    descriptor = fixture.prepare()
+                except PlaybackError as exc:
+                    self.fail(f'{exc.code} at {exc.stage}; fixture requests={fixture.paths}')
+                self.assertEqual(descriptor.url, fixture.media(SOURCE_B))
+                self.assertTrue(descriptor.source_pinned)
+                self.assertEqual(descriptor.live_scope.advertised_source, SOURCE_B)
+                self.assertEqual(fixture.paths, fixture.metadata_paths + [fixture.scoped_export, '/status'])
+                self.assertTrue(all(method == 'GET' and 0 < limit <= 5 for _, method, limit in fixture.requests))
+
+    def test_live_uses_fresh_duplicate_identity_to_scope_an_independent_selection(self):
+        for duplicate_id in (False, True):
+            with self.subTest(duplicate_id=duplicate_id):
+                fixture = LivePlaylistFixture(number_only=not duplicate_id)
+                if duplicate_id:
+                    fixture.channels[0].update(id=fixture.ids[SOURCE_B], number='9.1')
+                    fixture.devices[0]['Channels'] = [dict(ID=fixture.ids[SOURCE_B], GuideNumber='9.1')]
+                descriptor = fixture.prepare(require_source=False)
+                self.assertEqual(descriptor.url, fixture.media(SOURCE_B))
+                self.assertEqual(fixture.paths, fixture.metadata_paths + [fixture.scoped_export, '/status'])
+
+    def test_independent_source_with_distinct_ids_keeps_any_export(self):
+        fixture = LivePlaylistFixture()
+        descriptor = fixture.prepare(require_source=False)
+        self.assertEqual(descriptor.url, fixture.media('ANY'))
+        self.assertFalse(descriptor.source_pinned)
+        self.assertEqual(fixture.paths, fixture.metadata_paths + [fixture.any_export, '/status'])
+
+    def test_scoped_live_rejects_crossed_or_unbound_routes_and_ambiguous_output(self):
+        fixture = LivePlaylistFixture(number_only=True)
+        exact = fixture.scoped_body
+        for body, code in (
+                (fixture.playlist('ANY'), 'live_route_missing'),
+                (fixture.playlist(SOURCE_A), 'live_route_missing'),
+                (exact + fixture.playlist(SOURCE_A).partition(b'\n')[2], 'live_route_missing'),
+                (exact.replace(ORIGIN.encode(), b'http://elsewhere.invalid'), 'live_route_missing'),
+                (exact.replace(b'/2.1/stream', b'/2.2/stream'), 'live_identity_conflict'),
+                (exact.replace(b'tvg-chno="2.1"', b'tvg-chno="2.2"'), 'live_identity_conflict'),
+                (exact.replace(b' tvg-chno="2.1"', b''), 'live_identity_conflict'),
+                (exact.replace(b'channel-id="2.1"', b'channel-id="2.2"'), 'live_identity_conflict'),
+                (exact + exact.partition(b'\n')[2], 'live_route_ambiguous'),
+                (b'#EXTM3U\n', 'live_route_missing')):
+            with self.subTest(body=body):
+                fixture.requests.clear()
+                fixture.scoped_body = body
+                with self.assertRaises(PlaybackError) as caught:
+                    fixture.prepare()
+                self.assertEqual((caught.exception.code, caught.exception.stage), (code, 'playlist'))
+                self.assertEqual(fixture.paths, fixture.metadata_paths + [fixture.scoped_export])
+
+        # A pinned URI does not authorize source-local number evidence if the
+        # response came from the global export.
+        key = ChannelKey(NS, SOURCE_B, fixture.number)
+        with self.assertRaises(PlaybackError) as caught:
+            live_url(ORIGIN, key, fixture.channels, fixture.devices, exact)
+        self.assertEqual((caught.exception.code, caught.exception.stage), ('live_identity_conflict', 'devices'))
+
+    def test_live_rejects_conflicting_source_evidence_before_requesting_playlist(self):
+        for case in ('crossed inventory', 'wrong number', 'ID absent', 'duplicate inventory',
+                     'duplicate catalog number', 'missing catalog key'):
+            with self.subTest(case=case):
+                fixture = LivePlaylistFixture(number_only=case in ('duplicate inventory', 'duplicate catalog number'))
+                selected = fixture.devices[1]['Channels'][0]
+                if case == 'crossed inventory':
+                    selected['ID'] = fixture.ids[SOURCE_A]
+                elif case == 'wrong number':
+                    selected['GuideNumber'] = '2.2'
+                elif case == 'ID absent':
+                    del selected['ID']  # B-2.1 cannot use number-only proof for 2.1.
+                elif case == 'duplicate inventory':
+                    fixture.devices[1]['Channels'].append(dict(selected))
+                elif case == 'duplicate catalog number':
+                    fixture.channels.append(dict(fixture.channels[1], id='other'))
+                else:
+                    fixture.channels.pop()
+                with self.assertRaises(PlaybackError) as caught:
+                    fixture.prepare()
+                expected = (('live_identity_missing', 'channels') if case == 'missing catalog key'
+                            else ('live_identity_conflict', 'devices'))
+                self.assertEqual((caught.exception.code, caught.exception.stage), expected)
+                self.assertEqual(fixture.paths, fixture.metadata_paths)
+
+    def test_failed_scoped_export_never_retries_any_or_another_source(self):
+        for error, code in (
+                (HTTPError(ORIGIN, 404, 'private', Message(), io.BytesIO()), 'live_endpoint'),
+                (HTTPError(ORIGIN, 302, 'private', Message(), io.BytesIO()), 'live_endpoint'),
+                (TimeoutError('private'), 'timeout')):
+            with self.subTest(error=type(error), code=code):
+                fixture = LivePlaylistFixture()
+                fixture.scoped_body = error
+                with self.assertRaises(PlaybackError) as caught:
+                    fixture.prepare()
+                self.assertEqual((caught.exception.code, caught.exception.stage), (code, 'playlist'))
+                self.assertEqual(fixture.paths, fixture.metadata_paths + [fixture.scoped_export])
+
     def test_reporter_size_live_catalog_inventory_and_playlist(self):
         channels, devices, playlist = large_live_fixture(ORIGIN)
         self.assertEqual((len(channels), len(devices), sum(len(d['Channels']) for d in devices)),

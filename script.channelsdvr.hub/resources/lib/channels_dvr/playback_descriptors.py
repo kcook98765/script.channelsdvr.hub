@@ -282,7 +282,20 @@ def _unique_live_match(entries, predicate, stage):
     return match
 
 
-def live_url(origin, key, channels, devices, playlist, *, check=lambda: None):
+@dataclass(frozen=True)
+class LiveChannelEvidence:
+    key: ChannelKey
+    number: str
+    catalog: list = field(repr=False)
+    inventories: list = field(repr=False)
+    number_alias: bool
+    number_only: bool
+    duplicate_id: bool
+    number_needs_source: bool
+
+
+def live_channel_evidence(key, channels, devices):
+    """Bind a catalog key to one fresh entry in its source's inventory."""
     require(type(key) is ChannelKey, 'live_identity_missing', 'channels')
     try:
         component(key.source_id)
@@ -305,11 +318,15 @@ def live_url(origin, key, channels, devices, playlist, *, check=lambda: None):
     source_channels = _live_rows(source.get('Channels'), 10000, 'devices')
     device_channel = _unique_live_match(source_channels,
         lambda c: c.get('ID') == key.channel_id or c.get('GuideNumber') == number, 'devices')
-    if 'ID' in device_channel:
+    require('GuideNumber' not in device_channel or device_channel['GuideNumber'] == number,
+            'live_identity_conflict', 'devices')
+    number_only = 'ID' not in device_channel
+    if not number_only:
         require(device_channel['ID'] == key.channel_id, 'live_identity_conflict', 'devices')
     else:
-        require(public['id'] == number and sum(c.get('number') == number for c in catalog) == 1
-                and device_channel.get('GuideNumber') == number, 'live_identity_conflict', 'devices')
+        require(key.channel_id == number and device_channel.get('GuideNumber') == number
+                and sum(c.get('number') == number and c['source_id'] == key.source_id for c in catalog) == 1,
+                'live_identity_conflict', 'devices')
     # Custom M3U entries can advertise the exact GuideNumber instead of the
     # internal ChannelID in both playlist attributes and the native route.
     # This is a second explicit identity proof, not a fallback for mismatches.
@@ -319,6 +336,22 @@ def live_url(origin, key, channels, devices, playlist, *, check=lambda: None):
                     and device_channel.get('GuideNumber') == number
                     and sum(c.get('GuideNumber') == number or c.get('ID') == number
                             for c in source_channels) == 1)
+    duplicate_id = sum(c['id'] == key.channel_id for c in catalog) > 1
+    number_needs_source = number_only and sum(c.get('number') == number for c in catalog) > 1
+    return LiveChannelEvidence(key, number, catalog, inventories, number_alias, number_only,
+                               duplicate_id, number_needs_source)
+
+
+def live_url(origin, key, channels, devices, playlist, *, check=lambda: None):
+    """Resolve a playlist with no verified source scope for its request."""
+    evidence = live_channel_evidence(key, channels, devices)
+    return live_playlist_url(origin, evidence, playlist, check=check)
+
+
+def live_playlist_url(origin, evidence, playlist, *, scoped=False, check=lambda: None):
+    key, number = evidence.key, evidence.number
+    require(scoped or not evidence.number_needs_source, 'live_identity_conflict', 'devices')
+    require(not scoped or key.source_id != 'ANY', 'live_identity_conflict', 'channels')
 
     accepted = None
     unambiguous_alias = None
@@ -327,9 +360,13 @@ def live_url(origin, key, channels, devices, playlist, *, check=lambda: None):
             url = media_url(origin, value)
             parts = path_segments(urlsplit(url).path)
         except PlaybackError:
+            require(not scoped, 'live_route_missing', 'playlist')
             continue
-        if (len(parts) != 5 or parts[0] != 'devices' or parts[2] != 'channels'
-                or parts[4] != 'stream.mpg' or parts[1] not in (key.source_id, 'ANY')):
+        native_route = (len(parts) == 5 and parts[0] == 'devices' and parts[2] == 'channels'
+                        and parts[4] == 'stream.mpg')
+        if scoped:
+            require(native_route and parts[1] == key.source_id, 'live_route_missing', 'playlist')
+        elif not native_route or parts[1] not in (key.source_id, 'ANY'):
             continue
         route_id = parts[3]
         if route_id == key.channel_id:
@@ -338,7 +375,9 @@ def live_url(origin, key, channels, devices, playlist, *, check=lambda: None):
                     'live_identity_conflict', 'playlist')
             require('tvg-chno' not in attrs or attrs['tvg-chno'] == number,
                     'live_identity_conflict', 'playlist')
-        elif number_alias and route_id == number:
+            if scoped and evidence.number_only:
+                require(attrs.get('tvg-chno') == number, 'live_identity_conflict', 'playlist')
+        elif evidence.number_alias and route_id == number:
             require(attrs.get('channel-id') == number and attrs.get('tvg-chno') == number,
                     'live_identity_conflict', 'playlist')
             if parts[1] == 'ANY':
@@ -346,17 +385,19 @@ def live_url(origin, key, channels, devices, playlist, *, check=lambda: None):
                 # otherwise exact source-scoped route in the same playlist.
                 if unambiguous_alias is None:
                     unambiguous_alias = (
-                        sum(c.get('number') == number or c.get('id') == number for c in catalog) == 1
+                        sum(c.get('number') == number or c['id'] == number for c in evidence.catalog) == 1
                         and sum(c.get('GuideNumber') == number or c.get('ID') == number
-                                for d in inventories
+                                for d in evidence.inventories
                                 for c in _live_rows(d.get('Channels'), 10000, 'devices')) == 1)
                 if not unambiguous_alias:
                     continue
         else:
+            if scoped:
+                require(attrs.get('channel-id') != key.channel_id and attrs.get('tvg-chno') != number,
+                        'live_identity_conflict', 'playlist')
             continue
         if parts[1] == 'ANY':
-            require(sum(c.get('id') == key.channel_id for c in catalog) == 1,
-                    'live_route_ambiguous', 'playlist')
+            require(not evidence.duplicate_id, 'live_route_ambiguous', 'playlist')
         require(accepted is None, 'live_route_ambiguous', 'playlist')
         accepted = (url, parts[1] != 'ANY')
     require(accepted is not None,
