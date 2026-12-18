@@ -135,7 +135,7 @@ class SearchUI:
                            and (data.state in (None, DataState.READY, DataState.EMPTY)),
                            unavailable=error, partial=bool(gap) or any(code in warnings for code in
                                ('guide_station_missing', 'guide_station_unqualified')),
-                           capped=coherent and len(w.guide.channels) > MAX_SEARCH_CHANNELS)
+                           capped=coherent and len(w.guide.provider_channels) > MAX_SEARCH_CHANNELS)
         if not coherent:
             return Listing(coverage=coverage)
         events, channels = data.items, w.repository.channels
@@ -143,7 +143,8 @@ class SearchUI:
             prepared = product.search_index if product is not None else None
             w._search_index = prepared if prepared is not None else ProgrammeSearchIndex(events, channels)
             w._search_snapshot, w._search_channels = events, channels
-        scope = GuideScope(w.repository.horizon, tuple(c.key for c in islice(w.guide.channels, MAX_SEARCH_CHANNELS)))
+        scope = GuideScope(w.repository.horizon,
+                           tuple(c.key for c in islice(w.guide.provider_channels, MAX_SEARCH_CHANNELS)))
         return Listing(GuideSnapshot(w._search_index, scope), coverage)
 
     def page(self):
@@ -158,7 +159,7 @@ class SearchUI:
                getattr(live, '_generation', None), getattr(live, '_catalog_epoch', None),
                getattr(w.data_session, '_revision', None), w._guide_runtime.revision,
                w._guide_runtime.error, w._guide_runtime._mode is not None,
-               w.guide.group, w.repository.horizon, id(w.guide.channels),
+               w.guide.group, w.repository.horizon, id(w.guide.provider_channels),
                product.source.ticket if product is not None else None, id(w.library.search_records),
                tuple(warnings), tuple(_signature(item) for item in data), id(index_result),
                self.record_index.requested(), self.record_index.failed)
@@ -219,6 +220,10 @@ class SearchUI:
                     channel = w.guide.channel(hit.id.channel)
                     if channel is not None:
                         title += ' | ' + (display_text(f'{channel.number} {channel.name}', 50, w.strings) or '')
+                        if len(w.guide.members(channel.key)) > 1:
+                            source = display_text(w.guide.projection.source_label(channel.key), 50, w.strings)
+                            if source:
+                                title += ' | ' + source
                 if hit.when is not None:
                     try:
                         title += ' | ' + getattr(w, 'time_display', DEFAULT_TIME).stamp(hit.when)
@@ -433,7 +438,8 @@ class SearchUI:
         # Playback (also after the consent modal) needs complete local input;
         # the typed detail/reveal path independently permits disclosed partial data.
         identity = self._target(complete=True)
-        return self._entity(identity) if isinstance(identity, ProgrammeId) else None
+        event = self._entity(identity) if isinstance(identity, ProgrammeId) else None
+        return event if self.w.guide.event_action_allowed(event, watch=True) else None
 
     def actionable(self):
         identity = self._target()
@@ -462,7 +468,7 @@ class SearchUI:
         with modal_input(w):
             if isinstance(identity, ProgrammeId):
                 guide = w.guide.bookmark()
-                if w.guide.focus_event(entity):
+                if w.guide.focus_event(entity, reveal_source=True):
                     enter(w, 'Guide', guide_return=guide, search_return=bookmark)
             elif isinstance(identity, (ScheduledId, PassId)):
                 dvr = w._dvr.bookmark()

@@ -12,7 +12,7 @@ def show(w, gui):
     w._dispatcher.assert_owner()
     cfg = w._recording_ui._current_config()
     guide, session = w.guide, w._live_session
-    channel = guide.channel(guide.selection.channel)
+    channel = guide.timer_channel()
     if (cfg is None or channel is None or channel.key.namespace != cfg.namespace
             or session is None or not w._owns_playback_foreground()):
         return
@@ -26,7 +26,7 @@ def show(w, gui):
                     and w.guide is guide and guide.repository is repository
                     and w._live_session is session and session._catalog_epoch == epoch
                     and w._recording_ui._current_config() == cfg
-                    and guide.selection.channel == channel.key and guide.channel(channel.key) is channel)
+                    and guide.timer_channel() is channel)
         except Exception:
             return False
 

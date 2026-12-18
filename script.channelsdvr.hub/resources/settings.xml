@@ -109,6 +109,17 @@
     </category>
     <category id="guide" label="30106">
       <group id="1">
+        <setting id="guide_channel_order" type="string" label="31970">
+          <level>0</level>
+          <default>provider</default>
+          <constraints>
+            <options>
+              <option label="31971">provider</option>
+              <option label="31972">number</option>
+            </options>
+          </constraints>
+          <control type="spinner" format="string"/>
+        </setting>
         <setting id="guide_response_limit" type="string" label="31950" help="31951">
           <level>0</level>
           <default>standard</default>
@@ -240,6 +251,11 @@
           <default></default>
           <constraints><allowempty>true</allowempty></constraints>
           <control type="edit" format="string"/>
+        </setting>
+        <setting id="recordings_setup" type="action" label="30739" help="30740">
+          <level>0</level>
+          <data>RunScript($ID,setup-recordings)</data>
+          <control type="button" format="action"/>
         </setting>
         <setting id="playback_start_windowed" type="boolean" label="30714">
           <level>0</level>

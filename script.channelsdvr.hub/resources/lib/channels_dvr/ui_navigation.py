@@ -176,7 +176,8 @@ def command_label(w, code):
     if code.startswith('guide.'):
         if view != 'Guide' or w._development_blocked is not None or (w._live_session is None and not w.demo_allowed()):
             return None
-        if code == 'guide.manual_timer' and getattr(w._guide_runtime, 'cached_display', False):
+        if code == 'guide.manual_timer' and (getattr(w._guide_runtime, 'cached_display', False)
+                                            or w.guide.timer_channel() is None):
             return None
         if code in ('guide.time', 'guide.collection', 'guide.manual_timer') and not w._guide_runtime.ready:
             return None
@@ -219,7 +220,8 @@ def command_label(w, code):
                     or not w._dvr_write_policy.allows(RECORD_CREATE)):
                 return None
             data, event = w._current_data(), w.selected_indexed_event()
-            return 'schedule_short' if (data.can_browse and not (data.loading or data.stale) and event is not None
+            return 'schedule_short' if (data.can_browse and not (data.loading or data.stale)
+                                        and w.guide.event_action_allowed(event)
                                         and event.start > w.utc_now()) else None
         data = w._current_data()
         if view == 'Recordings' and data.can_browse and w.library.selected is not None:
@@ -486,6 +488,7 @@ def settings(w):
         series.close()  # Native Settings can revoke the source before it returns.
     w._guide_runtime.latest_status = None
     modal_call(w, w._addon.openSettings)
+    w.guide.set_channel_order(w.get_setting('guide_channel_order'))
     w._revoke_demo()
     if w._live_session is not None:
         config = w._saved_config()

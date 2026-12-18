@@ -69,7 +69,8 @@ class PassPreviewUI:
 
     def _selection(self):
         w = self.window
-        return w.selected_indexed_event() if w.view == "Guide" else None
+        event = w.selected_indexed_event() if w.view == "Guide" else None
+        return event if w.guide.event_action_allowed(event) else None
 
     def request(self) -> None:
         self.window._dispatcher.assert_owner()
@@ -96,8 +97,9 @@ class PassPreviewUI:
         time_display = getattr(self.window, 'time_display', None)
         time_opts = {'time_display': time_display} if time_display else {}
         owner_permit = getattr(self.window, 'dvr_write_allowed', None)
-        entries = tuple(row for row in PROGRAMME if row[0] != 'programme.prepare'
-                        or pass_allowed(owner_permit, CREATE))
+        entries = tuple(row for row in PROGRAMME
+                        if (row[0] in ('programme.status', 'programme.history') or event is not None)
+                        and (row[0] != 'programme.prepare' or pass_allowed(owner_permit, CREATE)))
         selected = select(self._dialog(), strings, 'programme_tools', entries)
         choice = {'programme.preview': 0, 'programme.saved': 1, 'programme.prepare': 2,
                   'programme.status': 3, 'programme.history': 4}.get(selected)
@@ -217,6 +219,7 @@ class PassPreviewUI:
         return (self.generation == generation and self.generation == getattr(worker, "generation", generation)
                 and self._same_scope()
                 and self.recording_ui._current_config() == worker.config
+                and worker.selected is not None
                 and self._selection() == worker.selected
                 and self.window._current_data().can_browse
                 and self.window._live_session is not None and not self.window._live_session.loading)

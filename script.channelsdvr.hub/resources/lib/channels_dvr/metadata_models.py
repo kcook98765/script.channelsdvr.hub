@@ -259,8 +259,15 @@ def _pass_tokens(value):
     return None
 
 
-def agree_pass_facts(first, duplicate):
-    """Keep only exact agreement on optional pass facts during Guide deduplication."""
+def merge_guide_duplicate(first: Event, duplicate: Event) -> Event | None:
+    """Require matching display data and keep only shared action evidence."""
+    if first.action_qualified != duplicate.action_qualified:
+        if first.action_qualified:
+            first = replace(first, action_qualified=False)
+        else:
+            duplicate = replace(duplicate, action_qualified=False)
+    if first != duplicate:
+        return None
     left, right = first.facts.pass_match, duplicate.facts.pass_match
     if left == right:
         return first
@@ -268,6 +275,14 @@ def agree_pass_facts(first, duplicate):
                              left.team_ids if left.team_ids == right.team_ids else None,
                              left.tags if left.tags == right.tags else None)
     return replace(first, facts=replace(first.facts, pass_match=agreed))
+
+
+@dataclass(frozen=True)
+class GuideWindowCoverage:
+    """Transient exact-key observations for one parsed response."""
+
+    delivered: set[ChannelKey] = field(default_factory=set)
+    suppressed: set[ChannelKey] = field(default_factory=set)
 
 
 @dataclass(frozen=True)
@@ -292,8 +307,17 @@ class GuideChannelLookup:
         return cls(namespace, frozenset(known), frozenset(station_present), quarantined)
 
     def window(self, payload: object, time_s: int, duration: int = 1800, *,
-               require_station: bool = False, art: ArtBuilder | None = None) -> MetadataBatch[Event]:
-        return _guide_window(payload, self, time_s, duration, require_station=require_station, art=art)
+               require_station: bool = False, art: ArtBuilder | None = None,
+               coverage: GuideWindowCoverage | None = None) -> MetadataBatch[Event]:
+        return _guide_window(payload, self, time_s, duration, require_station=require_station,
+                             display=False, art=art, coverage=coverage)
+
+    def display_window(self, payload: object, time_s: int, duration: int = 1800, *,
+                       art: ArtBuilder | None = None,
+                       coverage: GuideWindowCoverage | None = None) -> MetadataBatch[Event]:
+        """Admit exact, valid stationless airings for display with action eligibility disabled."""
+        return _guide_window(payload, self, time_s, duration, require_station=True,
+                             display=True, art=art, coverage=coverage)
 
 
 def guide_window(payload: object, channels: tuple[Channel, ...], namespace: str,
@@ -307,6 +331,7 @@ def guide_window(payload: object, channels: tuple[Channel, ...], namespace: str,
     warning, not a schema/transport failure. With require_station, other joined
     rows need a public Guide station present group or nonempty guide Station.
     Without it, omitted Station retains the generic sparse parsing contract.
+    Action readers must pass require_station=True. Guide display uses display_window.
     This is not a universal no-EPG rule for other sources or XMLTV setups.
     """
     lookup = GuideChannelLookup.from_channels(channels, namespace, quarantined)
@@ -314,7 +339,8 @@ def guide_window(payload: object, channels: tuple[Channel, ...], namespace: str,
 
 
 def _guide_window(payload: object, lookup: GuideChannelLookup, time_s: int, duration: int, *,
-                  require_station: bool, art: ArtBuilder | None) -> MetadataBatch[Event]:
+                  require_station: bool, display: bool, art: ArtBuilder | None,
+                  coverage: GuideWindowCoverage | None = None) -> MetadataBatch[Event]:
     namespace, known = lookup.namespace, lookup.known
     station_present, quarantined = lookup.station_present, lookup.quarantined
     counts = dict(raw_rows=0, joined_rows=0, rows_with_airings=0, airings_seen=0,
@@ -338,6 +364,7 @@ def _guide_window(payload: object, lookup: GuideChannelLookup, time_s: int, dura
     partial = False
     counts["raw_rows"] = len(payload)
     for value in payload:
+        covered_key = airings = None
         try:
             row = _object(value)
             channel = _object(row.get("Channel"))
@@ -346,13 +373,17 @@ def _guide_window(payload: object, lookup: GuideChannelLookup, time_s: int, dura
             if key in quarantined:
                 counts["quarantined_guide_rows"] = counts.get("quarantined_guide_rows", 0) + 1
                 continue
+            if coverage is not None and key in known:
+                covered_key = key
+            airings = row.get("Airings")
             for field in ("Number", "Name", "Station"):
                 if field in channel:
                     _text(channel[field])
-            airings = row.get("Airings")
             if not isinstance(airings, list):
                 raise ValueError("invalid_airings")
         except ValueError:
+            if covered_key is not None:
+                coverage.suppressed.add(covered_key)
             counts["invalid_rows"] += 1
             _warn(warnings, "invalid_guide_row")
             partial = True
@@ -365,18 +396,27 @@ def _guide_window(payload: object, lookup: GuideChannelLookup, time_s: int, dura
             partial = True
             continue
         counts["joined_rows"] += 1
+        if coverage is not None:
+            coverage.delivered.add(key)
         if art is not None:
             art.add(channel_key(key), channel.get('Image'))
-        if channel.get("Station") == "":
+        station = channel.get("Station")
+        if station == "":
             counts["station_missing_rows"] += 1
-            counts["unqualified_airings"] += len(airings)
             _warn(warnings, "guide_station_missing")
-            continue
-        if require_station and key not in station_present and not channel.get("Station"):
+            qualified = False
+        elif require_station and key not in station_present and not station:
             counts["station_unqualified_rows"] += 1
-            counts["unqualified_airings"] += len(airings)
             _warn(warnings, "guide_station_unqualified")
-            continue
+            qualified = False
+        else:
+            qualified = True
+        if not qualified:
+            counts["unqualified_airings"] += len(airings)
+            if not display:
+                if coverage is not None and airings:
+                    coverage.suppressed.add(key)
+                continue
         for value in airings:
             try:
                 airing = _object(value)
@@ -398,6 +438,10 @@ def _guide_window(payload: object, lookup: GuideChannelLookup, time_s: int, dura
                 else:
                     counts["unknown_duration"] += 1
                     _warn(warnings, "unknown_guide_duration")
+                    if not qualified:
+                        if coverage is not None:
+                            coverage.suppressed.add(key)
+                        continue
                 summary = _text(airing.get("Summary", ""))
                 full_summary = _text(airing.get("FullSummary", ""))
                 pass_match = PassAiringFacts(_pass_token(airing.get('SeriesID'), 512),
@@ -407,22 +451,30 @@ def _guide_window(payload: object, lookup: GuideChannelLookup, time_s: int, dura
                               _guide_display_text(airing.get('EpisodeTitle'), 160),
                               _guide_display_text(airing.get('ContentRating'), 24),
                               _guide_quality(airing.get('QualityRating')),
-                              _airing_facts(airing, pass_match=pass_match))
+                              _airing_facts(airing, pass_match=pass_match),
+                              action_qualified=qualified)
             except ValueError:
+                if coverage is not None:
+                    coverage.suppressed.add(key)
                 counts["invalid_airings"] += 1
                 _warn(warnings, "invalid_guide_airing")
-                partial = True
+                # An unusable airing in a previously suppressed station row
+                # must not displace the rest of a usable Guide snapshot.
+                partial |= qualified
                 continue
             counts["accepted"] += 1
             identity = (key, event.id, event.start)
             if identity in events:
                 counts["duplicates"] += 1
-                if events[identity] != event:
+                merged = merge_guide_duplicate(events[identity], event)
+                if merged is None:
+                    if coverage is not None:
+                        coverage.suppressed.add(key)
                     counts["conflicts"] += 1
                     _warn(warnings, "conflicting_event")
                     partial = True
                 else:
-                    events[identity] = agree_pass_facts(events[identity], event)
+                    events[identity] = merged
                 continue
             # Store even out-of-window identities so dedup remains first-wins.
             events[identity] = event

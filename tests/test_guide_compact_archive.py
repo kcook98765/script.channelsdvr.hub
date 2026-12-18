@@ -72,6 +72,26 @@ class CompactArchiveTests(TestCase):
         self.assertIsNone(self.read(source, limit))
         self.assertEqual(len([c for c in self.client.calls if c[0]=='guide']), 1)
 
+    def test_stationless_preview_and_memo_preserve_exact_read_only_airings(self):
+        source = self.setup_catalog(3)
+        raw = self.window(START, 3)
+        del raw[0]['Channel']['Station']
+        raw[1]['Channel']['Station'] = ''
+        del self.client.channels[0]['station_id']
+        source = replace(source, channels=public_channels(self.client.channels, self.client.namespace).items)
+        for row in raw:
+            row['Airings'][0]['Duration'] = 4*SLOT
+        self.client.windows = [raw] * 4
+        (events, _), memo = compact_preview(CONFIG, source, START, self.client, lambda: None, clock=lambda: 5)
+        self.assertEqual({e.channel.channel_id for e in events}, {'0', '1', '2'})
+        self.assertTrue(all(not e.action_qualified for e in events))
+        self.assertEqual([event.action_qualified for event, _ in memo.slots[0].rows], [False, False, True])
+        (replayed, _), _ = compact_preview(CONFIG, source, START, self.client, lambda: None,
+                                           memo, clock=lambda: 10)
+        self.assertEqual(len(replayed), len(events))
+        self.assertTrue(all(a is b for a, b in zip(replayed, events)))
+        self.assertFalse(self.client.windows)  # The memo hit made no further Guide reads.
+
     def test_changed_scope_or_build_or_short_failed_read_does_not_adopt(self):
         source = self.setup_catalog(4000)
         self.assertIsNone(self.read(replace(source, version='wrong')))

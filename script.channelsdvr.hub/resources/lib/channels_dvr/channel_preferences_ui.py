@@ -1,4 +1,6 @@
 """Owner-only explicit Guide preference action; never a DVR write."""
+from collections import Counter
+
 from . import channel_preferences as prefs
 from .pass_browser import display_text
 from .ui_menu import command
@@ -47,6 +49,7 @@ def show(w, gui):
     if not channels:
         dialog.ok(title, w.t('guide_unavailable'))
         return
+    numbers = Counter(c.number for c in channels)
 
     def current():
         new_scope = _scope(w)
@@ -55,7 +58,12 @@ def show(w, gui):
                 and w.get_setting(prefs.SETTING) == raw)
 
     def channel_label(channel):
-        return display_text(f'{channel.number} {channel.name}', 70, w.strings) or title
+        label = display_text(f'{channel.number} {channel.name}', 70, w.strings) or title
+        if numbers[channel.number] > 1:
+            source = display_text(guide.projection.source_label(channel.key), 48, w.strings)
+            if source:
+                label += ' · ' + source
+        return label
 
     selected = next((i for i, channel in enumerate(channels) if channel.key == guide.selection.channel), 0)
     answer = dialog.select(title, [channel_label(channel) for channel in channels], preselect=selected)

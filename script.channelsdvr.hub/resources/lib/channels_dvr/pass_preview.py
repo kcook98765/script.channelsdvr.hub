@@ -23,7 +23,7 @@ class PreviewError(Exception):
 
 def selected_series(channels_payload, guide_payload, namespace: str, selected: Event) -> str:
     """Fresh qualified full-key join including title/end/description; never infer IDs."""
-    if type(selected) is not Event or selected.channel.namespace != namespace:
+    if type(selected) is not Event or not selected.action_qualified or selected.channel.namespace != namespace:
         raise PreviewError("selection_changed")
     all_channels = dto.public_channels(channels_payload, namespace, include_hidden=True)
     channels = dto.public_channels(channels_payload, namespace)

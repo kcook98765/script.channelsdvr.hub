@@ -18,6 +18,7 @@ from typing import Callable, Iterator, Mapping, TypeVar
 
 from .python_compat import dataclass
 from .models import Channel, ChannelKey, Event
+from .guide_delivery import GuideDelivery
 from .guide_limits import DAY_SECONDS, DAY_EVENT_LIMIT
 from .search import ProgrammeSearchIndex
 
@@ -42,6 +43,8 @@ class IndexInput:
     ticket: object
     owner: object
     metadata_generation: int | None = None
+    delivery: tuple[GuideDelivery, ...] = ()
+    group_numbers: bool = False
 
 
 @dataclass(frozen=True, eq=False, init=False, slots=True)
@@ -86,12 +89,22 @@ class Schedule:
                 stack.append((2 * node, lo, mid))
 
 
+@dataclass(frozen=True, eq=False, slots=True)
+class NumberSchedule:
+    members: tuple[ChannelKey, ...]
+    observations: tuple[Event, ...]
+    schedule: Schedule
+    conflicts: frozenset[int]
+
+
 @dataclass(frozen=True, eq=False, init=False, slots=True)
 class IndexProduct:
     source: IndexInput
     events: tuple[Event, ...]
     channels: tuple[Channel, ...]
     schedules: Mapping[ChannelKey, Schedule]
+    numbers: Mapping[tuple[str, str], NumberSchedule]
+    single_numbers: Mapping[ChannelKey, NumberSchedule]
     input_events: int
     indexed_events: int
     tree_entries: int
@@ -207,6 +220,72 @@ def _schedule(events: list[Event], check: Callable[[], None]) -> Schedule:
     return result
 
 
+def number_identity(channel: Channel) -> tuple[str, str]:
+    return channel.key.namespace, channel.number
+
+
+def number_schedule(members: tuple[ChannelKey, ...], observations: tuple[Event, ...],
+                    check: Callable[[], None] = _noop, *, sources=None) -> NumberSchedule:
+    """The first exact airing observed at each start owns the displayed cell."""
+    winners: dict[int, Event] = {}
+    conflicts: set[int] = set()
+    for index, event in enumerate(observations):
+        _tick(index, check)
+        first = winners.setdefault(event.start, event)
+        if (first.channel, first.id) != (event.channel, event.id):
+            conflicts.add(event.start)
+    first = next(iter(winners.values()), None)
+    schedule = sources.get(first.channel) if sources is not None and first is not None else None
+    # The winning source often supplies the entire row. Borrow its interval
+    # index when the winners are exactly the objects it already indexes.
+    if schedule is not None and len(schedule.events) == len(winners):
+        for index, event in enumerate(schedule.events):
+            _tick(index, check)
+            if winners.get(event.start) is not event:
+                schedule = None
+                break
+    else:
+        schedule = None
+    if schedule is None:
+        schedule = _schedule(list(winners.values()), check)
+    return NumberSchedule(members, observations if len(members) > 2 else (), schedule, frozenset(conflicts))
+
+
+def _number_schedules(channels, schedules, events, check):
+    members = {}
+    keys = {}
+    for index, channel in enumerate(channels):
+        _tick(index, check)
+        number = number_identity(channel)
+        keys[channel.key] = number
+        members.setdefault(number, []).append(channel.key)
+    repeated = {number for number, group in members.items() if len(group) > 1}
+    # Source schedules already have unique (ID, start) in time order. Only a
+    # same-start tie needs a different index for the browser view of one key.
+    tied = set()
+    for key, schedule in schedules.items():
+        check()
+        for index in range(1, len(schedule.starts)):
+            _tick(index, check)
+            if schedule.starts[index - 1] == schedule.starts[index]:
+                tied.add(key)
+                break
+    if not repeated and not tied:
+        return {}, {}
+    by_number, by_key = {}, {}
+    for index, event in enumerate(events):
+        _tick(index, check)
+        number = keys.get(event.channel)
+        if number in repeated:
+            by_number.setdefault(number, []).append(event)
+        if event.channel in tied:
+            by_key.setdefault(event.channel, []).append(event)
+    numbers = {number: number_schedule(tuple(members[number]), tuple(items), check, sources=schedules)
+               for number, items in by_number.items()}
+    singles = {key: number_schedule((key,), tuple(items), check) for key, items in by_key.items()}
+    return numbers, singles
+
+
 def build_index(source: IndexInput, *, check: Callable[[], None] = _noop) -> IndexProduct:
     """Worker-only CPU factory; preserve input tuple refs and old query semantics.
 
@@ -221,10 +300,19 @@ def build_index(source: IndexInput, *, check: Callable[[], None] = _noop) -> Ind
             or source.horizon[0] >= source.horizon[1] or type(source.fetched_at) is not int
             or source.fetched_at < 0 or type(source.work_generation) is not int
             or source.work_generation < 0 or type(source.ticket) is not object
-            or type(source.owner) is not object
+            or type(source.owner) is not object or type(source.group_numbers) is not bool
+            or type(source.delivery) is not tuple
             or (source.metadata_generation is not None and (
                 type(source.metadata_generation) is not int or source.metadata_generation < 0))):
         raise ValueError("invalid_index_input")
+    previous_end = None
+    for window in source.delivery:
+        check()
+        if (type(window) is not GuideDelivery or type(window.start) is not int or type(window.end) is not int
+                or window.start >= window.end or (previous_end is not None and window.start < previous_end)
+                or type(window.delivered) is not frozenset or type(window.suppressed) is not frozenset):
+            raise ValueError("invalid_guide_delivery")
+        previous_end = window.end
     for index, channel in enumerate(source.channels):
         _tick(index, check)
         if (type(channel) is not Channel or not _key(channel.key)
@@ -258,6 +346,9 @@ def build_index(source: IndexInput, *, check: Callable[[], None] = _noop) -> Ind
     object.__setattr__(product, "events", source.events)
     object.__setattr__(product, "channels", source.channels)
     object.__setattr__(product, "schedules", MappingProxyType(schedules))
+    numbers, singles = _number_schedules(source.channels, schedules, source.events, check) if source.group_numbers else ({}, {})
+    object.__setattr__(product, "numbers", MappingProxyType(numbers))
+    object.__setattr__(product, "single_numbers", MappingProxyType(singles))
     object.__setattr__(product, "input_events", len(source.events))
     object.__setattr__(product, "indexed_events", indexed)
     object.__setattr__(product, "tree_entries", tree_entries)

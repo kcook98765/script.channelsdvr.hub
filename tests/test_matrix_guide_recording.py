@@ -13,6 +13,8 @@ from channels_dvr.dvr_write_controls import (
     GUIDE_RECORD_CANCEL, GUIDE_RECORD_CREATE, MANUAL_RECORD_CREATE, RECORD_CANCEL, RECORD_CREATE,
     WRITE_KEYS, gui_policy,
 )
+from channels_dvr.guide import GuideController
+from channels_dvr.live_session import DevelopmentRepository
 from channels_dvr.metadata_http import ChannelsMetadataClient
 from channels_dvr.metadata_models import guide_window, public_channels, scheduled_jobs
 from channels_dvr.normalization import DataState
@@ -27,7 +29,8 @@ import test_kodi_compat
 class FixtureDVR:
     def __init__(self, now):
         self.version = '2026.08.07.0346'
-        self.channels = [dict(id='station-a', source_id='fixture-source', number='7', name='Fixture station')]
+        self.channels = [dict(id='station-a', source_id='fixture-source', number='7', name='Fixture station',
+                              source_name='Fixture source')]
         self.airing = dict(ProgramID='EP-fixture', Title='Fixture episode', Time=now + 3600,
                            Duration=1800, Channels=['7'], Categories=['Series'])
         self.guide = [dict(Channel=dict(ChannelID='station-a', DeviceID='fixture-source', Station='fixture'),
@@ -111,10 +114,9 @@ class GuideRecordingFixture(unittest.TestCase):
         w.utc_now = lambda: self.now
         w._current_data = lambda: self.jobs
         w.selected_indexed_event = lambda: self.selected
-        w.repository = SimpleNamespace(events=(self.event,), channels=channels)
-        w.guide = SimpleNamespace(group='All', repository=w.repository, channel=lambda key: channels[0],
-                                  projection=SimpleNamespace(update=lambda _: SimpleNamespace(
-                                      source_label=lambda key: 'Fixture source')))
+        w.repository = DevelopmentRepository(self.now, (self.now, self.now + 7200))
+        w.repository.events, w.repository.channels = (self.event,), channels
+        w.guide = GuideController(w.repository)
         w._chrome = SimpleNamespace(layout=object(), selection=object(), guide_region='pane',
                                     selection_current=lambda anchor: anchor is w._chrome.selection,
                                     focus=lambda: None, restore=lambda _: None)

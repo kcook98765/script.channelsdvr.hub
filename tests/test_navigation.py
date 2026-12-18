@@ -21,7 +21,7 @@ from channels_dvr.artwork import ArtBuilder, channel_key, event_key
 from channels_dvr.artwork_ui import ArtworkUI
 from channels_dvr.bookmark_storage import BookmarkReadState, BookmarkStore
 from channels_dvr.dvr_ui import TABS as DVR_TABS
-from channels_dvr.guide import GuideController
+from channels_dvr.guide import BY_SOURCE, GuideController
 from channels_dvr.guide_fixtures import stress_repository
 from channels_dvr.guide_index import IndexInput, build_index
 from channels_dvr.guide_limits import MIB, response_preset
@@ -1670,7 +1670,7 @@ class NavigationTests(unittest.TestCase):
         w._metadata_loader.request.assert_not_called()
         w._playback_ui.request.assert_not_called()
 
-    def source_filter_window(self, prefs):
+    def source_filter_window(self, prefs, *, group_numbers=False):
         config = DevelopmentConfig.from_address(prefs['server_origin'])
         start = 1_800_000_000
 
@@ -1702,7 +1702,8 @@ class NavigationTests(unittest.TestCase):
         loader.replace_display = Mock(return_value=object())
         loader.commit_retirement = Mock()
 
-        def publish(channels, *, source_ids=None, channel_state=None, event_state=DataState.READY):
+        def publish(channels, *, source_ids=None, channel_state=None, event_state=DataState.READY,
+                    event_batch=None, delivery=()):
             generation = (session._generation or 0) + 1
             ticket = object()
             session.begin(generation, start, guide_windows=4, index_ticket=ticket)
@@ -1710,15 +1711,20 @@ class NavigationTests(unittest.TestCase):
             snapshot = source = product = None
             if channels is not None:
                 state = channel_state or (DataState.READY if channels else DataState.EMPTY)
-                events = tuple(Event('airing', c.key, start, start + 7200, c.name) for c in channels
-                               if event_state == DataState.READY)
+                if event_batch is None:
+                    events = tuple(Event('airing', c.key, start, start + 7200, c.name) for c in channels
+                                   if event_state == DataState.READY)
+                    event_batch = MetadataBatch(events, event_state if channels else DataState.EMPTY)
                 horizon = (start, start + 7200)
                 snapshot = DevelopmentSnapshot(config.namespace, config.expected_version, start + 60, horizon,
-                    MetadataBatch(channels, state), MetadataBatch(events, event_state if channels else DataState.EMPTY),
-                    MetadataBatch((), DataState.EMPTY), MetadataBatch((), DataState.EMPTY), channel_source_ids=source_ids)
-                if state in (DataState.READY, DataState.EMPTY) and event_state == DataState.READY:
-                    source = IndexInput(events, channels, config.namespace, config.expected_version, horizon,
-                                        snapshot.fetched_at, generation, ticket, session.incarnation, generation)
+                    MetadataBatch(channels, state), event_batch,
+                    MetadataBatch((), DataState.EMPTY), MetadataBatch((), DataState.EMPTY),
+                    channel_source_ids=source_ids, guide_delivery=delivery)
+                if (state in (DataState.READY, DataState.EMPTY)
+                        and event_batch.state in (DataState.READY, DataState.EMPTY)):
+                    source = IndexInput(event_batch.items, channels, config.namespace, config.expected_version, horizon,
+                                        snapshot.fetched_at, generation, ticket, session.incarnation, generation,
+                                        delivery=delivery, group_numbers=group_numbers)
                     product = build_index(source)
             runtime.context = runtime._context(receipt)
             runtime.result = IndexedLoadResult(generation, start, 4, snapshot, None, work_generation=generation,
@@ -1730,6 +1736,216 @@ class NavigationTests(unittest.TestCase):
         stations = tuple(Channel(ChannelKey(config.namespace, ident, '1'), '1', name, ('Visible', 'Favorites'),
                                  'Xfinity 98335') for ident, name in (('lineup-a', 'First'), ('lineup-b', 'Second')))
         return w, publish, stations
+
+    def test_grouped_guide_watch_rechecks_scoped_export_before_one_native_send(self):
+        from guide_parity_fixture import SOURCE_A, SOURCE_B
+        from channels_dvr.playback_http import PlaybackMetadataClient
+        from channels_dvr.playback_worker import PlaybackWorker
+        from test_native_playback import LivePlaylistFixture
+
+        for answer, state in ((False, 'cancelled'), (True, 'handoff'), (True, 'live_route_missing')):
+            with self.subTest(state=state):
+                self.w, publish, _ = self.source_filter_window({'server_origin': '192.0.2.10'}, group_numbers=True)
+                w = self.w
+                config = w._development_config
+                fixture = LivePlaylistFixture(number_only=True)
+                channels = tuple(Channel(ChannelKey(config.namespace, source, fixture.number),
+                                         fixture.number, 'Fixture station', ('Visible',), f'Fixture {source}')
+                                 for source in (SOURCE_A, SOURCE_B))
+                target = channels[1].key
+                start = w.utc_now() - 60
+                publish(channels, event_batch=MetadataBatch((
+                    Event('B-airing', target, start, start + 1800, 'Fixture B airing'),), DataState.READY))
+                self.assertEqual(w.guide.selection.channel, target)
+
+                item, send = Mock(), Mock()
+
+                class Player:
+                    def play(self, *args, **kwargs):
+                        send(*args, **kwargs)
+
+                path = ADAPTER.with_name('playback_native.py')
+                spec = spec_from_file_location('channels_dvr._fake_live_player', path)
+                native = module_from_spec(spec)
+                with patch.dict(sys.modules, {'xbmc': SimpleNamespace(Player=Player),
+                                              'xbmcgui': SimpleNamespace(ListItem=Mock(return_value=item))}):
+                    spec.loader.exec_module(native)
+
+                reader = Mock(side_effect=lambda config, cancelled: PlaybackMetadataClient(
+                    config, cancelled, opener=fixture))
+                w._playback_ui = PlaybackUI(w, worker_factory=lambda config: PlaybackWorker(config, client_factory=reader),
+                                           player_factory=native.NativePlayer)
+                prepared = fixture.metadata_paths + [fixture.scoped_export, '/status']
+                rechecked_url = fixture.media(SOURCE_B).replace('format=ts&codec=copy', 'codec=copy&format=ts')
+
+                def review(_, body, *, defaultbutton):
+                    self.assertEqual(defaultbutton, self.gui.DLG_YESNO_NO_BTN)
+                    self.assertIn(f'Fixture {SOURCE_B}', body)
+                    self.assertEqual(fixture.paths, prepared)
+                    send.assert_not_called()
+                    if state == 'live_route_missing':
+                        fixture.scoped_body = fixture.playlist(SOURCE_A)
+                    else:
+                        fixture.scoped_body = fixture.scoped_body.replace(fixture.media(SOURCE_B).encode(),
+                                                                        rechecked_url.encode())
+                    return answer
+
+                self.dialog.yesno.reset_mock()
+                self.dialog.yesno.side_effect = review
+                self.click(CONTENT)
+                self.assertEqual(w.getFocusId(), GUIDE_WATCH)
+                reader.assert_not_called()
+                self.assertTrue(w._playback_ui.selection(rebind=False).require_source)
+                self.click(GUIDE_WATCH)
+                deadline = monotonic() + 2
+                while w._playback_ui.state in ('preparing', 'rechecking_live') and monotonic() < deadline:
+                    w.process_pending()
+                    sleep(0.001)
+                self.assertEqual(w._playback_ui.state, state)
+                self.dialog.yesno.assert_called_once()
+                self.assertEqual(reader.call_count, 2 if answer else 1)
+                w.process_pending()
+                if state == 'handoff':
+                    self.assertEqual(fixture.paths, prepared * 2)
+                    send.assert_called_once_with(rechecked_url, item, windowed=False)
+                    item.setContentLookup.assert_called_once_with(False)
+                    item.setMimeType.assert_called_once_with('video/mp2t')
+                else:
+                    self.assertEqual(fixture.paths, prepared + (prepared[:-1] if answer else []))
+                    send.assert_not_called()
+
+    def test_grouped_guide_actions_and_search_reveal_return_to_exact_bookmark(self):
+        from channels_dvr.metadata_repository import load_metadata
+        from guide_parity_fixture import MetadataFixture, SOURCE_A, SOURCE_B
+
+        self.w, publish, _ = self.source_filter_window({'server_origin': '192.0.2.10'}, group_numbers=True)
+        w = self.w
+        self.assertFalse(w._guide_runtime.ready)  # Cold Guide has no positive receipt.
+        snapshot = load_metadata(MetadataFixture(w._development_config.namespace),
+                                 time_s=w.utc_now()-60, guide_windows=4)
+        publish(snapshot.channels.items, event_batch=snapshot.events, delivery=snapshot.guide_delivery)
+        self.assertTrue(w._guide_runtime.ready)
+        self.assertEqual(w.controls[TITLE].properties['setLabel'], ('Fixture B only',))
+        self.assertEqual(w.controls[126].properties['setLabel'], (w.t('guide_multiple_sources'),))
+        self.assertEqual(w.guide.selection.channel.source_id, SOURCE_B)
+        playback = w._playback_ui
+        playback._factory = self.forbidden('Guide controls must not start a tuner request')
+        w._recording_ui._get_worker = self.forbidden('unsafe action must not reach the recording worker')
+        w._addon.getSettingBool = lambda key: True
+        w._refresh_dvr_permissions()
+        self.click(CONTENT)
+        self.assertEqual(w.getFocusId(), GUIDE_WATCH)
+        watch = playback.selection(rebind=False)
+        self.assertEqual(watch.identity, w.guide.selection.channel)
+        self.assertTrue(watch.require_source)
+        first = w.guide.bookmark()
+        future = next(e for e in snapshot.events.items if e.title == 'Fixture B only' and e.start > w.utc_now())
+        self.assertTrue(w.guide.focus_event(future))
+        w.render()
+        self.assertIsNone(command_label(w, 'guide.record'))
+        self.assertFalse(w._recording_ui.pane_action(future).enabled)
+        self.assertFalse(execute_command(w, self.gui, 'guide.record'))
+        self.assertIsNone(command_label(w, 'guide.manual_timer'))
+        self.assertIsNone(w._recording_ui.preview._selection())
+        self.assertIsNone(w._series_selection())
+        self.assertFalse(execute_command(w, self.gui, 'recording.schedule'))
+        w.guide.restore_bookmark(first)
+        w.render()
+        self.dialog.select.side_effect = lambda _, labels: labels.index(w.t('search_programmes'))
+        self.click(GUIDE_MORE)
+        self.assertEqual(w._route, Route('Search', 'Guide'))
+        w._set_search_query('Fixture A conflicting')
+        w.render()
+        hit = w.search_selection
+        self.assertEqual(hit.channel.source_id, SOURCE_A)
+        self.assertIsNone(playback.selection(rebind=False))
+        self.assertTrue(execute_command(w, self.gui, 'search.reveal', origin=302))
+        self.assertEqual(w._route, Route('Guide', 'Search'))
+        self.assertEqual(w.guide.group, BY_SOURCE)
+        self.assertEqual(w.guide.selection.channel, hit.channel)
+        self.assertEqual(w.controls[TITLE].properties['setLabel'], ('Fixture A conflicting',))
+        self.action(NAV_BACK)
+        self.action(NAV_BACK)
+        self.assertEqual((w._route, w.getFocusId(), w.search_selection), (Route('Search', 'Guide'), 302, hit))
+        self.assertEqual(w.guide.bookmark(), first)
+        self.action(NAV_BACK)
+        self.assertEqual((w._route, w.getFocusId()), (Route('Guide'), GUIDE_MORE))
+        self.assertEqual(w.guide.bookmark(), first)
+        w._metadata_loader.request.assert_not_called()
+
+    def test_grouped_guide_keeps_previous_rows_during_partial_refresh(self):
+        from channels_dvr.metadata_repository import load_metadata
+        from guide_parity_fixture import MetadataFixture
+
+        self.w, publish, _ = self.source_filter_window({'server_origin': '192.0.2.10'}, group_numbers=True)
+        w = self.w
+        snapshot = load_metadata(MetadataFixture(w._development_config.namespace),
+                                 time_s=w.utc_now()-60, guide_windows=4)
+        publish(snapshot.channels.items, event_batch=snapshot.events, delivery=snapshot.guide_delivery)
+        before = w.guide.bookmark()
+        rows = w.guide.channels
+        product = w.guide.current_product
+        incomplete = replace(snapshot.events, state=DataState.PARTIAL, items=snapshot.events.items[:1])
+        publish(snapshot.channels.items, event_batch=incomplete, delivery=snapshot.guide_delivery[:1])
+        self.assertIs(w.guide.current_product, product)
+        self.assertIs(w.guide.channels, rows)
+        self.assertEqual(w.guide.bookmark(), before)
+        self.assertIsNone(w._playback_ui.selection(rebind=False))
+        self.assertIsNone(w._recording_ui.preview._selection())
+        publish(snapshot.channels.items, event_batch=snapshot.events, delivery=snapshot.guide_delivery)
+        self.assertTrue(w._guide_runtime.ready)
+        self.assertEqual(w.guide.bookmark(), before)
+        self.assertEqual(w.guide.channels, rows)
+
+    def test_stationless_programmes_keep_exact_guide_and_search_scope(self):
+        from channels_dvr.metadata_repository import load_metadata
+        from test_metadata_repository import FakeClient, channel, guide
+
+        self.w, publish, _ = self.source_filter_window({'server_origin': '192.0.2.10'}, group_numbers=True)
+        w = self.w
+        client = FakeClient()
+        client.namespace = w._development_config.namespace
+        client.channels = [dict(channel('lineup-a', station=''), name='Same station', source_name='Antenna'),
+                           dict(channel('lineup-b', station=None), name='Same station', source_name='Cable TV'),
+                           channel('hidden', station='', hidden=True)]
+        start = 1_800_000_000
+        rows = [guide('lineup-a', start=start, station='', title='Fixture blank'),
+                guide('lineup-b', start=start, station=None, title='Fixture omitted'),
+                guide('hidden', start=start, station='', title='Fixture hidden')]
+        client.windows = [rows] * 4
+        accepted = load_metadata(client, time_s=start, guide_windows=4)
+        publish(accepted.channels.items, event_batch=accepted.events)
+        self.assertIs(w.repository.events, accepted.events.items)
+        w.guide.set_group(BY_SOURCE)
+        playback = w._playback_ui
+        playback._factory = self.forbidden('Guide display must not start a tuner request')
+        first, second = accepted.events.items
+        for event, source in ((first, 'Antenna'), (second, 'Cable TV')):
+            self.assertTrue(w.guide.focus_event(event))
+            w.render()
+            self.assertEqual(w.controls[TITLE].properties['setLabel'], (event.title,))
+            self.assertEqual(w.guide.projection.source_label(event.channel), source)
+            self.assertIs(w.selected_indexed_event(), event)
+            self.assertIsNone(playback.selection(rebind=False))
+
+        self.enter('Search')
+        w._search_ui.set_category(SearchCategory.GUIDE)
+        w._set_search_query('Fixture')
+        w.render()
+        hits = w._search_ui.page().groups[0].hits
+        self.assertEqual({hit.id.channel for hit in hits}, {first.channel, second.channel})
+        for event in (first, second):
+            hit = next(hit for hit in hits if hit.id.channel == event.channel)
+            w._search_ui.select_hit(hit.id)
+            self.assertIs(w._search_ui._entity(hit.id), event)
+            self.assertEqual(w._search_ui.reveal_label(), 'show_in_guide')
+            self.assertIsNone(playback.selection(rebind=False))
+        playback._factory.assert_not_called()
+
+        self.enter('Guide')
+        w.guide.set_source_filter((second.channel.namespace, second.channel.source_id))
+        self.assertEqual(tuple(c.key for c in w.guide.channels), (second.channel,))
+        self.assertIsNone(w.selected_indexed_event(first))
 
     def test_guide_burst_crosses_the_live_horizon_through_cache_once(self):
         self.w, publish, stations = self.source_filter_window({'server_origin': '192.0.2.10'})
@@ -1791,7 +2007,7 @@ class NavigationTests(unittest.TestCase):
     def test_cached_scroll_adoption_rejects_regression_and_keeps_the_live_session(self):
         from channels_dvr.guide_archive_page import ArchiveSource
 
-        self.w, publish, stations = self.source_filter_window({'server_origin': '192.0.2.10'})
+        self.w, publish, stations = self.source_filter_window({'server_origin': '192.0.2.10'}, group_numbers=True)
         w = self.w
         publish(stations)
         g, rt, live = w.guide, w._guide_runtime, w._live_session
@@ -1805,9 +2021,10 @@ class NavigationTests(unittest.TestCase):
         def deliver(horizon):
             ident = object()
             receipt = MetadataSubmission(2, 2, live.incarnation, ident, 0)
-            events = tuple(Event('preview', c.key, horizon[0], horizon[1], c.name) for c in stations)
+            events = tuple(Event('preview', c.key, horizon[0], horizon[1], c.name, action_qualified=False)
+                           for c in reversed(stations))
             src = IndexInput(events, archive.channels, w._development_config.namespace,
-                             archive.version, horizon, start, 2, ident, live.incarnation)
+                             archive.version, horizon, start, 2, ident, live.incarnation, group_numbers=True)
             rt.context = rt._context(receipt)
             rt.context.viewport_scroll = True
             rt.context.archive = archive
@@ -1826,7 +2043,10 @@ class NavigationTests(unittest.TestCase):
         self.assertIs(w._live_session, live)
         self.assertEqual(live._generation, 1)
         self.assertEqual((w.guide.viewport, w.guide.selection.anchor), (viewport, viewport+60))
+        self.assertEqual(w.guide.channels, stations[:1])
+        self.assertEqual(w.guide.selection.channel, stations[1].key)
         self.assertFalse(rt.selected())
+        self.assertIsNone(w._playback_ui.selection(rebind=False))
 
     def test_guide_source_picker_preserves_focus_collection_and_time_across_reopen(self):
         prefs = {'server_origin': '192.0.2.10'}
@@ -2292,7 +2512,8 @@ class NavigationTests(unittest.TestCase):
         self.dialog.select.return_value = -1
         w._addon.setSettingString.reset_mock()
         self.click(self.hits('row')[('guide.channel_preferences',)])
-        self.assertEqual(self.dialog.select.call_args.args[1], ['1 First', '1 Second'])
+        self.assertEqual(self.dialog.select.call_args.args[1],
+                         [f'1 {c.name} · {w.guide.projection.source_label(c.key)}' for c in stations])
         w._addon.setSettingString.assert_not_called()
         self.assertEqual(w._rows()[w._selected_position(w._rows())].id, 'guide.channel_preferences')
         self.action(NAV_BACK)
@@ -3439,6 +3660,33 @@ class NavigationTests(unittest.TestCase):
         self.dialog.yesno.assert_not_called()
         player.handoff.assert_not_called()
 
+    def test_watch_live_preflight_failure_has_a_redacted_endpoint_diagnostic(self):
+        worker, player, _ = self.watch_live_fixture()
+        chosen, attempt = worker.submit.call_args.args
+        worker.poll.return_value = PlaybackResult(chosen, attempt, error='live_limit', error_stage='playlist')
+        self.w.process_pending()
+        self.dialog.yesno.assert_not_called()
+        player.handoff.assert_not_called()
+        worker.submit.assert_called_once()
+        self.assertIn('Live playlist exceeded', self.dialog.ok.call_args.args[1])
+        self.assertIn('live_limit (playlist)', self.w._playback_ui.diagnostic_text())
+        self.assertNotIn('Fixture station', self.w._playback_ui.diagnostic_text())
+
+    def test_watch_live_reports_kodi_handoff_after_consent_and_fresh_metadata(self):
+        worker, player, start = self.watch_live_fixture()
+        self.dialog.yesno.return_value = True
+        self.prepare_playback_result(worker)
+        self.w.process_pending()
+        self.assertEqual(worker.submit.call_count, 2)
+        self.prepare_playback_result(worker)
+        player.handoff.side_effect = RuntimeError('private synthetic SDK error')
+        self.w.process_pending()
+        player.handoff.assert_called_once()
+        start.assert_not_called()
+        self.assertIn('handoff to Kodi', self.dialog.ok.call_args.args[1])
+        self.assertNotIn('private', self.dialog.ok.call_args.args[1])
+        self.assertIn('handoff_failed', self.w._playback_ui.diagnostic_text())
+
     def test_watch_live_cannot_use_preflight_when_sdk_cannot_select_default_no(self):
         worker, player, start = self.watch_live_fixture()
         self.prepare_playback_result(worker)
@@ -4163,6 +4411,17 @@ class NavigationTests(unittest.TestCase):
         self.assertEqual(w.search_selection, airing)
         self.assertIn((airing,), self.hits('row'))
         self.assertIs(w._selected_search_event(), repo.events[0])
+
+        # Changing only action eligibility keeps the identity revealable and
+        # retires playback even when Search still has complete display coverage.
+        repo.events = w.data_session._events = (replace(repo.events[0], action_qualified=False),)
+        w.data_session.choose('healthy')
+        self.publish_search_guide(repo)
+        w._clear_search_cache()
+        w.render()
+        self.assertEqual(w._search_ui._target(complete=True), airing)
+        self.assertIs(w._search_ui._entity(airing), repo.events[0])
+        self.assertIsNone(w._selected_search_event())
 
     def test_stale_search_content_can_reach_fresh_sibling_without_activating(self):
         self.search_fixture()

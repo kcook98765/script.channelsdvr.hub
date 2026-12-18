@@ -63,10 +63,11 @@ def choose(w, gui, channels, initial):
             self.rows.reset()
             rows = []
             for index, c in enumerate(self.matches):
+                source = (w.t('guide_multiple_sources') if len(w.guide.members(c.key)) > 1 else c.source_name)
                 item = gui.ListItem(
                     label=' '.join(x for x in (display_text(c.number, 24, w.strings),
                                               display_text(c.name, 72, w.strings)) if x),
-                    label2=display_text(c.source_name, 60, w.strings))
+                    label2=display_text(source, 60, w.strings))
                 if index < LOGO_LIMIT and (logo := logo_for(c.key)):
                     item.setArt({'thumb': logo})
                 rows.append(item)

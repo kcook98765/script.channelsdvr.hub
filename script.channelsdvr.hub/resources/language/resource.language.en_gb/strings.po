@@ -1935,6 +1935,98 @@ msgctxt "#30714"
 msgid "Start video in background"
 msgstr ""
 
+msgctxt "#30725"
+msgid "DVR status"
+msgstr ""
+
+msgctxt "#30726"
+msgid "Channel catalog"
+msgstr ""
+
+msgctxt "#30727"
+msgid "Device inventory"
+msgstr ""
+
+msgctxt "#30728"
+msgid "Live playlist"
+msgstr ""
+
+msgctxt "#30729"
+msgid "{endpoint} could not be read or validated. See Settings → Connection → Connection status."
+msgstr ""
+
+msgctxt "#30730"
+msgid "{endpoint} exceeded a Live Watch safety limit. See the playback state in Connection status."
+msgstr ""
+
+msgctxt "#30731"
+msgid "{endpoint} timed out while preparing Live Watch. Check the DVR connection before trying again."
+msgstr ""
+
+msgctxt "#30732"
+msgid "{endpoint} could not verify the expected supported DVR build. Refresh the connection before trying again."
+msgstr ""
+
+msgctxt "#30733"
+msgid "{endpoint} has an invalid or unsupported playlist format. See Connection status."
+msgstr ""
+
+msgctxt "#30734"
+msgid "{endpoint} did not include the exact selected channel. Refresh the Guide and check the selected source."
+msgstr ""
+
+msgctxt "#30735"
+msgid "{endpoint} returned conflicting evidence for the selected channel. Check that channel and source on the DVR."
+msgstr ""
+
+msgctxt "#30736"
+msgid "{endpoint} did not advertise a supported route for the exact selected channel. Check that source on the DVR."
+msgstr ""
+
+msgctxt "#30737"
+msgid "{endpoint} did not establish one unambiguous route for the selected channel. Check for duplicate channel IDs or routes on the DVR."
+msgstr ""
+
+msgctxt "#30738"
+msgid "Live playback handoff to Kodi could not be verified. Check Kodi’s player before trying again."
+msgstr ""
+
+msgctxt "#30739"
+msgid "Set up recordings folder…"
+msgstr ""
+
+msgctxt "#30740"
+msgid "Pick a mounted folder or a Kodi Videos source with a local POSIX path."
+msgstr ""
+
+msgctxt "#30741"
+msgid "Browse mounted folders"
+msgstr ""
+
+msgctxt "#30742"
+msgid "Choose a Kodi Videos source"
+msgstr ""
+
+msgctxt "#30744"
+msgid "No supported Kodi Videos sources. Browse to the mount or add it in Videos → Files → Add videos."
+msgstr ""
+
+msgctxt "#30745"
+msgid "Direct file needs a mounted POSIX folder such as /mnt/recordings. Use Streaming if this device cannot access one."
+msgstr ""
+
+msgctxt "#30746"
+msgid "Kodi could not list that folder. Check its mount and read permissions."
+msgstr ""
+
+msgctxt "#30747"
+msgid "Folder readable. Look for a Channels recording in Videos → Files. Select OK in Playback settings to save."
+msgstr ""
+
+msgctxt "#30748"
+msgid "Try again or enter the mounted path in Recordings root."
+msgstr ""
+
 msgctxt "#30900"
 msgid "Dashboard"
 msgstr ""
@@ -2356,7 +2448,7 @@ msgid "Recordings root"
 msgstr ""
 
 msgctxt "#30723"
-msgid "Enter the local mount path on this device, such as /mnt/<recordings-share>. Keep share credentials in your operating system."
+msgid "Browse or enter a mounted path such as /mnt/recordings. Keep share credentials in the operating system."
 msgstr ""
 
 msgctxt "#30724"
@@ -4157,4 +4249,60 @@ msgstr ""
 
 msgctxt "#31966"
 msgid "Refresh to try your current setting."
+msgstr ""
+
+msgctxt "#31967"
+msgid "Window row counts describe what the DVR returned. Coverage counts use distinct visible source/channel identities before Hub filters. An entry can have both accepted and suppressed airings. These observations apply to the latest listing read."
+msgstr ""
+
+msgctxt "#31968"
+msgid "See Connection status for DVR rows received and listings Hub could use."
+msgstr ""
+
+msgctxt "#31969"
+msgid "No listing at this time in the saved Guide. Refresh for the latest DVR listings."
+msgstr ""
+
+msgctxt "#31970"
+msgid "Guide channel order"
+msgstr ""
+
+msgctxt "#31971"
+msgid "DVR order"
+msgstr ""
+
+msgctxt "#31972"
+msgid "Channel number"
+msgstr ""
+
+msgctxt "#31973"
+msgid "By source"
+msgstr ""
+
+msgctxt "#31974"
+msgid "Multiple sources"
+msgstr ""
+
+msgctxt "#31975"
+msgid "DVR row not received"
+msgstr ""
+
+msgctxt "#31976"
+msgid "Listings unavailable"
+msgstr ""
+
+msgctxt "#31977"
+msgid "Listings coverage unknown"
+msgstr ""
+
+msgctxt "#31978"
+msgid "Choose a Guide source to act on a specific channel."
+msgstr ""
+
+msgctxt "#31979"
+msgid "Some channel numbers show separate source rows. Choose a Guide source to use their actions."
+msgstr ""
+
+msgctxt "#31980"
+msgid "Partial DVR coverage"
 msgstr ""

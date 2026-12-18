@@ -15,7 +15,8 @@ from typing import Callable, Sized, Union
 from .python_compat import dataclass, field
 from .metadata_http import (ChannelsMetadataClient, GuideSizeRejection, MetadataError, StatusSample,
                             status_sample, _CODES, _origin)
-from .metadata_repository import DevelopmentSnapshot, MetadataClient, load_metadata, _SAFE_WARNINGS
+from .metadata_repository import (DevelopmentSnapshot, MetadataClient, GUIDE_WINDOW_COUNTS,
+                                  load_metadata, _SAFE_WARNINGS)
 from .guide_limits import DEFAULT_RESPONSE_PRESET, RESPONSE_LIMITS, response_preset, valid_slots
 from .guide_archive_page import (COMPACT_ARCHIVE_MIN_CHANNELS, ArchiveSource,
                                  CompactPreviewConflict, CompactPreviewMemo,
@@ -269,14 +270,27 @@ def _read_details(snapshot: DevelopmentSnapshot | None, client: MetadataClient |
     lines = []
     if snapshot is not None:
         for name, batch, keys in (
-                ('channels', snapshot.channels, ('quarantined_channels',)),
-                ('events', snapshot.events, ('completed_windows', 'requested_windows', 'quarantined_guide_rows')),
+                ('channels', snapshot.channels, ('raw_rows', 'accepted', 'hidden', 'quarantined_channels')),
+                ('events', snapshot.events, ('completed_windows', 'requested_windows', 'delivered_windows', 'rows',
+                                             'quarantined_guide_rows', 'unjoined', 'invalid_rows',
+                                             'invalid_airings', 'missing_program_id', 'unknown_duration',
+                                             'station_missing_rows', 'station_unqualified_rows',
+                                             'unqualified_airings', 'display_only_events', 'filtered',
+                                             'visible_filtered')),
                 ('recordings', snapshot.recordings, ('pages', 'complete')),
                 ('jobs', snapshot.jobs, ())):
             counts = dict(batch.counts)
             detail = ', '.join([f'items={len(batch.items)}']
                                + [f'{key}={counts[key]}' for key in keys if type(counts.get(key)) is int])
             lines.append(f'{name}: {batch.state.value} ({detail})')
+            if name == 'events' and 'visible_lineup_entries' in counts:
+                for row_count, visible_count in GUIDE_WINDOW_COUNTS:
+                    if type(counts.get(row_count)) is int and type(counts.get(visible_count)) is int:
+                        lines.append(f'{row_count}={counts[row_count]}, {visible_count}={counts[visible_count]}')
+                lines.append(', '.join(f'{key}={counts[key]}' for key in (
+                    'visible_lineup_entries', 'visible_with_rows', 'visible_without_rows',
+                    'visible_with_accepted_airings', 'visible_with_suppressed_airings')
+                    if type(counts.get(key)) is int))
             warnings = ', '.join(code for code in batch.warnings if code in _SAFE_WARNINGS
                 and (batch.state not in (DataState.READY, DataState.EMPTY)
                      or code == 'guide_channels_quarantined'))
@@ -398,7 +412,8 @@ class MetadataLoader:
 
     def prepare(self, events: tuple[Event, ...], channels: tuple[Channel, ...],
                 namespace: str, version: str, horizon: tuple[int, int], fetched_at: int,
-                owner: object, ticket: object, metadata_generation: int | None = None
+                owner: object, ticket: object, metadata_generation: int | None = None,
+                *, delivery=(), group_numbers=False
                 ) -> IndexInput | SubmissionRejected:
         """Return the EXACT source issued under the condition, or a closed busy code.
 
@@ -421,7 +436,8 @@ class MetadataLoader:
                 return rejected
             self._advance(ticket)
             source = IndexInput(events, channels, namespace, version, horizon, fetched_at,
-                                self._work_generation, ticket, owner, metadata_generation)
+                                self._work_generation, ticket, owner, metadata_generation,
+                                delivery=delivery, group_numbers=group_numbers)
             self._pending = source
             self._pending_index_revision = self._index_revision
             self._wake()
@@ -758,9 +774,10 @@ class MetadataLoader:
                 archive = intent.archive
                 memo = None
                 guide_size = None
+                delivery = []
                 try:
                     check = lambda: self._check_prepare(receipt.work_generation, receipt.index_revision)
-                    page = read_page(intent.config, archive, intent.time_s, check)
+                    page = read_page(intent.config, archive, intent.time_s, check, delivery=delivery)
                     if page is None and archive.cache_only:
                         if len(archive.channels) >= COMPACT_ARCHIVE_MIN_CHANNELS:
                             # The accepted display lease, not a previously built,
@@ -774,7 +791,7 @@ class MetadataLoader:
                                 previous = None
                             try:
                                 candidate = compact_preview(intent.config, archive, intent.time_s,
-                                            make_client(intent.config), check, previous)
+                                            make_client(intent.config), check, previous, delivery=delivery)
                             except CompactPreviewConflict:
                                 # Don't make a fifth Guide request during this attempt.
                                 # The next viewport retry can rebuild all four fresh.
@@ -783,7 +800,7 @@ class MetadataLoader:
                             if candidate is not None:
                                 page, memo = candidate
                         else:
-                            page = fill_page(intent.config,archive,intent.time_s,make_client,check)
+                            page = fill_page(intent.config,archive,intent.time_s,make_client,check,delivery=delivery)
                 except MetadataError as exc:
                     page = None
                     guide_size = exc.guide_size
@@ -798,7 +815,7 @@ class MetadataLoader:
                     self._progress(intent, 'preparing_guide')
                     source = IndexInput(events, archive.channels, intent.config.namespace,
                         archive.version, horizon, archive.now, receipt.work_generation,
-                        receipt.ticket, receipt.owner)
+                        receipt.ticket, receipt.owner, delivery=tuple(delivery), group_numbers=True)
                     product, error = self._prepare(source, receipt.index_revision)
                     return IndexedLoadResult(intent.generation,intent.time_s,intent.guide_windows,
                         None,None,0,receipt.work_generation,receipt,source,product,error,archive=archive,
@@ -841,7 +858,8 @@ class MetadataLoader:
                 source = IndexInput(snapshot.events.items, snapshot.channels.items,
                                     snapshot.namespace, snapshot.version, snapshot.horizon,
                                     snapshot.fetched_at, receipt.work_generation,
-                                    receipt.ticket, receipt.owner, intent.generation)
+                                    receipt.ticket, receipt.owner, intent.generation,
+                                    delivery=snapshot.guide_delivery, group_numbers=True)
                 try:
                     self._progress(intent, 'preparing_guide')
                     product, index_error = self._prepare(source, receipt.index_revision)

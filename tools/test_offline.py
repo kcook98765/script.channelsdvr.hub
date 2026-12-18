@@ -12,10 +12,10 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 MODULES = (
-    "test_data", "test_guide", "test_guide_compact_archive", "test_display_text", "test_search", "test_recording_search_index", "test_library", "test_metrics",
+    "test_data", "test_guide", "test_guide_web", "test_guide_compact_archive", "test_guide_disk_cache", "test_display_text", "test_search", "test_recording_search_index", "test_library", "test_metrics",
     "test_ui_dispatch", "test_metadata_http", "test_metadata_models",
     "test_metadata_repository", "test_live_loader", "test_session",
-    "test_package", "test_artwork_native", "test_native_playback",
+    "test_package", "test_artwork_native", "test_native_playback", "test_recordings_setup",
     "test_series_manager", "test_bookmark_storage", "test_connection_config",
     "test_dashboard", "test_kodi_favourites", "test_navigation",
     "test_playback_adapter", "test_player_ownership", "test_time_display",

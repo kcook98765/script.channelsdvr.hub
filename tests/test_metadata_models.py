@@ -360,6 +360,47 @@ class MetadataModelsTests(unittest.TestCase):
         self.assertEqual(dict(blank_with_public_present.counts)["station_unqualified_rows"], 0)
         self.assertEqual(dict(blank_with_public_present.counts)["station_missing_rows"], 1)
 
+    def test_display_station_precedence_does_not_widen_strict_parse(self) -> None:
+        from channels_dvr.metadata_models import GuideChannelLookup
+
+        for guide_station, public_station, qualified in (
+                ('', 'mapped', False), (None, '', False), (None, 'mapped', True),
+                ('mapped', '', True), ('', '', False), (None, None, False)):
+            with self.subTest(guide_station=guide_station, public_station=public_station):
+                inventory = channel(station_id=public_station)
+                if public_station is None:
+                    del inventory['station_id']
+                channels = public_channels([inventory], NS).items
+                payload = guide_row(Station=guide_station)
+                if guide_station is None:
+                    del payload['Channel']['Station']
+                lookup = GuideChannelLookup.from_channels(channels, NS)
+                display, = lookup.display_window([payload], NOW).items
+                self.assertEqual(display.action_qualified, qualified)
+                strict = guide_window([payload], channels, NS, NOW, require_station=True)
+                self.assertEqual(strict.items, (display,) if qualified else ())
+
+    def test_stationless_display_keeps_unjoined_quarantined_and_conflicting_scopes_out(self) -> None:
+        from channels_dvr.metadata_models import GuideChannelLookup
+
+        conflict = channel(source_id='source-b', station_id='')
+        channels = public_channels([channel(station_id=''), conflict, dict(conflict, name='Other')],
+                                   NS, quarantine_conflicts=True)
+        lookup = GuideChannelLookup.from_channels(channels.items, NS, channels.quarantined)
+        quarantined, unknown = (guide_row(Station='', DeviceID=source)
+                                for source in ('source-b', 'unknown'))
+        known = guide_row(Station='')
+        valid = lookup.display_window([known, quarantined], NOW)
+        event, = valid.items
+        self.assertEqual(event.channel, ChannelKey(NS, 'source-a', '001'))
+        self.assertEqual(dict(valid.counts)['quarantined_guide_rows'], 1)
+        self.assertEqual(lookup.display_window([unknown], NOW).items, ())
+        conflicting = guide_row([airing(Title='Conflict')], Station='')
+        change = lookup.display_window([known, conflicting], NOW)
+        self.assertEqual(change.state, DataState.PARTIAL)
+        self.assertEqual(change.items, (event,))
+        self.assertEqual(dict(change.counts)['conflicts'], 1)
+
     def test_guide_require_station_flag_is_strict_boolean(self) -> None:
         invalid: tuple[object, ...] = (0, 1, None, "true", [], {})
         for flag in invalid:

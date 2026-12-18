@@ -7,17 +7,22 @@ from urllib.request import Request, ProxyHandler, build_opener
 from .metadata_http import _NoRedirect, _origin, _unique_object, _finite_float, _reject_constant
 from .newbuild_compatibility import supported_build
 from .playback_descriptors import (PlaybackError, PlaybackDescriptor, LibraryRecording, LiveProviderScope,
-    component, require, media_url, recording_episode, require_recording_file, resume_position, live_url, live_label)
+    LIVE_PLAYLIST_BYTES, component, require, media_url, recording_episode, require_recording_file,
+    resume_position, live_channel_evidence, live_playlist_url, live_label)
 
 
 _ROUTE_UNSUPPORTED = object()
+_DEFAULT_JSON_TOKENS = 100000
+# The fixed live feeds carry one row per channel and inventory has more fields.
+# These ceilings admit the measured large fixture within the existing 4 MiB JSON cap.
+_LIVE_JSON_TOKENS = {'channels': 180000, 'devices': 300000}
 
 
 class _MetadataBudget(PlaybackError):
     """A reading budget ended the attempt, not a parsed contradiction."""
 
 
-def _json_preflight(text):
+def _json_preflight(text, token_limit=_DEFAULT_JSON_TOKENS):
     """Conservative lexical budgets BEFORE DOM allocation, not a JSON decoder.
 
     Strings (including object keys), container starts and scalar tokens each
@@ -53,11 +58,11 @@ def _json_preflight(text):
         elif not atom:
             tokens += 1
             atom = True
-        if tokens > 100000:
+        if tokens > token_limit:
             raise _MetadataBudget()
 
 
-def _validate_json(value):
+def _validate_json(value, node_limit=_DEFAULT_JSON_TOKENS):
     """O(depth) iterator frames, never a worklist proportional to child count."""
     frames = [iter((value,))]
     count = 0
@@ -68,7 +73,7 @@ def _validate_json(value):
             frames.pop()
             continue
         count += 1
-        require(count <= 100000 and len(frames)-1 <= 32)
+        require(count <= node_limit and len(frames)-1 <= 32)
         if type(node) is dict:
             frames.append(iter(node.values()))
         elif type(node) is list:
@@ -85,18 +90,19 @@ class PlaybackMetadataClient:
         self.remaining = 8
         self.opener = opener if opener is not None else build_opener(ProxyHandler({}), _NoRedirect())
 
-    def check(self):
+    def check(self, stage=None):
         if self.cancelled():
-            raise PlaybackError('cancelled')
+            raise PlaybackError('cancelled', stage)
         if self.clock() >= self.deadline:
-            raise PlaybackError('timeout')
+            raise PlaybackError('timeout', stage)
 
-    def _get(self, path, *, playlist=False, optional_route=False):
-        self.check()
-        require(self.remaining > 0)
+    def _get(self, path, *, playlist=False, optional_route=False, live_stage=None):
+        self.check(live_stage)
+        require(self.remaining > 0, 'live_limit' if live_stage else 'metadata_rejected', live_stage)
         self.remaining -= 1
         response = None
-        cap = 2 * 1024 * 1024 if playlist else 4 * 1024 * 1024
+        cap = LIVE_PLAYLIST_BYTES if playlist else 4 * 1024 * 1024
+        token_limit = _LIVE_JSON_TOKENS.get(live_stage, _DEFAULT_JSON_TOKENS)
         request_deadline = min(self.deadline, self.clock() + 5)
         try:
             response = self.opener.open(Request(self.origin + path, method='GET', headers={
@@ -110,7 +116,7 @@ class PlaybackMetadataClient:
                              'audio/mpegurl', 'text/plain'} if playlist else {'application/json'}))
             chunks, size = [], 0
             while True:
-                self.check()
+                self.check(live_stage)
                 if self.clock() >= request_deadline:
                     raise PlaybackError('timeout')
                 chunk = response.read1(min(65536, cap + 1 - size))
@@ -120,19 +126,19 @@ class PlaybackMetadataClient:
                 if not chunk:
                     break
                 chunks.append(chunk)
-            self.check()
+            self.check(live_stage)
             if self.clock() >= request_deadline:
                 raise PlaybackError('timeout')
             wire = b''.join(chunks)
             if playlist:
                 return wire
             text = wire.decode('utf-8')
-            _json_preflight(text)
-            self.check()
+            _json_preflight(text, token_limit)
+            self.check(live_stage)
             value = json.loads(text, object_pairs_hook=_unique_object,
                                parse_float=_finite_float, parse_constant=_reject_constant)
-            _validate_json(value)
-            self.check()
+            _validate_json(value, token_limit)
+            self.check(live_stage)
             if self.clock() >= request_deadline:
                 raise PlaybackError('timeout')
             return value
@@ -140,21 +146,31 @@ class PlaybackMetadataClient:
             if optional_route and exc.code in (404, 405, 501):
                 exc.close()
                 return _ROUTE_UNSUPPORTED
-            code = 'file_missing' if exc.code == 404 and path.startswith('/dvr/files/') else 'network_error'
+            code = ('live_endpoint' if live_stage else
+                    'file_missing' if exc.code == 404 and path.startswith('/dvr/files/') else 'network_error')
             exc.close()
-            raise PlaybackError(code) from None
-        except PlaybackError:
+            raise PlaybackError(code, live_stage) from None
+        except _MetadataBudget:
+            if live_stage:
+                raise PlaybackError('live_limit', live_stage) from None
             raise
+        except PlaybackError as exc:
+            if live_stage and exc.stage is None:
+                code = 'live_endpoint' if exc.code == 'metadata_rejected' else exc.code
+                raise PlaybackError(code, live_stage) from None
+            raise
+        except TimeoutError:
+            raise PlaybackError('timeout' if live_stage else 'network_error', live_stage) from None
         except Exception:
-            raise PlaybackError('network_error') from None
+            raise PlaybackError('live_endpoint' if live_stage else 'network_error', live_stage) from None
         finally:
             if response is not None:
                 response.close()
 
-    def status(self):
-        value = self._get('/status')
+    def status(self, *, stage=None):
+        value = self._get('/status', live_stage=stage)
         if type(value) is not dict or not supported_build(value.get('version')):
-            raise PlaybackError('unsupported_build')
+            raise PlaybackError('unsupported_build', stage)
         return value['version']
 
     def _scoped_recording(self, selected, file):
@@ -200,9 +216,13 @@ class PlaybackMetadataClient:
     def prepare(self, selection, attempt, *, include_recording_path=False):
         require(selection.identity.namespace == self.config.namespace)
         require(type(selection.resume) is bool and type(selection.partial) is bool
+                and type(selection.require_source) is bool
+                and (not selection.require_source or selection.kind == 'live')
                 and (not selection.partial or selection.kind == 'recording' and not selection.resume))
-        version = self.status()
-        require(selection.expected_build is None or selection.expected_build == version)
+        stage = 'status' if selection.kind == 'live' else None
+        version = self.status(stage=stage)
+        require(selection.expected_build is None or selection.expected_build == version,
+                'unsupported_build' if stage else 'metadata_rejected', stage)
         start_offset = 0
         resolved_label = None
         live_scope = None
@@ -234,17 +254,23 @@ class PlaybackMetadataClient:
             mime, pinned = 'application/vnd.apple.mpegurl', False
         else:
             require(selection.kind == 'live' and not selection.resume)
-            channels = self._get('/api/v1/channels')
-            devices = self._get('/devices')
-            playlist = self._get('/devices/ANY/channels.m3u?format=ts&codec=copy', playlist=True)
+            channels = self._get('/api/v1/channels', live_stage='channels')
+            devices = self._get('/devices', live_stage='devices')
+            evidence = live_channel_evidence(selection.identity, channels, devices)
+            scoped = selection.require_source or evidence.duplicate_id or evidence.number_needs_source
+            require(not scoped or evidence.key.source_id != 'ANY', 'live_identity_conflict', 'channels')
+            source = component(evidence.key.source_id) if scoped else 'ANY'
+            playlist = self._get(f'/devices/{source}/channels.m3u?format=ts&codec=copy',
+                                 playlist=True, live_stage='playlist')
             # DVR activity is global, not a per-channel availability decision.
             # Kodi makes a single confirmed handoff. Channels arbitrates tuning.
-            url, pinned = live_url(self.origin, selection.identity, channels, devices, playlist)
+            url, pinned = live_playlist_url(self.origin, evidence, playlist, scoped=scoped,
+                                            check=lambda: self.check('playlist'))
             resolved_label = live_label(selection.identity, channels)
-            # live_url allows exactly this source or ANY, with no other device aliases.
+            # The advertised route allows exactly this source or ANY.
             live_scope = LiveProviderScope(version, selection.identity.source_id if pinned else 'ANY')
             mime = 'video/mp2t'
-        require(self.status() == version)
+        require(self.status(stage=stage) == version, 'unsupported_build' if stage else 'metadata_rejected', stage)
         self.check()
         qualified = (LibraryRecording(self.config.namespace, 'dvr', selection.identity.file_id)
                      if type(selection.identity) is LibraryRecording else None)

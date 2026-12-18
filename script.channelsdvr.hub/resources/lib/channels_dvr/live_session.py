@@ -16,6 +16,7 @@ from typing import Callable, TYPE_CHECKING, TypeVar
 from .python_compat import dataclass
 from .cache import CacheView, SnapshotCache
 from .guide_job_flags import Flags, NO_FLAGS
+from .guide_delivery import GuideDelivery
 from .guide_projection import ChannelProjection
 from .guide_limits import DAY_SLOTS, DAY_SECONDS, valid_slots
 from .guide_index import IndexInput, IndexProduct, matches_input
@@ -99,6 +100,7 @@ class GuideOrigin:
     events: tuple[Event, ...]
     channels: tuple[Channel, ...]
     job_flags: Flags = field(default_factory=lambda: NO_FLAGS, repr=False)
+    delivery: tuple[GuideDelivery, ...] = ()
 
 
 class LiveDataSession:
@@ -195,6 +197,7 @@ class LiveDataSession:
                 and source.ticket is origin.ticket
                 and source.metadata_generation == origin.metadata_generation
                 and source.events is origin.events and source.channels is origin.channels
+                and source.delivery is origin.delivery
                 and source.namespace == origin.namespace and source.version == origin.version
                 and source.horizon == origin.horizon and source.fetched_at == origin.fetched_at)
 
@@ -386,7 +389,8 @@ class LiveDataSession:
                         result.generation, self._namespace, snapshot.version,
                         self._horizon, now, view.items, channel_view.items,
                         snapshot.guide_job_flags if jobs_view.state == DataState.READY
-                        and jobs_view.items is snapshot.jobs.items else NO_FLAGS)
+                        and jobs_view.items is snapshot.jobs.items else NO_FLAGS,
+                        snapshot.guide_delivery)
                     self._version_blocked = False
             self._last_error = None
         self._last_request_count = (result.request_count

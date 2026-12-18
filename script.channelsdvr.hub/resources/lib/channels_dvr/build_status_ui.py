@@ -64,4 +64,6 @@ def read_details(w):
     except (RuntimeError, AttributeError, TypeError, ValueError):
         return ''
     details = getattr(session, 'read_details', '')
+    if 'visible_lineup_entries=' in details:
+        details += '\n\n' + w.t('guide_coverage_detail')
     return w.t('latest_listing_read') + '\n' + details if details else ''

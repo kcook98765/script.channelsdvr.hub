@@ -17,6 +17,17 @@ from .ui_text import text
 
 
 _LIVE_INTENT_SECONDS = 300
+_LIVE_FAILURE_MESSAGES = {
+    'live_endpoint': 'live_read_endpoint',
+    'live_limit': 'live_read_limit',
+    'timeout': 'live_read_timeout',
+    'unsupported_build': 'live_read_build',
+    'live_playlist_invalid': 'live_read_playlist',
+    'live_identity_missing': 'live_read_identity_missing',
+    'live_identity_conflict': 'live_read_identity_conflict',
+    'live_route_missing': 'live_read_route_missing',
+    'live_route_ambiguous': 'live_read_route_ambiguous',
+}
 
 
 @dataclass(frozen=True, eq=False)
@@ -47,6 +58,7 @@ class PlaybackUI:
         self.player = None
         self._live_bookmark = None
         self.state = 'idle'
+        self._error_stage = None
 
     def _config(self):
         w = self.window
@@ -67,6 +79,9 @@ class PlaybackUI:
             self.window._live_session._catalog_epoch)
         if binding != self._binding:
             self.cancel()
+            if self._error_stage is not None:
+                self._error_stage = None
+                self.state = 'idle'
             if self.worker is not None:
                 self.worker.close()
                 self.worker = None
@@ -108,16 +123,20 @@ class PlaybackUI:
         if w.view in ('Guide', 'Search'):
             if not w._guide_runtime.ready:
                 return None
-            event = w._selected_search_event() if w.view == 'Search' else None
-            key = event.channel if event is not None else w.guide.selection.channel if w.view == 'Guide' else None
-            if type(key) is not ChannelKey or key.namespace != config.namespace:
-                return None
-            channel = w.guide.channel(key)
+            if w.view == 'Guide':
+                channel = w.guide.watch_channel()
+            else:
+                event = w._selected_search_event()
+                channel = w.guide.channel(event.channel) if event is not None else None
             if channel is None:
+                return None
+            key = channel.key
+            if type(key) is not ChannelKey or key.namespace != config.namespace:
                 return None
             # Events (past/future included) never become a catch-up/startover ID.
             return PlaybackSelection('live', key, self._epoch,
-                display_text(channel.number + ' ' + channel.name, 512, w.strings) or w.t('untitled'))
+                display_text(channel.number + ' ' + channel.name, 512, w.strings) or w.t('untitled'),
+                require_source=len(w.guide.members(key)) > 1)
         if w.view == 'Recordings':
             partial = data.state is DataState.PARTIAL
             if (data.state not in (DataState.READY, DataState.PARTIAL)
@@ -171,6 +190,7 @@ class PlaybackUI:
             return
         self.cancel()  # a new explicit command always revokes earlier one-use consent
         self._detach_player()  # new attempt cannot sample or publish the old one
+        self._error_stage = None
         selection = self.selection()
         if selection is None or (resume and (selection.kind != 'recording' or selection.partial)):
             self.state = 'selection_unavailable'
@@ -239,10 +259,14 @@ class PlaybackUI:
 
     def _review_live(self, gui, pending: tuple[PlaybackSelection, str, tuple], descriptor,
                      display_label: str, provider_scope: LiveProviderScope):
-        """First six-GET result is review intent only, never a playable authority."""
+        """The first metadata result authorizes review. Playback requires a fresh result."""
         assert pending is not None
         w = self.window
         scope = w.t('play_source_pin' if descriptor.source_pinned else 'play_source_any')
+        if pending[0].require_source:
+            source = display_text(w.guide.projection.source_label(pending[0].identity), 80, w.strings)
+            if source:
+                scope = source + '\n' + scope
         self._reviewing = True
         try:
             dialog = gui.Dialog()
@@ -340,9 +364,15 @@ class PlaybackUI:
             descriptor = result.descriptor
             if (result.error is not None or descriptor is None):
                 self.cancel()
-                self.state = result.error or 'metadata_rejected'
-                key = 'resume_unavailable' if self.state == 'resume_unavailable' else 'play_failed'
-                gui.Dialog().ok(w.t('playback'), w.t(key))
+                error = PlaybackError(result.error, result.error_stage)
+                self.state = error.code
+                self._error_stage = error.stage
+                key = _LIVE_FAILURE_MESSAGES.get(error.code) if selection.kind == 'live' else None
+                if key is not None and error.stage is not None:
+                    message = w.t(key, endpoint=w.t('live_stage_' + error.stage))
+                else:
+                    message = w.t('resume_unavailable' if self.state == 'resume_unavailable' else 'play_failed')
+                gui.Dialog().ok(w.t('playback'), message)
                 return
             if (type(descriptor) is not PlaybackDescriptor or descriptor.selection != selection
                     or descriptor.attempt != token):
@@ -362,6 +392,7 @@ class PlaybackUI:
                 label, provider = descriptor.resolved_label, descriptor.live_scope
                 if (type(key) is not ChannelKey or type(label) is not str or not label.strip()
                         or type(provider) is not LiveProviderScope
+                        or (selection.require_source and not descriptor.source_pinned)
                         or not provider.matches(key, descriptor.source_pinned)):
                     self.cancel()
                     self.state = 'metadata_rejected'
@@ -410,10 +441,13 @@ class PlaybackUI:
                               'handoff_unknown' if outcome is None else 'handoff_refused')
             except Exception:
                 self.state = 'handoff_failed'
-                if not w._closed:
+                if not w._closed and selection.kind != 'live':
                     gui.Dialog().ok(w.t('playback'), w.t('play_failed'))
             finally:
                 w._dispatcher.cancel_playback_input(lease)
+            if (selection.kind == 'live' and self.state in ('handoff_failed', 'handoff_unknown', 'handoff_refused')
+                    and not w._closed and w._owns_playback_foreground()):
+                gui.Dialog().ok(w.t('playback'), w.t('live_handoff_failed'))
             if (self.state == 'handoff' and selection.kind == 'recording'
                     and result.direct_fallback is True):
                 try:
@@ -441,6 +475,8 @@ class PlaybackUI:
         sample = (self.player.recording_readback() if self.player is not None and self._pending is None
                   else None)
         state = self.state if sample is None else f'{self.state}; {sample.value}'
+        if self._error_stage is not None:
+            state += ' (' + self._error_stage + ')'
         return text(self.window.strings, 'play_diagnostic', state=state)
 
     def _detach_player(self):

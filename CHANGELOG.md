@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.8 Alpha
+
+- In the Guide, **Guide source → All sources** and **Collection → All channels** group listings by exact channel number and keep each airing tied to its source. Choose **By source** or a specific Guide source for source-specific actions.
+- Improve **Watch** checks for large lineups and distinguish missing or partial Guide coverage. Display usable stationless listings for browsing.
+- Add **Set up recordings folder…** under **Playback** to select and check a mounted folder or a compatible Kodi Videos source. **Direct file** remains opt-in.
+
 ## 0.4.7 Alpha
 
 - Guide listings use a 12 MiB response limit by default. Choose Low memory (4 MiB) or Large lineup (16 MiB) under **Settings → Add-on preferences → Guide**.

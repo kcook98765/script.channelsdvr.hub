@@ -309,10 +309,12 @@ class ChannelsWindow(xbmcgui.WindowXML):
         if (self.view != 'Guide' or self._live_session is None or self._live_session.loading
                 or not self._current_data().can_browse):
             return None
-        return self.selected_indexed_event()
+        event = self.selected_indexed_event()
+        return event if self.guide.event_action_allowed(event) else None
 
     def _initialize(self) -> None:
         self._dispatcher.fence_input()
+        self.guide.set_channel_order(self.get_setting('guide_channel_order'))
         self._native_window = xbmcgui.getCurrentWindowId()
         if not self._strings_bound:
             self.strings = capture(getattr(self._addon, 'getLocalizedString', None))
@@ -355,7 +357,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
                    'playback_start_windowed', 'guide_local_library_match', 'hub_header_clock', 'hub_header_temperature', 'guide_match_sources', 'show_sync_progress', *WRITE_KEYS)
         if key not in (*toggles, 'server_origin', 'server_expected_version', 'recording_playback_method',
                        'recordings_root', 'dashboard_refresh_minutes', 'guide_refresh_hours', 'guide_cache_days',
-                       'guide_response_limit',
+                       'guide_response_limit', 'guide_channel_order',
                        'hub_startup_view', 'hub_channel_preferences', 'hub_theme', 'hub_guide_source', 'hub_guide_origin_labels'):
             raise ValueError("Unknown owned setting")
         if self._addon is None:
@@ -886,7 +888,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
         data = self._current_data()
         if (self._live_session is not None and self._development_blocked is None
                 and self.view == "Guide" and self._guide_runtime.ready
-                and self.guide.selected_event() is None):
+                and self.guide.selected_event() is None and not self.guide.group_numbers):
             channel = self.guide.channel(self.guide.selection.channel)
             if show_station_gap(self, channel, dialog_for(self, xbmcgui)):
                 return
@@ -898,7 +900,8 @@ class ChannelsWindow(xbmcgui.WindowXML):
         if self.view == "Guide":
             event = self.selected_indexed_event()
             if event is None:
-                dialog_for(self, xbmcgui).ok(self.t('no_listing'), self.t('temporal_gap'))
+                key = self.guide.gap_label(self.guide.selection.channel, self.guide.selection.anchor)
+                dialog_for(self, xbmcgui).ok(self.t(key), self.t('temporal_gap'))
                 return
             self._show_event_details(event)
         elif self.view == "Recordings":
@@ -953,9 +956,8 @@ class ChannelsWindow(xbmcgui.WindowXML):
         if self.view == 'Guide':
             # Down at the last channel reaches the action rail. Page moves a
             # viewport at a time without stealing ordinary Guide directions.
-            last = self.guide.channels[-1].key if self.guide.channels else None
             data = self._current_data()
-            return action_id == DOWN and (self.guide.selection.channel == last or
+            return action_id == DOWN and (self.guide.at_edge(1) or
                 not (data.can_browse or station_rows(self, data) or can_scroll_retained(self, data)))
         rows = self._rows()
         index = self._selected_position(rows)

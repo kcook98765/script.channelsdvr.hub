@@ -83,6 +83,17 @@
 - Playback return focus is separate from playback completion. Background EOF,
   real tuner behavior, Shield and real DVR writes remain unqualified.
 
+## Recordings folder setup
+
+- Playback settings can use a Kodi Videos source whose path is a single absolute
+  OS-mounted POSIX folder. The setup check lists the folder without opening media.
+  An empty mount point can still be readable. Verify the expected Channels
+  folder layout before opting in. See [Direct file setup](USERGUIDE.md#set-up-direct-file-for-recordings).
+- Native SMB/NFS and other Kodi VFS URLs remain unsupported. The Kodi Python VFS
+  API lacks a portable no-follow path walk and per-operation deadline. Future
+  support would also need credential-safe handoff, reliable same-file checks and
+  protocol-specific evidence for adjacent sidecars.
+
 ## 0.3.1 ALPHA acceptance
 
 Kodi 21 Omega is the only supported distribution lane. Managed native tests
