@@ -296,6 +296,13 @@ class ChannelsMetadataClient:
             elif (media_type != "application/json"
                     and not re.fullmatch(r"application/[a-z0-9!#$&^_.+-]+\+json", media_type)):
                 raise MetadataError("content_type", status)
+            # A valid advertised length can reject early, never authorize
+            # a read. Still enforce the actual-byte cap for every stream.
+            sizes = response.headers.get_all("Content-Length", [])
+            if len(sizes) == 1:
+                declared = sizes[0].strip()
+                if re.fullmatch(r"[0-9]{1,20}", declared) and int(declared) > self._max_bytes:
+                    raise MetadataError("response_too_large", status)
             # Never fall back to read(n): that may wait to fill n bytes while a
             # slow peer continually resets the socket's idle timeout.
             read1 = response.read1

@@ -515,6 +515,26 @@ class MetadataHttpTests(unittest.TestCase):
         self.assertTrue(response.closed)
         self.assertEqual(len(opener.calls), 2)
 
+    def test_declared_oversize_closes_without_reading_the_body(self):
+        response = FakeResponse(fail_read=True)
+        response.headers["Content-Length"] = "1024"
+        client, _ = self.client(response, max_bytes=32)
+        self.error("response_too_large", client.public_channels)
+        self.assertEqual(response.read_sizes, [])
+        self.assertTrue(response.closed)
+        self.assertEqual(client.receipts[-1]["bytes"], 0)
+
+    def test_understated_or_ambiguous_length_cannot_weaken_stream_cap(self):
+        for lengths in (("4",), ("4", "1024"), ("bogus",)):
+            with self.subTest(lengths=lengths):
+                response = FakeResponse(b"[" + b" " * 80 + b"]")
+                for length in lengths:
+                    response.headers["Content-Length"] = length
+                client, _ = self.client(response, max_bytes=32)
+                self.error("response_too_large", client.public_channels)
+                self.assertTrue(response.closed)
+                self.assertEqual(client.receipts[-1]["bytes"], 33)
+
     def test_multichunk_oversize_stops_at_cap_plus_one(self) -> None:
         response = FakeResponse(b" " * 200000)
         client, opener = self.client(response, max_bytes=65540)
