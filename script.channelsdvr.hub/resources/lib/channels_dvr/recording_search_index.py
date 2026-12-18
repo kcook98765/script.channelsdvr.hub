@@ -180,7 +180,7 @@ class _Collect:
         if _digest(self._page(offset, size, probe=True)['items']) != want:
             raise Shifted()
 
-    def run(self):
+    def scan(self):
         head = tail = None
         for i in range((MAX_ROWS + PAGE - 1) // PAGE):
             offset = i * PAGE
@@ -305,8 +305,8 @@ class RecordingSearchIndex:
         complete = False
         stale = bool(old and header is not None)
         if header is not None:
-            indexed, total, complete, storage_limited, observed = header
-            stale |= not 0 <= self._wall() - observed <= STALE_SECONDS
+            indexed, total, complete, storage_limited, observed, storage_stale = header
+            stale |= bool(storage_stale) or not 0 <= self._wall() - observed <= STALE_SECONDS
             limited |= bool(storage_limited)
         if status is None:
             status = ('unavailable' if header is None else
@@ -343,7 +343,7 @@ class RecordingSearchIndex:
                                  client_factory=self._client_factory, clock=self._clock, emit=emit)
             emit(collector, 0)
             try:
-                status = collector.run()
+                status = collector.scan()
             except Shifted:
                 status = 'changed'
             except BudgetStop:
@@ -358,6 +358,7 @@ class RecordingSearchIndex:
                                     check=lambda: self._latest(req))
             latest = self._latest(req)
             result, _ = self._values(store, latest, status=status, old=not promoted,
+                                     total=collector.total if status != 'changed' else None,
                                      limited=status == 'limit')
             return self._send(latest, **result)
         except Exception:
@@ -405,6 +406,8 @@ class RecordingSearchIndex:
                     status = ('changed' if isinstance(error, WriterChanged) else
                               'limit' if limit else 'unavailable')
                     with open_store(self.profile) as store:
+                        if not isinstance(error, WriterChanged):
+                            store.mark_stale(latest.connection.key)
                         result, _ = self._values(store, latest, status=status, old=True, limited=limit)
                     consumed = self._send(latest, **result)
                 except Exception:

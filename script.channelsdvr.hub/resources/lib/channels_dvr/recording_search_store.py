@@ -21,9 +21,10 @@ CREATE TABLE IF NOT EXISTS index_control (
     complete INTEGER NOT NULL CHECK(complete IN (0,1)),
     limited INTEGER NOT NULL CHECK(limited IN (0,1)),
     observed INTEGER NOT NULL,
+    stale INTEGER NOT NULL CHECK(stale IN (0,1)),
     writer TEXT
 );
-INSERT OR IGNORE INTO index_control VALUES(1,0,'',0,NULL,0,0,0,NULL);
+INSERT OR IGNORE INTO index_control VALUES(1,0,'',0,NULL,0,0,0,0,NULL);
 CREATE TABLE IF NOT EXISTS index_recordings (
     bank INTEGER NOT NULL CHECK(bank IN (0,1)),
     id TEXT NOT NULL,
@@ -84,7 +85,7 @@ class RecordingSearchStore:
 
     def _control(self):
         return self.db.execute(
-            'SELECT active,scope,indexed,total,complete,limited,observed,writer '
+            'SELECT active,scope,indexed,total,complete,limited,observed,stale,writer '
             'FROM index_control WHERE id=1').fetchone()
 
     def start(self, token):
@@ -131,16 +132,18 @@ class RecordingSearchStore:
         """Promote complete or usable partial stage. Never downgrade good same-scope data."""
         with self.db:
             self.db.execute('BEGIN IMMEDIATE')
-            active, old_scope, _, _, old_complete, _, _, _ = self._assert_writer(bank, token)
+            active, old_scope, old_indexed, _, old_complete, _, _, _, _ = self._assert_writer(bank, token)
             check()
-            replace = publish and (complete or (indexed and not (scope == old_scope and old_complete)))
+            usable = indexed or (total is not None and (scope != old_scope or not old_indexed))
+            replace = publish and (complete or (usable and not (scope == old_scope and old_complete)))
             if replace:
                 self.db.execute(
                     'UPDATE index_control SET active=?,scope=?,indexed=?,total=?,complete=?,limited=?,'
-                    'observed=?,writer=NULL WHERE id=1',
+                    'observed=?,stale=0,writer=NULL WHERE id=1',
                     (bank, scope, indexed, total, complete, limited, observed))
             else:
-                self.db.execute('UPDATE index_control SET writer=NULL WHERE id=1')
+                self.db.execute('UPDATE index_control SET writer=NULL,stale=CASE WHEN scope=? THEN 1 '
+                                'ELSE stale END WHERE id=1', (scope,))
             self.db.execute('DELETE FROM index_recordings WHERE bank=?', (active if replace else bank,))
             self.db.execute('DELETE FROM index_seen WHERE bank=?', (bank,))
             check()
@@ -154,6 +157,10 @@ class RecordingSearchStore:
             self.db.execute('DELETE FROM index_recordings WHERE bank=?', (bank,))
             self.db.execute('DELETE FROM index_seen WHERE bank=?', (bank,))
 
+    def mark_stale(self, scope):
+        with self.db:
+            self.db.execute('UPDATE index_control SET stale=1 WHERE id=1 AND scope=?', (scope,))
+
     def search(self, scope, namespace, terms, *, stage=None):
         # A consistent read covers both the metadata header and its exact rows
         # even if another process publishes between these SELECT statements.
@@ -166,7 +173,7 @@ class RecordingSearchStore:
                 coverage = None
             elif control[1] == scope:
                 bank = control[0]
-                coverage = control[2:7]
+                coverage = control[2:8]
             else:
                 return (), False, None
             if not terms:

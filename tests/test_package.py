@@ -731,6 +731,16 @@ class PackageTests(unittest.TestCase):
                             'operation_storage.sqlite3.connect': 'sqlite3.connect(uri, uri=True, timeout=0.1)',
                             'db.executescript': 'db.executescript(SCHEMA)',
                         }[qualified])
+                    elif path == LIB / 'recording_search_store.py' and qualified in {
+                        'p.parent.mkdir', 'operation_storage.sqlite3.connect', 'db.executescript'
+                    }:
+                        # Only the private metadata index store owns these native writes.
+                        self.assertEqual(ast.unparse(node), {
+                            'p.parent.mkdir': 'p.parent.mkdir(parents=True, exist_ok=True)',
+                            'operation_storage.sqlite3.connect':
+                                "sqlite3.connect(p.as_uri() + '?mode=rwc', uri=True, timeout=0.1)",
+                            'db.executescript': 'db.executescript(SCHEMA)',
+                        }[qualified])
                     elif path == BOOKMARK_STORAGE and qualified in BOOKMARK_WRITES:
                         self.assertEqual(ast.unparse(node), BOOKMARK_WRITES[qualified])
                     elif path == LIB / 'recording_thumbnail.py' and qualified in {

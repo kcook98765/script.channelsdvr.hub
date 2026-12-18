@@ -152,6 +152,8 @@ class FullRecordingIndexTests(TestCase):
         old = self.wait(index)
         self.assertEqual((len(old.items), old.indexed, old.total, old.stale, old.status),
                          (5, 5, 5, True, 'unavailable'))
+        index.request(config(), BUILD, 'title 1')
+        self.assertTrue(self.wait(index).stale)  # Remember the failed refresh for subsequent queries.
         # An identical ID and build do not make a different origin the same source.
         index.request(config('http://other.example:8089'), BUILD, 'title')
         isolated = self.wait(index)
@@ -238,6 +240,18 @@ class FullRecordingIndexTests(TestCase):
         self.assertTrue(second.request(config(), BUILD, 'title', refresh=True))
         self.assertFalse(self.wait(second).stale)
         self.assertGreater(len(provider.calls), calls)
+
+    def test_all_invalid_rows_have_known_total_but_never_claim_empty_complete(self):
+        provider = Provider(3)
+        provider.title = lambda i: 'https://private.example/media'
+        index = self.new(provider)
+        index.request(config(), BUILD, 'media')
+        result = self.wait(index)
+        self.assertEqual((result.indexed, result.total, result.complete, result.status, result.items),
+                         (0, 3, False, 'partial', ()))
+        index.request(config(), BUILD, 'private')
+        self.assertEqual(self.wait(index).total, 3)
+        self.assertNotIn(b'https://private.example', self.path.read_bytes())
 
     def test_wire_budget_honors_deferred_page_limit_at_next_get(self):
         provider = Provider(700)
