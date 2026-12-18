@@ -1,8 +1,7 @@
 """Owner-only index coordinator. Workers receive frozen DTOs and opaque tokens.
 
 The authoritative repository may advance while the display repository stays
-pinned. Neither a product seal nor metadata apply=True is action permission.
-No schedule construction, Event iteration, wait, join or I/O belongs here.
+pinned. Action gates are independent of index and metadata admission.
 """
 
 from __future__ import annotations
@@ -510,7 +509,7 @@ class GuideRuntime:
                 return
             source = w._metadata_loader.prepare(origin.events, origin.channels, origin.namespace,
                 origin.version, origin.horizon, origin.fetched_at, origin.owner, origin.ticket,
-                origin.metadata_generation)
+                origin.metadata_generation, delivery=origin.delivery, group_numbers=True)
         else:
             base = w.data_session.guide()
             if base.updated_at is None or base.loading:
@@ -759,9 +758,10 @@ class GuideRuntime:
             if isinstance(result, IndexedLoadResult) and result.archive is not None:
                 repository.events, repository.horizon = source.events, source.horizon
                 repository.now = max(source.horizon[0], min(repository.now, source.horizon[1]-1))
+        live = w._live_session
         controller = GuideController(display_repository(repository), deferred=True,
-            projection=w._live_session.channel_projection if w._live_session else None,
-            strings=w.strings, channel_order=w.guide.channel_order)
+            projection=live.channel_projection if live else None, strings=w.strings,
+            channel_order=w.guide.channel_order, group_numbers=source.group_numbers)
         if w._live_session is not None:
             from .channel_preferences_ui import read
             controller.apply_channel_preferences(read(w, w._development_config, repository.channels), refresh=False)
@@ -771,12 +771,12 @@ class GuideRuntime:
             w.guide.selection, w.guide.viewport, w.guide.top)
         if w._intended_anchor is not None:
             controller.selection = replace(controller.selection, anchor=w._intended_anchor)
-        if not controller.adopt_prepared(product, source):
+        if not controller.adopt_prepared(product, source, fallback=w.guide):
             self.error = "index_unavailable"
             return False
         if self.context is not None and self.context.viewport_scroll:
             controller.timeline_limit = w.guide.timeline_limit
-            controller.restore_slot(w.guide.viewport, w.guide.selection.anchor)
+            controller.restore_slot(w.guide.viewport, w.guide.selection.anchor, keep=True)
         if (self.context is not None and self.context.queued_right_pan == w.guide.bookmark()
                 and controller.selection == w.guide.selection and controller.viewport == w.guide.viewport):
             controller.pan_right_continuation()

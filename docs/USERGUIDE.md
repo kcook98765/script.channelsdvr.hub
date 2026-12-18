@@ -108,8 +108,8 @@ return to Dashboard and stale statistics with automatic refresh disabled still w
 
 ## Browsing and playback
 
-- Press **OK** on a Guide listing to expand its actions with **Watch**
-  focused. **Left/Right** selects an action; **Up**, **Down**, or **Back**
+- Press **OK** on a Guide listing to expand its actions. Hub focuses **Watch**
+  when it is available. **Left/Right** selects an action. **Up**, **Down**, or **Back**
   collapses the pane and returns to the same listing. Back from the grid
   reveals the Hub tabs. Choosing Guide again returns to Now on the last
   live channel that started playing in Hub, or the first visible channel if
@@ -184,6 +184,33 @@ Guide details can show the release year, genre and episode number supplied by
 Channels. Open Programme details for cast and directors when present. Recording
 details also include the supplied synopsis and credits. Missing fields are
 omitted; they never change which airing is scheduled or played.
+
+### Show one Guide row per channel number
+
+With **Guide source → All sources** and **Channel collection → All channels**,
+Hub shows one row per exact DVR channel number in numeric channel order. For
+example, `2.1` and `2.10` have separate rows. A row can show listings supplied by
+different sources at different times. If two listings start at the same time,
+Hub shows the first displayable one it received. The programme panel shows the
+source of the selected listing.
+
+Choose **Channel collection → By source** to display each source's rows, or pick
+a specific device or provider in **Guide source**. Favourites, hidden channels
+and other collections show their individual source rows. Search can find both
+same-time listings when they are in the loaded Guide. **Show in Guide** opens
+the exact source row when a result was displaced in **All channels**. Back
+restores the previous collection and selection.
+
+On a multi-source row, Watch needs an unambiguous, station-qualified listing
+and a DVR playback URL scoped to its source. Choose a specific source or **By
+source** for channel-level actions and recording or pass tools. Saved previews
+and stationless listings support browsing. The usual playback and DVR checks
+still run when Hub offers an action.
+
+Hub keeps the visible channel lineup as listings arrive. A gap can mean the
+DVR supplied no listing, omitted a channel row, supplied an unusable listing,
+or delivered only part of the row's coverage. The DVR can omit channels from
+an all-source Guide response even when it lists them in its channel inventory.
 
 Kodi loads, decodes, scales and caches artwork. Missing artwork can leave text-only
 presentation; the client does not provide a separate image-processing pipeline.
@@ -375,7 +402,7 @@ When **Startup view** is set to **Guide**, Hub opens the Guide directly if a
 DVR connection is configured. The Guide shows a loading state until data is
 verified, rather than opening Home and switching views afterward.
 
-Hub opens with a small two-hour window, then prepares up to 24 hours in the background.
+Hub opens with a two-hour live window, then prepares saved preview pages in the background.
 The Kodi library badge is blue for a confirmed movie or episode, yellow when
 Hub finds the series but cannot confirm the episode, and red when no match is
 found. A possible title match never opens or plays a library item by itself.
@@ -401,7 +428,8 @@ incomplete coverage. It does not cancel syncing.
 In Kodi's add-on settings under **Hub**, **Guide refresh** defaults to daily.
 Automatic refresh runs while Hub is open and idle. It keeps the previous Guide
 if the background read fails. **Refresh listings** remains available in Hub's
-own Settings. The Guide cache is in memory and isn't retained across restarts.
+own Settings. The live window is held in memory. Hub can reopen saved preview
+pages from the Kodi profile when they match the current DVR lineup and time range.
 
 ### Check the Kodi library from the Guide
 

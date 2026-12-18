@@ -412,7 +412,8 @@ class MetadataLoader:
 
     def prepare(self, events: tuple[Event, ...], channels: tuple[Channel, ...],
                 namespace: str, version: str, horizon: tuple[int, int], fetched_at: int,
-                owner: object, ticket: object, metadata_generation: int | None = None
+                owner: object, ticket: object, metadata_generation: int | None = None,
+                *, delivery=(), group_numbers=False
                 ) -> IndexInput | SubmissionRejected:
         """Return the EXACT source issued under the condition, or a closed busy code.
 
@@ -435,7 +436,8 @@ class MetadataLoader:
                 return rejected
             self._advance(ticket)
             source = IndexInput(events, channels, namespace, version, horizon, fetched_at,
-                                self._work_generation, ticket, owner, metadata_generation)
+                                self._work_generation, ticket, owner, metadata_generation,
+                                delivery=delivery, group_numbers=group_numbers)
             self._pending = source
             self._pending_index_revision = self._index_revision
             self._wake()
@@ -772,9 +774,10 @@ class MetadataLoader:
                 archive = intent.archive
                 memo = None
                 guide_size = None
+                delivery = []
                 try:
                     check = lambda: self._check_prepare(receipt.work_generation, receipt.index_revision)
-                    page = read_page(intent.config, archive, intent.time_s, check)
+                    page = read_page(intent.config, archive, intent.time_s, check, delivery=delivery)
                     if page is None and archive.cache_only:
                         if len(archive.channels) >= COMPACT_ARCHIVE_MIN_CHANNELS:
                             # The accepted display lease, not a previously built,
@@ -788,7 +791,7 @@ class MetadataLoader:
                                 previous = None
                             try:
                                 candidate = compact_preview(intent.config, archive, intent.time_s,
-                                            make_client(intent.config), check, previous)
+                                            make_client(intent.config), check, previous, delivery=delivery)
                             except CompactPreviewConflict:
                                 # Don't make a fifth Guide request during this attempt.
                                 # The next viewport retry can rebuild all four fresh.
@@ -797,7 +800,7 @@ class MetadataLoader:
                             if candidate is not None:
                                 page, memo = candidate
                         else:
-                            page = fill_page(intent.config,archive,intent.time_s,make_client,check)
+                            page = fill_page(intent.config,archive,intent.time_s,make_client,check,delivery=delivery)
                 except MetadataError as exc:
                     page = None
                     guide_size = exc.guide_size
@@ -812,7 +815,7 @@ class MetadataLoader:
                     self._progress(intent, 'preparing_guide')
                     source = IndexInput(events, archive.channels, intent.config.namespace,
                         archive.version, horizon, archive.now, receipt.work_generation,
-                        receipt.ticket, receipt.owner)
+                        receipt.ticket, receipt.owner, delivery=tuple(delivery), group_numbers=True)
                     product, error = self._prepare(source, receipt.index_revision)
                     return IndexedLoadResult(intent.generation,intent.time_s,intent.guide_windows,
                         None,None,0,receipt.work_generation,receipt,source,product,error,archive=archive,
@@ -855,7 +858,8 @@ class MetadataLoader:
                 source = IndexInput(snapshot.events.items, snapshot.channels.items,
                                     snapshot.namespace, snapshot.version, snapshot.horizon,
                                     snapshot.fetched_at, receipt.work_generation,
-                                    receipt.ticket, receipt.owner, intent.generation)
+                                    receipt.ticket, receipt.owner, intent.generation,
+                                    delivery=snapshot.guide_delivery, group_numbers=True)
                 try:
                     self._progress(intent, 'preparing_guide')
                     product, index_error = self._prepare(source, receipt.index_revision)

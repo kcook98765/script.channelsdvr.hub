@@ -74,6 +74,7 @@ class PlaybackSelection:
     resume: bool = False
     partial: bool = False
     expected_build: str | None = None
+    require_source: bool = False
 
 
 @dataclass(frozen=True)

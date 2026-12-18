@@ -516,8 +516,9 @@ class MetadataRepositoryTests(unittest.TestCase):
                     snapshot = load_metadata(client, time_s=NOW, guide_windows=4)
                 self.assertEqual([f.name for f in fields(DevelopmentSnapshot)],
                                  ["namespace", "version", "fetched_at", "horizon", "channels",
-                                   "events", "recordings", "jobs", "artwork", "channel_source_ids", "guide_job_flags"])
-                art_field = fields(DevelopmentSnapshot)[-3]
+                                   "events", "recordings", "jobs", "artwork", "channel_source_ids",
+                                   "guide_job_flags", "guide_delivery"])
+                art_field = fields(DevelopmentSnapshot)[8]
                 self.assertFalse(art_field.compare)
                 self.assertFalse(art_field.repr)
                 with self.assertRaises(TypeError):
@@ -836,11 +837,13 @@ class GuideJobFlagsTests(unittest.TestCase):
         origin = session.guide_origin
         self.assertIsNotNone(origin)
         source = IndexInput(origin.events, origin.channels, origin.namespace, origin.version,
-                            origin.horizon, origin.fetched_at, 1, ticket, origin.owner, 1)
+                            origin.horizon, origin.fetched_at, 1, ticket, origin.owner, 1,
+                            delivery=origin.delivery)
         product = build_index(source)
         self.assertEqual(session.guide_job_flags(product), snapshot.guide_job_flags)
         self.assertTrue(session.guide_job_flags(product))
         self.assertFalse(session.guide_job_flags(build_index(replace(source, ticket=object()))))
+        self.assertFalse(session.guide_job_flags(build_index(replace(source, delivery=()))))
         now[0] += 301
         self.assertFalse(session.guide_job_flags(product))
         session.begin(2, NOW, 1)

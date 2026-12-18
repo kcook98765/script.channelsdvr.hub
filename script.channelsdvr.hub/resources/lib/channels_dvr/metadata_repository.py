@@ -23,6 +23,7 @@ from .normalization import DataState
 from .newbuild_compatibility import parse_build
 from .artwork import ArtBuilder, ArtInventory
 from .guide_job_flags import Flags, NO_FLAGS, observations
+from .guide_delivery import GuideDelivery
 from .recordings_older import MAX_VISIBLE, SLICE_PAGES
 from .guide_limits import COMPACT_SLOTS, DAY_SLOTS, DAY_EVENT_LIMIT, guide_batches, valid_slots
 
@@ -68,6 +69,7 @@ class DevelopmentSnapshot:
     # Keep source presence for DVR-hidden rows without exposing the rows in Guide.
     channel_source_ids: tuple[str, ...] | None = field(default=None, repr=False, kw_only=True)
     guide_job_flags: Flags = field(default_factory=lambda: NO_FLAGS, repr=False, kw_only=True)
+    guide_delivery: tuple[GuideDelivery, ...] = field(default=(), repr=False, kw_only=True)
 
 
 def _limits(page_size: int, max_pages: int) -> None:
@@ -250,7 +252,7 @@ def _join_progress(client: MetadataClient, batch: MetadataBatch[Recording]) -> M
 def _guide(client: MetadataClient, all_channels: MetadataBatch[Channel],
            visible: MetadataBatch[Channel], time_s: int,
             windows: int, art: ArtBuilder | None = None,
-            progress=lambda *args: None) -> MetadataBatch[Event]:
+           progress=lambda *args: None, *, delivery: list[GuideDelivery] | None = None) -> MetadataBatch[Event]:
     starts, duration = guide_batches(time_s, windows)
     counts = dict(requested_windows=len(starts), completed_windows=0, delivered_windows=0, rows=0,
                   events=0, visible_filtered=0, duplicates=0, conflicts=0)
@@ -300,6 +302,8 @@ def _guide(client: MetadataClient, all_channels: MetadataBatch[Channel],
             row_count, visible_count = GUIDE_WINDOW_COUNTS[index]
             counts[row_count] = len(payload)
             counts[visible_count] = len(present)
+            if delivery is not None:
+                delivery.append(GuideDelivery.from_rows(start, duration, coverage, visible_keys))
         delivered.update(present)
         suppressed.update(coverage.suppressed & visible_keys)
         del payload
@@ -370,7 +374,9 @@ def load_metadata(client: MetadataClient, *, time_s: int, guide_windows: int = 1
         all_channels = dto.public_channels(payload, client.namespace, include_hidden=True,
                                            quarantine_conflicts=True)
         channels = dto.public_channels(payload, client.namespace, art=art, quarantine_conflicts=True)
-    events = _guide(client, all_channels, channels, time_s, guide_windows, art, progress)
+    delivery: list[GuideDelivery] = []
+    events = _guide(client, all_channels, channels, time_s, guide_windows, art, progress,
+                    delivery=delivery)
     flags = NO_FLAGS
     try:
         raw_jobs = client.scheduled_jobs()
@@ -390,7 +396,7 @@ def load_metadata(client: MetadataClient, *, time_s: int, guide_windows: int = 1
                                (time_s, time_s + guide_windows * 1800),
                                channels, events, recordings, jobs, artwork=art.freeze(),
                                channel_source_ids=tuple(dict.fromkeys(c.key.source_id for c in all_channels.items)),
-                               guide_job_flags=flags)
+                               guide_job_flags=flags, guide_delivery=tuple(delivery))
 
 
 # Summary is an allowlisted diagnostic projection, even for constructed snapshots.

@@ -47,6 +47,7 @@ DEVELOPER = (
     ('diagnostic.timing', 'timing'), ('diagnostic.connection', 'connection_diagnostics'),
 )
 GROUP_KEYS = {'All': 'all_channels', 'Visible': 'visible_channels', 'Favorites': 'favourites',
+              'Hub by source': 'guide_by_source',
               'Guide station unqualified': 'station_unavailable', 'Guide station missing': 'station_blank',
               'General': 'general', 'Empty': 'empty_collection',
               'Hub favourites': 'hub_channel_favourites', 'Hub hidden': 'hub_channel_hidden'}

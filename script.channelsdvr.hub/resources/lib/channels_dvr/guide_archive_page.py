@@ -7,8 +7,9 @@ from time import monotonic
 from .artwork import MAX_REFERENCES, ArtBuilder, event_key
 from .artwork_refs import cache_poster_reference
 from .guide_disk_cache import BLOCK, MAX_DAYS, MAX_ROWS, GuideDiskCache, browse_until, cache_scope
+from .guide_delivery import GuideDelivery
 from .guide_limits import COMPACT_SLOTS, SLOT
-from .metadata_models import GuideChannelLookup, merge_guide_duplicate, public_channels
+from .metadata_models import GuideChannelLookup, GuideWindowCoverage, merge_guide_duplicate, public_channels
 from .normalization import DataState
 from .models import Event
 from .python_compat import dataclass
@@ -35,6 +36,7 @@ class _VerifiedSlot:
     start: int
     observed: float
     rows: tuple
+    delivery: GuideDelivery
 
 
 @dataclass(frozen=True)
@@ -51,7 +53,7 @@ class CompactPreviewConflict(ValueError):
     """Mixed slot observations disagree; retire the old reuse token only."""
 
 
-def read_page(config, source, start, check):
+def read_page(config, source, start, check, *, delivery=None):
     """A complete window or a miss. These DTOs are display-only."""
     stop = min(start + BLOCK, browse_until(source.now,source.days))
     if stop <= start:
@@ -61,7 +63,8 @@ def read_page(config, source, start, check):
         return None
     scope = cache_scope(config, {'identity_verified': True, 'version': source.version}, keys.values())
     cache = GuideDiskCache(source.profile,source.days)
-    rows = cache.page(scope, start, stop, source.now, check, include_art=True)
+    observed = [] if delivery is not None else None
+    rows = cache.page(scope, start, stop, source.now, check, include_art=True, delivery=observed)
     if rows is None:
         return None
     events=[]
@@ -72,6 +75,17 @@ def read_page(config, source, start, check):
         if key is not None:
             events.append(Event(program,key,begin,end,title,description,
                                 archive_art=cache_poster_reference(poster), action_qualified=False))
+    if delivery is not None:
+        for begin, end, rows in observed:
+            received, suppressed = set(), set()
+            for device, channel, matched, unusable in rows:
+                key = keys.get((device, channel))
+                if key is not None:
+                    if matched:
+                        received.add(key)
+                    if unusable:
+                        suppressed.add(key)
+            delivery.append(GuideDelivery(begin, end, frozenset(received), frozenset(suppressed)))
     return tuple(events), (start, stop)
 
 
@@ -116,7 +130,7 @@ def adopt_archive(self, result, context):
     return False
 
 
-def compact_preview(config, source, start, client, check, memo=None, *, clock=monotonic):
+def compact_preview(config, source, start, client, check, memo=None, *, clock=monotonic, delivery=None):
     """Offer a candidate page/memo. The loader must use only an adopted memo."""
     stop = min(start + COMPACT_SLOTS * SLOT, browse_until(source.now, source.days))
     if (start % SLOT or not source.now - source.now % SLOT <= start < stop
@@ -150,6 +164,7 @@ def compact_preview(config, source, start, client, check, memo=None, *, clock=mo
     slots = []
     cached_times = set()
     display = []
+    windows = []
     memo_rows = posters = 0
     keep = True
     # Reserve the previous references first so retaining a slot means we can
@@ -170,17 +185,20 @@ def compact_preview(config, source, start, client, check, memo=None, *, clock=mo
             observed = clock()
             check()
             art = ArtBuilder()
-            page = lookup.display_window(payload, instant, SLOT, art=art)
+            coverage = GuideWindowCoverage()
+            page = lookup.display_window(payload, instant, SLOT, art=art, coverage=coverage)
             del payload
             if page.state not in _OK:
                 return None
             refs = art.freeze().references
+            window = GuideDelivery.from_rows(instant, SLOT, coverage, visible)
             rows = ((e, None) for e in page.items if e.channel in visible)
             slot_rows = []
         else:
             cached_times.add(instant)
             observed = slot.observed
             rows = iter(slot.rows)
+            window = slot.delivery
         for index, (event, preview) in enumerate(rows):
             if index % 128 == 0:
                 check()
@@ -219,7 +237,8 @@ def compact_preview(config, source, start, client, check, memo=None, *, clock=mo
                         preview = replace(preview, archive_art="")
                 display.append(preview)
         if keep:
-            slots.append(_VerifiedSlot(instant, observed, tuple(slot_rows)) if fresh else slot)
+            slots.append(_VerifiedSlot(instant, observed, tuple(slot_rows), window) if fresh else slot)
+        windows.append(window)
     check()
     if client.verify_status() != status:
         return None
@@ -230,12 +249,14 @@ def compact_preview(config, source, start, client, check, memo=None, *, clock=mo
     # example, many repeated airings). Never renew an old observation.
     if any(not 0 <= now - reused[t].observed <= _COMPACT_SLOT_MAX_AGE for t in cached_times):
         return None
+    if delivery is not None:
+        delivery.extend(windows)
     return (output, CompactPreviewMemo(binding, visible, lookup, tuple(slots)) if keep else None)
 
 
-def fill_page(config, source, start, make_client, check):
+def fill_page(config, source, start, make_client, check, *, delivery=None):
     if len(source.channels) >= COMPACT_ARCHIVE_MIN_CHANNELS:
-        result = compact_preview(config, source, start, make_client(config), check)
+        result = compact_preview(config, source, start, make_client(config), check, delivery=delivery)
         return result[0] if result is not None else None
     from .guide_cache_refresh import refresh_one
     end = min(start+BLOCK,browse_until(source.now,source.days))
@@ -245,4 +266,4 @@ def fill_page(config, source, start, make_client, check):
     for block in range(start-start%BLOCK,end,BLOCK):
         check()
         refresh_one(cache,config,make_client(config),source.now,check=check,preferred=block)
-    return read_page(config,source,start,check)
+    return read_page(config,source,start,check,delivery=delivery)

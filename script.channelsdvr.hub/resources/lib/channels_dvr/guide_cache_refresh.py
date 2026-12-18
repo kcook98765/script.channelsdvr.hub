@@ -1,9 +1,10 @@
 """Advance one bounded six-hour block on an admitted read-only client."""
 from .artwork import ArtBuilder
 from .guide_disk_cache import BLOCK, MAX_ROWS, cache_scope
+from .guide_delivery import GuideDelivery
 from .guide_limits import DAY_SECONDS, DEFAULT_RESPONSE_PRESET, SLOT
 from .metadata_http import MetadataError
-from .metadata_models import GuideChannelLookup, public_channels
+from .metadata_models import GuideChannelLookup, GuideWindowCoverage, public_channels
 from .normalization import DataState
 
 _OK = (DataState.READY, DataState.EMPTY)
@@ -34,14 +35,17 @@ def refresh_one(cache, config, client, now, *, interval=DAY_SECONDS, check=lambd
         return scope, None
 
     lookup = GuideChannelLookup.from_channels(full.items, client.namespace, full.quarantined)
+    delivery = {}
 
     def rows(start, duration, art):
         check()
         payload = client.guide_window(start, duration=duration)
         check()
-        normalized = lookup.display_window(payload, start, duration=duration, art=art)
+        coverage = GuideWindowCoverage()
+        normalized = lookup.display_window(payload, start, duration=duration, art=art, coverage=coverage)
         if normalized.state not in _OK:
             raise ValueError('guide range incomplete')
+        delivery[start] = GuideDelivery.from_rows(start, duration, coverage, visible)
         return tuple(e for e in normalized.items if e.channel in visible)
 
     def compact(first, art):
@@ -92,7 +96,7 @@ def refresh_one(cache, config, client, now, *, interval=DAY_SECONDS, check=lambd
     if client.verify_status() != status:
         raise ValueError('guide identity changed')
     check()
-    cache.publish_block(scope,block,events,now,check,art=art.freeze())
+    cache.publish_block(scope,block,events,now,check,art=art.freeze(),delivery=tuple(delivery.values()))
     return scope, block
 
 

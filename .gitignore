@@ -10,6 +10,8 @@
 !/tests/test_data.py
 !/tests/test_display_text.py
 !/tests/test_guide.py
+!/tests/guide_parity_fixture.py
+!/tests/test_guide_web.py
 !/tests/test_guide_channel_picker.py
 !/tests/test_search.py
 !/tests/test_recording_search_index.py
@@ -43,6 +45,7 @@
 !/tools/test_offline.py
 !/tools/test_python38.py
 !/tools/test_kodi_navigation.py
+!/tools/test_kodi_guide_parity.py
 !/tools/package.py
 !/tools/generate_artwork.py
 !/tools/import_theme_captures.py

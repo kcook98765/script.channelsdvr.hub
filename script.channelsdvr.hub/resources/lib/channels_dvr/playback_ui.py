@@ -123,16 +123,20 @@ class PlaybackUI:
         if w.view in ('Guide', 'Search'):
             if not w._guide_runtime.ready:
                 return None
-            event = w._selected_search_event() if w.view == 'Search' else None
-            key = event.channel if event is not None else w.guide.selection.channel if w.view == 'Guide' else None
-            if type(key) is not ChannelKey or key.namespace != config.namespace:
-                return None
-            channel = w.guide.channel(key)
+            if w.view == 'Guide':
+                channel = w.guide.watch_channel()
+            else:
+                event = w._selected_search_event()
+                channel = w.guide.channel(event.channel) if event is not None else None
             if channel is None:
+                return None
+            key = channel.key
+            if type(key) is not ChannelKey or key.namespace != config.namespace:
                 return None
             # Events (past/future included) never become a catch-up/startover ID.
             return PlaybackSelection('live', key, self._epoch,
-                display_text(channel.number + ' ' + channel.name, 512, w.strings) or w.t('untitled'))
+                display_text(channel.number + ' ' + channel.name, 512, w.strings) or w.t('untitled'),
+                require_source=len(w.guide.members(key)) > 1)
         if w.view == 'Recordings':
             partial = data.state is DataState.PARTIAL
             if (data.state not in (DataState.READY, DataState.PARTIAL)
@@ -259,6 +263,10 @@ class PlaybackUI:
         assert pending is not None
         w = self.window
         scope = w.t('play_source_pin' if descriptor.source_pinned else 'play_source_any')
+        if pending[0].require_source:
+            source = display_text(w.guide.projection.source_label(pending[0].identity), 80, w.strings)
+            if source:
+                scope = source + '\n' + scope
         self._reviewing = True
         try:
             dialog = gui.Dialog()
@@ -384,6 +392,7 @@ class PlaybackUI:
                 label, provider = descriptor.resolved_label, descriptor.live_scope
                 if (type(key) is not ChannelKey or type(label) is not str or not label.strip()
                         or type(provider) is not LiveProviderScope
+                        or (selection.require_source and not descriptor.source_pinned)
                         or not provider.matches(key, descriptor.source_pinned)):
                     self.cancel()
                     self.state = 'metadata_rejected'

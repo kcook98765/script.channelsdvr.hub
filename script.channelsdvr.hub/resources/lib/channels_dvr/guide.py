@@ -21,7 +21,8 @@ from typing import Mapping
 
 from .models import Channel, ChannelKey, Event
 from .channel_preferences import GROUP_FAVOURITES, GROUP_HIDDEN
-from .guide_index import IndexInput, IndexProduct, Schedule, matches_input
+from .guide_index import (IndexInput, IndexProduct, Schedule, matches_input,
+                          number_identity, number_schedule)
 from .guide_index import _schedule as _prepare_schedule
 from .guide_limits import SLOT
 from .guide_projection import ChannelProjection
@@ -34,6 +35,10 @@ from .repository import MockRepository
 _EMPTY_SCHEDULE = _prepare_schedule([], lambda: None)
 _EMPTY_SCHEDULES: Mapping[ChannelKey, Schedule] = MappingProxyType({})
 _CHANNEL_NUMBER = re.compile(r'([0-9]+)(?:[.-]([0-9]+))?')
+BY_SOURCE = 'Hub by source'
+# Worker products cover the ordinary lineup and the single-member view. A
+# local hide can leave two or more siblings. Bound that exceptional rebind.
+_FILTERED_NUMBER_BUDGET = 4096
 
 
 def _channel_number_key(channel):
@@ -157,12 +162,15 @@ class GuideController:
     max_cells = 192
 
     def __init__(self, repository: MockRepository, *, projection: ChannelProjection | None = None,
-                  deferred: bool = False, strings=FALLBACK, channel_order='provider'):
+                  deferred: bool = False, strings=FALLBACK, channel_order='provider', group_numbers=False):
         if type(deferred) is not bool:
             raise ValueError("deferred must be boolean")
+        if type(group_numbers) is not bool or (group_numbers and not deferred):
+            raise ValueError("number grouping requires prepared schedules")
         self.repository = repository
         self.strings = strings
         self.deferred = deferred
+        self.group_numbers = group_numbers
         self._current_product: IndexProduct | None = None
         self.group = "All"
         self.source_filter: tuple[str, str] | None = None
@@ -173,6 +181,8 @@ class GuideController:
         self._rows_snapshot: tuple[Channel, ...] | None = None
         self._rows_group: str | None = None
         self._rows: dict[ChannelKey, int] = {}
+        self._members: tuple[tuple[ChannelKey, ...], ...] = ()
+        self._overlays = {}
         self.channel_preferences = None
         self._bind_channels()
         self.top = 0
@@ -215,7 +225,7 @@ class GuideController:
                 and self._schedules is product.schedules
                 and self._matches_repository(product, product.source))
 
-    def adopt_prepared(self, product: IndexProduct, expected: IndexInput) -> bool:
+    def adopt_prepared(self, product: IndexProduct, expected: IndexInput, *, fallback=None) -> bool:
         """Install an exact factory receipt, project the channels and restore focus.
 
         Owner-thread API. Runtime must validate its full submitted context and
@@ -233,12 +243,16 @@ class GuideController:
         replacing the last old reference may free O(E) objects on this thread.
         No unbounded retired-product cache or worker/permission logic lives here.
         """
-        if not self.deferred or not self._matches_repository(product, expected):
+        if (not self.deferred or not self._matches_repository(product, expected)
+                or (self.group_numbers and not expected.group_numbers)):
             return False
         self._current_product = product
         self._schedules = product.schedules
         self._snapshot = product.events
-        self.refresh()
+        if self.by_number:
+            self._rows_snapshot = None
+        members = fallback.members(self.selection.channel) if fallback is not None else ()
+        self.refresh(fallback_members=members)
         return True
 
     def detach_product(self) -> IndexProduct | None:
@@ -254,12 +268,19 @@ class GuideController:
         self._current_product = None
         self._schedules = _EMPTY_SCHEDULES
         self._snapshot = None
+        self._rows_snapshot = None
+        self._overlays = {}
         return product
 
     @property
     def groups(self):
         local = (GROUP_FAVOURITES, GROUP_HIDDEN) if self.channel_preferences is not None else ()
-        return (*self.repository.groups, *local)
+        by_source = (BY_SOURCE,) if self.group_numbers else ()
+        return (*self.repository.groups, *by_source, *local)
+
+    @property
+    def by_number(self):
+        return self.group_numbers and self.group == 'All' and self.source_filter is None
 
     def apply_channel_preferences(self, projected, *, refresh=True):
         if self.channel_preferences != projected:
@@ -287,8 +308,9 @@ class GuideController:
         if projection.channels is not self._rows_snapshot or self.group != self._rows_group:
             # Freeze mutable collections at this explicit snapshot/filter boundary.
             choices = self.channel_preferences
+            collection = 'All' if self.group == BY_SOURCE else self.group
             if choices is None:
-                self.channels = tuple(self.repository.channels_for(self.group))
+                self.channels = tuple(self.repository.channels_for(collection))
             else:
                 favourites, hidden = choices
                 if self.group == GROUP_HIDDEN:
@@ -297,22 +319,131 @@ class GuideController:
                     self.channels = tuple(c for c in projection.channels
                                           if c.key in favourites and c.key not in hidden)
                 else:
-                    self.channels = tuple(c for c in self.repository.channels_for(self.group)
+                    self.channels = tuple(c for c in self.repository.channels_for(collection)
                                           if c.key not in hidden)
             if self.source_filter is not None:
                 self.channels = tuple(c for c in self.channels
                                       if (c.key.namespace, c.key.source_id) == self.source_filter)
             self.provider_channels = self.channels
-            if self.channel_order == 'number':
+            self._exact_channels = projection.by_key
+            if self.by_number or self.channel_order == 'number':
                 self.channels = tuple(sorted(self.channels, key=_channel_number_key))
-            self._rows = {}
-            for index, channel in enumerate(self.channels):
-                self._rows.setdefault(channel.key, index)
+            self._bind_rows()
             self._rows_snapshot, self._rows_group = projection.channels, self.group
 
-    def channel(self, key):
+    def _bind_rows(self):
+        self._overlays = {}
+        self._unprojected = set()
+        self.number_limit = False
+        rows = []
+        if self.by_number:
+            groups = {}
+            for channel in self.channels:
+                groups.setdefault(number_identity(channel), []).append(channel)
+            product = self._current_product if self.prepared_ready else None
+            remaining = _FILTERED_NUMBER_BUDGET
+            for number, channels in groups.items():
+                members = tuple(c.key for c in channels)
+                overlay = None
+                if product is not None:
+                    if len(members) == 1:
+                        overlay = product.single_numbers.get(members[0])
+                    else:
+                        overlay = product.numbers.get(number)
+                        if overlay is not None and overlay.members != members:
+                            size = len(overlay.observations)
+                            if size > remaining:
+                                self.number_limit = True
+                                self._unprojected.update(members)
+                                rows.extend((channel, (channel.key,)) for channel in channels)
+                                continue
+                            remaining -= size
+                            allowed = set(members)
+                            overlay = number_schedule(members, tuple(e for e in overlay.observations
+                                                                     if e.channel in allowed))
+                if overlay is not None:
+                    self._overlays[channels[0].key] = overlay
+                rows.append((channels[0], members))
+            self.channels = tuple(channel for channel, _ in rows)
+        else:
+            rows = [(channel, (channel.key,)) for channel in self.channels]
+        self._members = tuple(members for _, members in rows)
+        self._rows = {}
+        for row, members in enumerate(self._members):
+            for key in members:
+                self._rows.setdefault(key, row)
+
+    def members(self, key):
         row = self._rows.get(key)
-        return self.channels[row] if row is not None else None
+        return self._members[row] if row is not None else ()
+
+    def at_edge(self, direction):
+        row = self._rows.get(self.selection.channel)
+        if not self.channels:
+            return direction > 0
+        return row == (0 if direction < 0 else len(self.channels) - 1)
+
+    def channel(self, key):
+        return self._exact_channels.get(key) if key in self._rows else None
+
+    def _overlay(self, key):
+        row = self._rows.get(key)
+        return self._overlays.get(self.channels[row].key) if row is not None else None
+
+    def _row_schedule(self, key):
+        overlay = self._overlay(key)
+        return overlay.schedule if overlay is not None and self.prepared_ready else self._schedule(key)
+
+    def event_action_allowed(self, event, *, watch=False):
+        """Check the Guide binding before existing action validation and consent."""
+        if event is None or not event.action_qualified or event.channel not in self._rows:
+            return False
+        if not self.by_number:
+            return True
+        if event.channel in self._unprojected:
+            return False
+        overlay = self._overlay(event.channel)
+        if not watch and len(self.members(event.channel)) > 1:
+            return False
+        if overlay is None:
+            return True
+        index = overlay.schedule.positions.get((event.id, event.start))
+        return (event.start not in overlay.conflicts and index is not None
+                and overlay.schedule.events[index] is event)
+
+    def watch_channel(self):
+        event = self.selected_event() if self.group_numbers else None
+        if (self.by_number or event is not None) and not self.event_action_allowed(event, watch=True):
+            return None
+        return self.channel(self.selection.channel)
+
+    def timer_channel(self):
+        event = self.selected_event() if self.group_numbers else None
+        if (self.by_number or event is not None) and not self.event_action_allowed(event):
+            return None
+        return self.channel(self.selection.channel)
+
+    def gap_label(self, key, start, end=None):
+        """Report response evidence at a pivot or throughout one drawn gap."""
+        if not self.group_numbers:
+            return 'no_listing'
+        product = self._current_product if self.prepared_ready else None
+        delivery = product.source.delivery if product is not None else ()
+        cursor, limit = start, start + 1 if end is None else end
+        label = None
+        members = self.members(key)
+        for window in delivery:
+            if window.end <= cursor:
+                continue
+            if cursor < window.start:
+                break
+            observed = window.gap_label(members)
+            if label is not None and observed != label:
+                break
+            label, cursor = observed, window.end
+            if cursor >= limit:
+                return label
+        return 'guide_gap_unknown'
 
     def _events(self, channel: ChannelKey) -> tuple[Event, ...]:
         return self._schedule(channel).events
@@ -331,12 +462,13 @@ class GuideController:
         return self._schedules.get(channel, self._empty)
 
     def extent(self, event: Event) -> int:
-        schedule = self._schedule(event.channel)
+        schedule = self._row_schedule(event.channel)
         index = schedule.positions.get((event.id, event.start))
         if index is not None and schedule.events[index] == event:
             return schedule.ends[index]
         if event.end is not None and event.end > event.start:
             return event.end
+        schedule = self._schedule(event.channel)
         later = bisect_right(schedule.starts, event.start)
         return min(event.start + 1800, schedule.starts[later]
                    if later < len(schedule.starts) else event.start + 1800)
@@ -344,21 +476,30 @@ class GuideController:
     def selected_event(self) -> Event | None:
         if self.selection.channel is None or self.selection.event_id is None:
             return None
-        schedule = self._schedule(self.selection.channel)
-        index = (schedule.positions.get((self.selection.event_id, self.selection.event_start))
-                 if self.selection.event_start is not None
-                 else schedule.first_ids.get(self.selection.event_id))
-        return schedule.events[index] if index is not None else None
+        key = self.selection.channel
+        if key not in self._rows:
+            return None
+        start = self.selection.event_start
+        if start is None:
+            exact = self._schedule(key)
+            first = exact.first_ids.get(self.selection.event_id)
+            if first is None:
+                return None
+            start = exact.starts[first]
+        schedule = self._row_schedule(key)
+        index = schedule.positions.get((self.selection.event_id, start))
+        event = schedule.events[index] if index is not None else None
+        return event if event is not None and event.channel == key else None
 
     def _at(self, channel: ChannelKey, anchor: int) -> None:
         if self.timeline_limit is not None and not self.repository.horizon[0] <= anchor < self.repository.horizon[1]:
             self.selection = Selection(channel, None, anchor)
             return
-        schedule = self._schedule(channel)
+        schedule = self._row_schedule(channel)
         # Most recent start wins navigation at an overlap, without hiding others.
         index = next(schedule.overlapping(anchor, anchor + 1, reverse=True), None)
         event = schedule.events[index] if index is not None else None
-        self.selection = Selection(channel, event.id if event else None, anchor,
+        self.selection = Selection(event.channel if event else channel, event.id if event else None, anchor,
                                    event.start if event else None)
 
     def _clamp_time(self, value: int) -> int:
@@ -376,10 +517,13 @@ class GuideController:
         if not self.channels:
             return
         key = self.selection.channel
-        index = self._rows.get(key, 0) if key is not None else 0
-        index = max(0, min(index + direction, len(self.channels) - 1))
-        if self.channels[index].key != key:
+        current = self._rows.get(key, 0)
+        index = max(0, min(current + direction, len(self.channels) - 1))
+        if index != current or key not in self._rows:
             self._at(self.channels[index].key, self.selection.anchor)
+        self._reveal_row(index)
+
+    def _reveal_row(self, index):
         self.top = max(0, min(self.top, index))
         if index >= self.top + self.rows:
             self.top = index - self.rows + 1
@@ -389,8 +533,10 @@ class GuideController:
         index = self._rows.get(key)
         if index is None:
             return False
-        self.vertical(index - self._rows.get(self.selection.channel, 0))
-        return self.selection.channel == key
+        if index != self._rows.get(self.selection.channel):
+            self._at(key, self.selection.anchor)
+        self._reveal_row(index)
+        return True
 
     def page(self, direction: int) -> None:
         """Move the viewport a page, keeping the UTC anchor and screen row."""
@@ -431,7 +577,7 @@ class GuideController:
         current = self.selected_event()
         if current is None:
             return False
-        schedule = self._schedule(current.channel)
+        schedule = self._row_schedule(current.channel)
         index = schedule.positions[(current.id, current.start)] + direction
         if not 0 <= index < len(schedule.events):
             return False
@@ -453,12 +599,13 @@ class GuideController:
         self.selection = Selection(item.channel, item.id, neighbour, item.start)
         return True
 
-    def restore_slot(self, viewport: int, anchor: int) -> None:
+    def restore_slot(self, viewport: int, anchor: int, *, keep=False) -> None:
         self.viewport = viewport
         key = self.selection.channel
         start, end = self.repository.horizon
         if key is not None and start <= anchor < end:
-            self._at(key, anchor)
+            if not (keep and anchor == self.selection.anchor and self.selected_event() is not None):
+                self._at(key, anchor)
         else:
             self.selection = Selection(key, None, anchor)
 
@@ -467,7 +614,7 @@ class GuideController:
         key = self.selection.channel
         if key is None:
             return False
-        schedule = self._schedule(key)
+        schedule = self._row_schedule(key)
         events = schedule.events
         selected = self.selected_event()
         if direction > 0 and self.continues_right():
@@ -486,7 +633,7 @@ class GuideController:
             # a continuation, instead of scrolling to its off-screen start.
             start = self.viewport if event.start < self.viewport < self.extent(event) else event.start
             anchor = self._clamp_time(start)
-            self.selection = Selection(key, event.id, anchor, event.start)
+            self.selection = Selection(event.channel, event.id, anchor, event.start)
         else:
             self._at(key, self._clamp_time(self.selection.anchor + direction * 1800))
         entered_inside = event is not None and event.start < self.viewport + self.span
@@ -502,7 +649,7 @@ class GuideController:
         self.viewport = anchor - anchor % 1800
         self._reveal()
 
-    def focus_event(self, event: Event, *, visible=False) -> bool:
+    def focus_event(self, event: Event, *, visible=False, reveal_source=False) -> bool:
         """Explicit search-to-guide selection by complete airing identity.
 
         Reject removed/filtered/out-of-horizon airings without changing position.
@@ -512,32 +659,43 @@ class GuideController:
         row = self._rows.get(event.channel)
         if row is None:
             return False
-        schedule = self._schedule(event.channel)
+        schedule = self._row_schedule(event.channel)
         index = schedule.positions.get((event.id, event.start))
-        if index is None:
-            return False
+        if index is None or schedule.events[index].channel != event.channel:
+            if not (reveal_source and not visible and self.by_number):
+                return False
+            exact = self._schedule(event.channel)
+            index = exact.positions.get((event.id, event.start))
+            begin, end = self.repository.horizon
+            if (index is None or exact.events[index] is not event or event.start >= end
+                    or exact.ends[index] <= begin):
+                return False
+            self.set_group(BY_SOURCE)
+            return self.focus_event(event)
         current = schedule.events[index]
-        start, end = self.repository.horizon
-        if current.start >= end or self.extent(current) <= start:
+        if not self._in_horizon(current):
             return False
         anchor = max(current.start, self.viewport) if visible else current.start
         if visible and (anchor >= self.viewport + self.span or anchor >= self.extent(current)):
             return False
         self.selection = Selection(current.channel, current.id, self._clamp_time(anchor), current.start)
-        self.top = max(0, min(self.top, row))
-        if row >= self.top + self.rows:
-            self.top = row - self.rows + 1
+        self._reveal_row(row)
         self._reveal()
         return True
+
+    def _in_horizon(self, event):
+        start, end = self.repository.horizon
+        return event.start < end and self.extent(event) > start
 
     def focus_cell(self, channel: ChannelKey, event_id: str | None, start: int) -> bool:
         """Resolve a displayed hit by exact airing ID (or a genuine gap)."""
         if channel not in self._rows:
             return False
-        schedule = self._schedule(channel)
+        schedule = self._row_schedule(channel)
         if event_id is not None:
             index = schedule.positions.get((event_id, start))
-            return index is not None and self.focus_event(schedule.events[index], visible=True)
+            return (index is not None and schedule.events[index].channel == channel
+                    and self.focus_event(schedule.events[index], visible=True))
         anchor = self._clamp_time(start)
         if next(schedule.overlapping(anchor, anchor + 1), None) is not None:
             return False
@@ -552,7 +710,7 @@ class GuideController:
         self.group, self.selection, self.top, self.viewport = bookmark
         self.refresh()
 
-    def refresh(self, anchor: int | None = None, *, fallback_row=0) -> None:
+    def refresh(self, anchor: int | None = None, *, fallback_row=0, fallback_members=()) -> None:
         """Rebind an accepted repository snapshot without merging channel IDs.
 
         Keep the exact selected airing when its identity and viewing anchor are
@@ -563,15 +721,15 @@ class GuideController:
             raise ValueError("anchor must be integer UTC seconds")
         previous = self.selection
         target = self._clamp_time(previous.anchor if anchor is None else anchor)
+        members = fallback_members or self.members(previous.channel)
         if self.group not in self.groups:
             self.group = "All"
         self._bind_channels()
-        row = self._rows.get(previous.channel) if previous.channel is not None else None
+        key = self._eligible_member(previous.channel, members)
+        row = self._rows.get(key)
         if row is None:
             row = max(0, min(fallback_row, len(self.channels) - 1))
             key = self.channels[row].key if self.channels else None
-        else:
-            key = self.channels[row].key
         current = self.selected_event() if key == previous.channel else None
         if key is None:
             self.selection = Selection(None, None, target)
@@ -585,14 +743,18 @@ class GuideController:
             self.top = row - self.rows + 1
         self._reveal()
 
+    def _eligible_member(self, key, members):
+        return key if key in self._rows else next((member for member in members if member in self._rows), None)
+
     def set_group(self, group: str) -> None:
         if group not in self.groups:
             raise ValueError("Unknown local group")
+        previous = self.selection
+        members = self.members(previous.channel)
         self.group = group
         self._bind_channels()
-        previous = self.selection
-        key = self.selection.channel
-        if key not in self._rows:
+        key = self._eligible_member(previous.channel, members)
+        if key is None:
             key = self.channels[0].key if self.channels else None
         if key is None:
             self.selection = Selection(None, None, self.selection.anchor)
@@ -610,23 +772,25 @@ class GuideController:
             self.truncated = True
             return [], 0
         key = self.channels[index].key
-        schedule = self._schedule(key)
+        schedule = self._row_schedule(key)
         left = self.viewport
         known_left = max(left, self.repository.horizon[0])
         right = min(left + self.span, self.repository.horizon[1])
         if known_left >= right:
             return [], 0
         result: list[Cell] = []
-        selected = self.selected_event() if key == self.selection.channel else None
+        row_selected = index == self._rows.get(self.selection.channel)
+        selected = self.selected_event() if row_selected else None
         pin = (selected if selected is not None and selected.start < right
                and self.extent(selected) > known_left else None)
 
         def cell(start, end, event=None, lane=0, chosen=False, overflow=False):
-            title = (event.title + (" [?]" if event.end is None else "")
-                     if event is not None else text(self.strings, 'no_listing'))
+            title = (event.title + (" [?]" if event.end is None else "") if event is not None
+                     else text(self.strings, self.gap_label(key, start, end)))
             if overflow:
                 title = text(self.strings, 'overlapping_listings')
-            return Cell(key, event.id if event else None, index - self.top,
+            identity = event.channel if event else self.selection.channel if row_selected else key
+            return Cell(identity, event.id if event else None, index - self.top,
                         (max(known_left, start) - left) / self.span,
                         (min(right, end) - max(known_left, start)) / self.span, lane, title,
                         start, end, chosen,
@@ -634,7 +798,7 @@ class GuideController:
 
         if pin is not None:
             result.append(cell(pin.start, self.extent(pin), pin, chosen=True))
-        elif (key == self.selection.channel and self.selection.event_id is None
+        elif (row_selected and self.selection.event_id is None
               and known_left <= self.selection.anchor < right):
             at = bisect_right(schedule.starts, self.selection.anchor)
             start = max(known_left, schedule.prefix_max[at - 1] if at else known_left)

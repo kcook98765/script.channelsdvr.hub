@@ -490,6 +490,33 @@ class MetadataTransport(unittest.TestCase):
                     '/devices/ANY/channels.m3u?format=ts&codec=copy','/status'])
                 self.assertTrue(all(r[1]=='GET' for r in opener.requests))
 
+    def test_grouped_guide_watch_requires_advertised_exact_source(self):
+        from guide_parity_fixture import SOURCE_A, SOURCE_B, catalog
+
+        channels = catalog()
+        devices = [dict(DeviceID=source, Channels=[dict(ID=row['id'], GuideNumber=row['number'])
+                    for row in channels if row['source_id'] == source]) for source in (SOURCE_A, SOURCE_B)]
+        target = ChannelKey(NS, SOURCE_B, 'B-2.1')
+        picked = replace(selection('live'), identity=target, require_source=True)
+
+        def client(source):
+            path = f'/devices/{source}/channels/{target.channel_id}/stream.mpg'
+            playlist = f'#EXTM3U\n#EXTINF:-1 channel-id="B-2.1" tvg-chno="2.1",Fixture\n{path}\n'.encode()
+            opener = Opener([status(), Response(channels), Response(devices),
+                             Response(playlist, 'audio/x-mpegurl'), status()])
+            self.addCleanup(lambda: self.assertTrue(all(method == 'GET' and 'stream.mpg' not in url
+                                                        for url, method, _ in opener.requests)))
+            return PlaybackMetadataClient(CONFIG, opener=opener)
+
+        exact = client(SOURCE_B).prepare(picked, 'fixture')
+        self.assertEqual(exact.selection.identity, target)
+        self.assertEqual(exact.live_scope.advertised_source, SOURCE_B)
+        self.assertTrue(exact.source_pinned)
+        for source in ('ANY', SOURCE_A):
+            with self.subTest(source=source), self.assertRaises(PlaybackError) as caught:
+                client(source).prepare(picked, 'fixture')
+            self.assertEqual((caught.exception.code, caught.exception.stage), ('live_route_missing', 'playlist'))
+
     def test_named_404_missing_no_public_or_media_follow(self):
         opener = Opener([status(), HTTPError(ORIGIN, 404, 'secret', Message(), io.BytesIO())])
         with self.assertRaises(PlaybackError) as caught:

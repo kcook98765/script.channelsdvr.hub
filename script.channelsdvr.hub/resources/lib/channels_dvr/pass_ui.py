@@ -70,7 +70,7 @@ class PassPreviewUI:
     def _selection(self):
         w = self.window
         event = w.selected_indexed_event() if w.view == "Guide" else None
-        return event if event is not None and event.action_qualified else None
+        return event if w.guide.event_action_allowed(event) else None
 
     def request(self) -> None:
         self.window._dispatcher.assert_owner()

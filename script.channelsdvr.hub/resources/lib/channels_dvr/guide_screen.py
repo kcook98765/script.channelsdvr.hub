@@ -311,6 +311,8 @@ def paint_guide(w, retained):
         if shown:
             channel = channels[index]
             original = label_for(origins, channel) or display_name(channel, guide, auto_source)
+            if len(guide.members(channel.key)) > 1:
+                original = w.t('guide_multiple_sources')
             name, source = _station(w, channel, original)
             w._label(120 + index, '› ' + name if index == cursor_row else name)
             w._label(126 + index, source)
@@ -324,7 +326,7 @@ def paint_guide(w, retained):
     deadline = None
     for index, (cell, (x, y, width, height)) in enumerate(painted):
         title = display_text(cell.title, 160, w.strings) or w.t('untitled')
-        if live and cell.event_id is None and not cell.overflow:
+        if live and not guide.group_numbers and cell.event_id is None and not cell.overflow:
             title = station_label(guide.channel(cell.channel), title, w.strings)
         marker = flags.get((cell.channel, cell.event_id, cell.start)) if now is not None and cell.start > now else None
         icon = _job_icon_texture(marker, width)
@@ -345,7 +347,9 @@ def paint_guide(w, retained):
     from .guide_response_ui import can_scroll_retained
     if region == 'grid' and (not channels or retained and not can_scroll_retained(w, w._current_data())):
         w._label(115, w.t('guide_empty_keys'))
-    if limited:
+    if guide.number_limit:
+        w._label(113, w.t('guide_number_limit'))
+    elif limited:
         w._label(113, w.t('guide_dense_notice'))
 
 
@@ -382,10 +386,12 @@ def _context(w, retained):
     elif channel is None:
         title = w.t('guide_no_channels')
     else:
-        station = ' · '.join(filter(None, _station(w, channel)))
         event = guide.selected_event()
+        multiple = event is None and len(guide.members(channel.key)) > 1
+        station = ' · '.join(filter(None, _station(w, channel, w.t('guide_multiple_sources') if multiple else None)))
         if event is None:
-            gap = station_label(channel, strings=w.strings)
+            gap = (w.t(guide.gap_label(channel.key, guide.selection.anchor)) if guide.group_numbers
+                   else station_label(channel, strings=w.strings))
             title = gap or w.t('no_listing_selected')
             metadata = _listing_time(w, guide.selection.anchor, compact=True)
         else:
@@ -454,10 +460,14 @@ def paint_preview(w, retained=False):
                 body = w.t('guide_station_detail' if gap else 'temporal_gap')
                 if w._live_session is not None:
                     body += '\n' + w.t('guide_coverage_hint')
+            if guide.group_numbers and len(guide.members(channel.key)) > 1:
+                body = w.t('guide_choose_exact_source')
         else:
             facts = _local_facts(w, event)
             ratings = _preview_ratings(w, event, facts)
             body = display_text(event.description, 820, w.strings) or w.t('no_description')
+            if guide.by_number and event.action_qualified and not guide.event_action_allowed(event):
+                body += '\n\n' + w.t('guide_choose_exact_source')
     _set(w, DESCRIPTION, 'setVisible', _set(w, DESCRIPTION, 'setText', body))
     w._label(RATINGS, ratings)
 

@@ -374,7 +374,6 @@ def _guide_window(payload: object, lookup: GuideChannelLookup, time_s: int, dura
                 counts["quarantined_guide_rows"] = counts.get("quarantined_guide_rows", 0) + 1
                 continue
             if coverage is not None and key in known:
-                coverage.delivered.add(key)
                 covered_key = key
             airings = row.get("Airings")
             for field in ("Number", "Name", "Station"):
@@ -383,7 +382,7 @@ def _guide_window(payload: object, lookup: GuideChannelLookup, time_s: int, dura
             if not isinstance(airings, list):
                 raise ValueError("invalid_airings")
         except ValueError:
-            if coverage is not None and covered_key is not None and isinstance(airings, list) and airings:
+            if covered_key is not None:
                 coverage.suppressed.add(covered_key)
             counts["invalid_rows"] += 1
             _warn(warnings, "invalid_guide_row")
@@ -397,6 +396,8 @@ def _guide_window(payload: object, lookup: GuideChannelLookup, time_s: int, dura
             partial = True
             continue
         counts["joined_rows"] += 1
+        if coverage is not None:
+            coverage.delivered.add(key)
         if art is not None:
             art.add(channel_key(key), channel.get('Image'))
         station = channel.get("Station")

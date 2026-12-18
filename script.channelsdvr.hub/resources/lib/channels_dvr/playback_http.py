@@ -216,6 +216,8 @@ class PlaybackMetadataClient:
     def prepare(self, selection, attempt, *, include_recording_path=False):
         require(selection.identity.namespace == self.config.namespace)
         require(type(selection.resume) is bool and type(selection.partial) is bool
+                and type(selection.require_source) is bool
+                and (not selection.require_source or selection.kind == 'live')
                 and (not selection.partial or selection.kind == 'recording' and not selection.resume))
         stage = 'status' if selection.kind == 'live' else None
         version = self.status(stage=stage)
@@ -260,6 +262,7 @@ class PlaybackMetadataClient:
             # Kodi makes a single confirmed handoff. Channels arbitrates tuning.
             url, pinned = live_url(self.origin, selection.identity, channels, devices, playlist,
                                    check=lambda: self.check('playlist'))
+            require(not selection.require_source or pinned, 'live_route_missing', 'playlist')
             resolved_label = live_label(selection.identity, channels)
             # live_url allows exactly this source or ANY, with no other device aliases.
             live_scope = LiveProviderScope(version, selection.identity.source_id if pinned else 'ANY')

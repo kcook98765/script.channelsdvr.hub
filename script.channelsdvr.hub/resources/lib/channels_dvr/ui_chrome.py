@@ -448,7 +448,7 @@ class WindowChrome:
     def _at_top_content(self):
         if self.w.view == 'Guide':
             guide = self.w.guide
-            return bool(guide.channels) and guide.selection.channel == guide.channels[0].key
+            return guide.at_edge(-1)
         if self.w.view == 'Settings':
             return self.w.positions.get(self.w._position_key(), 0) < SETTINGS_COLUMNS
         return self.w._content_edge(UP)

@@ -152,7 +152,7 @@ class RecordingUI:
         if event is None:
             event = w.selected_indexed_event()
         session = w._live_session
-        if event is None or not event.action_qualified or session is None:
+        if session is None or not w.guide.event_action_allowed(event):
             return RecordingAction()
         now = w.utc_now()
         if event.start <= now:
@@ -347,7 +347,7 @@ class RecordingUI:
             dialog_for(w, xbmcgui).ok(self.t('recording'), self.t('dvr_operation_disabled'))
             return
         event = w.selected_indexed_event() if w.view == "Guide" else None
-        if event is not None and not event.action_qualified:
+        if not w.guide.event_action_allowed(event):
             event = None
         if schedule:
             data = w._current_data()
@@ -444,7 +444,7 @@ class RecordingUI:
                 and self._current_config() == worker.config
                 and self._prepare_context is not None
                 and frame_context(self.window) == self._prepare_context
-                and self.window.view == 'Guide' and event is not None
+                and self.window.view == 'Guide' and self.window.guide.event_action_allowed(event)
                 and self.window._owns_playback_foreground()
                 and self.window.selected_indexed_event() is event)
 
