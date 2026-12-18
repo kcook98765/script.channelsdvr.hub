@@ -179,10 +179,10 @@ class RecordingProgressTests(unittest.TestCase):
                 self.calls.append(('episodes', 0, 0))
                 return [RecordingProgressTests.episode('0')]
 
-        for total in (146, 401, 1000, 1001, 1600, 1601, 5000, 10000):
+        for total in (146, 401, 1000, 1001, 1600, 1601, 5000, 5001, 10000, 50000):
             with self.subTest(total=total):
                 client = ProgressClient()
-                read = min(total, 1600)
+                read = 300 if total > 5000 else min(total, 1600)
                 client.windows = [[] for _ in range(4)]
                 client.pages = [
                     page(*(self.file(str(i)) for i in range(offset, min(offset + 100, read))),

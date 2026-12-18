@@ -61,7 +61,18 @@ def open_folder(w):
 
 def execute(w, gui, code, origin):
     if code == 'recording.older':
-        w._recording_ui.older.action()
+        loader = w._recording_ui.older
+        if loader.label() == 'recordings_page_browse':
+            choices, ticket = loader.choices()
+            if not choices:
+                return
+            index = dialog_for(w, gui).select(w.t('recordings_page_browse'),
+                                              [w.t(key) for key, _ in choices])
+            target = command(tuple((offset, key) for key, offset in choices), index)
+            if target is not None and w._owns_input():
+                loader.action(target, expected=ticket)
+        else:
+            loader.action()
         w.render()
         return
     if code in TAB_MODES:

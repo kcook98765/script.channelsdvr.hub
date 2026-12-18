@@ -3987,6 +3987,30 @@ msgctxt "#31908"
 msgid "Could not load older recordings; try again"
 msgstr ""
 
-msgctxt "#31909"
-msgid "Session limit reached"
+msgctxt "#31910"
+msgid "Browse recording pages"
+msgstr ""
+
+msgctxt "#31911"
+msgid "Older recordings"
+msgstr ""
+
+msgctxt "#31912"
+msgid "Newer recordings"
+msgstr ""
+
+msgctxt "#31913"
+msgid "Newest recordings"
+msgstr ""
+
+msgctxt "#31914"
+msgid "Oldest recordings"
+msgstr ""
+
+msgctxt "#31915"
+msgid "Recordings {start}–{end} of {total} reported | Search and filters apply to this page"
+msgstr ""
+
+msgctxt "#31916"
+msgid "Refresh listings to browse other pages"
 msgstr ""

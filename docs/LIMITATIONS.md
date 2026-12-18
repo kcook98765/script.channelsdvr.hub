@@ -2,21 +2,28 @@
 
 ## Large recording libraries (local #55 candidate)
 
-- Recordings starts with up to 1,600 validated entries (or fewer when a read
-  fails or the 3-second soft scan deadline stops further page requests). Guide
-  and scheduled jobs are requested first. An in-flight request can finish
-  after the deadline.
-- In Recordings, **Load older** appears when Hub can validate the current
-  newest-first prefix. Each press can add up to 300, to a 5,000-entry session
-  limit. **Stop loading**, leaving Recordings, a refresh or changing servers
-  makes the in-flight result obsolete. Read-only pagination does not change
-  any recordings on the DVR.
+- Libraries reporting 5,000 recordings or fewer start with up to 1,600 validated
+  entries. **Load older** can add up to 300 per press to this list. Larger
+  libraries start with up to 300 newest entries and use **Browse recording
+  pages**, with older/newer navigation and jumps to the newest or oldest
+  window when available. Browsing beyond recording 5,000 does not retain the
+  intervening windows. The provider request retains its existing one-million
+  offset bound; the reported total may exceed that bound.
+- Sorting, grouping, filters and search cover only the current window in large
+  libraries. The range counts unfiltered entries; the actual list may be
+  shorter. Search across all pages would need a separate, explicit index.
+  Guide and scheduled jobs are requested first. A foreground deadline can
+  leave fewer rows, and an in-flight request can finish after the deadline.
+- **Stop loading**, leaving Recordings, a refresh or changing servers makes an
+  in-flight page result obsolete. Read-only pagination does not change any
+  recordings on the DVR.
 - A partial list says how many recordings were validated; the server total
   appears only when confirmed by the pages read. Partial results are for
   browsing. Playback and resume keep their existing qualification rules.
   An incomplete refresh does not replace a previous complete list.
-- Channels offset paging does not promise an atomic snapshot. Load older
-  rejects duplicate IDs, inconsistent totals or shifted head/tail anchors;
+- Channels offset paging does not promise an atomic snapshot. Pagination
+  rejects duplicate IDs in its reply or overlap, inconsistent totals, build
+  changes or shifted head/tail anchors;
   it cannot detect every concurrent change in an unscanned range. Artwork or
   resume positions for any added rows may be unavailable until a regular
   complete refresh; continuation does not perform a new progress join.

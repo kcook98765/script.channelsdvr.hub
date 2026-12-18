@@ -23,6 +23,7 @@ from .normalization import DataState
 from .newbuild_compatibility import parse_build
 from .artwork import ArtBuilder, ArtInventory
 from .guide_job_flags import Flags, NO_FLAGS, observations
+from .recordings_older import MAX_VISIBLE, SLICE_PAGES
 from .guide_limits import DAY_SLOTS, DAY_EVENT_LIMIT, guide_batches, valid_slots
 
 T = TypeVar("T")
@@ -114,6 +115,10 @@ def collect_recordings(client: MetadataClient, *, page_size: int = 100,
     # soft deadline; an in-flight request is governed by transport timeout.
     deadline = time.monotonic() + RECORDING_SCAN_SECONDS
     for index in range(max_pages):
+        # A large catalogue uses fixed windows, not an ever-growing prefix.
+        if total is not None and total > MAX_VISIBLE and index >= SLICE_PAGES:
+            warnings.append("files_page_limit")
+            break
         if index and time.monotonic() >= deadline:
             warnings.append("files_time_limit")
             break

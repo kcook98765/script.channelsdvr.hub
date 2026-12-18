@@ -175,3 +175,135 @@ class OlderRecordingTests(TestCase):
             self.assertTrue(ctrl.poll())
             self.assertEqual(received, [])
             self.assertIsNone(ctrl.thread)
+
+
+class ArchiveRecordingTests(TestCase):
+    """On-demand DVR fixture: never constructs or stores 50,000 rows."""
+    def setUp(self):
+        from threading import Event
+
+        self.total = 50000
+        self.rows_override = {}
+        self.calls = []
+        self.now = NOW
+        self.cancel = Event()
+        self.client = FakeClient()
+        self.client.files_page = self.page
+        self.client.windows = [[] for _ in range(4)]
+        self.client.reported_version = self.client.status['version']
+        self.session = LiveDataSession(
+            self.client.namespace, self.client.status['version'], clock=lambda: self.now)
+
+    def page(self, limit, offset):
+        self.calls.append((limit, offset))
+        return page(*(self.rows_override.get(index, file_row(str(index)))
+                      for index in range(offset, min(offset + limit, self.total))),
+                    total=self.total)
+
+    def open(self):
+        self.session.begin(1, NOW)
+        snapshot = replace(load_metadata(self.client, time_s=NOW, guide_windows=4), fetched_at=self.now)
+        self.assertTrue(self.session.apply(LoadResult(1, NOW, 4, snapshot, None)))
+        return self.session.recordings()
+
+    def move(self, label):
+        from channels_dvr.recordings_older import read_window
+
+        self.calls.clear()
+        cursor = self.session.recordings_window()
+        target = dict(cursor.choices())[label]
+        items, art = read_window(self.client, cursor, target, self.cancel)
+        self.assertTrue(self.session.accept_recordings_window(cursor, target, items, art))
+        self.assertLessEqual(len(self.calls), 6)  # at most two extra status GETs
+        self.assertTrue(all(1 <= limit <= 100 for limit, _ in self.calls))
+        result = self.session.recordings()
+        self.assertEqual((result.state, result.can_browse), (DataState.PARTIAL, True))
+        self.assertIs(result.items, items)
+        self.assertIs(self.session.repository.recordings, items)
+        self.assertEqual([x.id for x in result.items],
+                         [str(i) for i in range(target, min(target + 300, self.total))])
+        self.assertEqual(result.coverage_notice,
+                         f'Recordings {target + 1}–{target + len(items)} of {self.total} reported'
+                         ' | Search and filters apply to this page')
+        self.assertFalse(self.session.accept_recordings_window(cursor, target, items, art))
+        return result
+
+    def test_50000_bounded_start_move_and_jump_in_both_directions(self):
+        first = self.open()
+        self.assertEqual(len(first.items), 300)
+        self.assertEqual(self.calls, [(100, 0), (100, 100), (100, 200)])
+        self.assertIsNone(self.session.recordings_cursor())
+        self.move('recordings_page_older')
+        self.move('recordings_page_newer')
+        oldest = self.move('recordings_page_oldest')
+        self.assertEqual((oldest.items[0].id, oldest.items[-1].id), ('49700', '49999'))
+        self.move('recordings_page_newer')
+        back = self.move('recordings_page_newest')
+        self.assertEqual(back.items, first.items)
+        self.assertEqual(len(self.session._recordings._partials), 1)
+
+    def test_changed_total_wrong_anchor_duplicate_and_version_fail_closed(self):
+        from channels_dvr.recordings_older import Shifted, read_window
+        initial = self.open()
+        cursor = self.session.recordings_window()
+        self.total += 1
+        with self.assertRaises(Shifted):
+            read_window(self.client, cursor, 300, self.cancel)
+        self.total -= 1
+        for slot, data in ((0, file_row('changed')), (299, file_row('changed')),
+                           (300, file_row('299')), (500, file_row('400'))):
+            self.rows_override[slot] = data
+            with self.assertRaises(Shifted):
+                read_window(self.client, cursor, 300, self.cancel)
+            self.rows_override.clear()
+        self.client.reported_version = 'wrong'
+        with self.assertRaises(Shifted):
+            read_window(self.client, cursor, 300, self.cancel)
+        self.assertIs(initial.items, self.session.recordings().items)
+
+    def test_page_rejects_expired_refresh_and_unrequested_offsets(self):
+        from channels_dvr.recordings_older import Shifted, read_window
+        self.open()
+        cursor = self.session.recordings_window()
+        self.calls.clear()
+        with self.assertRaises(Shifted):
+            read_window(self.client, cursor, 3000, self.cancel)
+        self.assertEqual(self.calls, [])
+        items, art = read_window(self.client, cursor, 300, self.cancel)
+        self.now += 301
+        self.assertFalse(self.session.accept_recordings_window(cursor, 300, items, art))
+        self.now = NOW
+        self.session.begin(2, NOW)
+        self.assertFalse(self.session.accept_recordings_window(cursor, 300, items, art))
+        self.session.apply(LoadResult(2, NOW, 4, None, 'network'))
+        self.assertIsNone(self.session.recordings_window())
+
+    def test_incomplete_initial_window_can_fill_newest_after_moving_older(self):
+        real = self.client.files_page
+        def fail_once(limit, offset):
+            if offset == 100:
+                raise MetadataError('http_error', 503)
+            return real(limit, offset)
+        self.client.files_page = fail_once
+        shown = self.open()
+        self.assertEqual(len(shown.items), 100)
+        self.client.files_page = real
+        older = self.move('recordings_page_older')
+        self.assertEqual(older.items[0].id, '100')
+        first = self.move('recordings_page_newer')
+        self.assertEqual((first.items[0].id, first.items[-1].id), ('0', '299'))
+
+    def test_archive_cancel_after_one_metadata_read(self):
+        from channels_dvr.recordings_older import Cancelled, read_window
+        self.open()
+        cursor = self.session.recordings_window()
+        self.calls.clear()
+        real = self.client.files_page
+        def cancel_after(limit, offset):
+            self.cancel.set()
+            return real(limit, offset)
+        self.client.files_page = cancel_after
+        with self.assertRaises(Cancelled):
+            read_window(self.client, cursor, 300, self.cancel)
+        # Only the first head anchor was read; not even a page request started.
+        self.assertEqual(self.calls, [(20, 0)])

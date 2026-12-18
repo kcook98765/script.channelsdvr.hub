@@ -25,5 +25,11 @@ ROWS = (
     ('recordings_stop_older', 31906, 'Stop loading'),
     ('recordings_older_changed', 31907, 'Listings changed; refresh before continuing'),
     ('recordings_older_unavailable', 31908, 'Could not load older recordings; try again'),
-    ('recordings_session_limit', 31909, 'Session limit reached'),
+    ('recordings_page_browse', 31910, 'Browse recording pages'),
+    ('recordings_page_older', 31911, 'Older recordings'),
+    ('recordings_page_newer', 31912, 'Newer recordings'),
+    ('recordings_page_newest', 31913, 'Newest recordings'),
+    ('recordings_page_oldest', 31914, 'Oldest recordings'),
+    ('recordings_page_range', 31915, 'Recordings {start}–{end} of {total} reported | Search and filters apply to this page'),
+    ('recordings_page_refresh', 31916, 'Refresh listings to browse other pages'),
 )

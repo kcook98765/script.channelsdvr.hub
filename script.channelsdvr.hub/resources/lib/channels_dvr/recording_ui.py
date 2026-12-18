@@ -24,7 +24,7 @@ from .guide_pass_review import review_pass_cancellation
 from .ui_operation_errors import error_message, state_label, uncertainty
 from .ui_menu import command
 from .ui_modal import dialog_for, guarded_confirmation
-from .ui_routes import presentation_scope
+from .ui_routes import presentation_scope, route_fence
 
 
 @dataclass(frozen=True)
@@ -448,7 +448,15 @@ class RecordingUI:
 
     def poll(self) -> None:
         self.window._dispatcher.assert_owner()
+        before = (self.window.repository.recordings if self.window.view == 'Recordings'
+                  and self.window._live_session is not None else None)
         if self.older.poll():
+            after = self.window.repository.recordings
+            if before is not None and after is not before:
+                # The archive worker swaps DTOs, not native rows. Fence input
+                # and bind the exact replacement before painting or searching.
+                route_fence(self.window, guide=False)
+                self.window.library.update(after)
             self.window.render()
         self.preview.poll()
         worker = self.worker

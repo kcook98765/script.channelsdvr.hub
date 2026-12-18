@@ -24,6 +24,8 @@ _CODES = frozenset({
     "content_encoding", "malformed_json", "response_too_large", "request_budget",
     "identity_not_verified", "identity_mismatch", "response_timeout",
 })
+MAX_FILE_OFFSET = 1_000_000
+
 _PATHS = {
     "verify_status": "/status",
     "public_channels": "/api/v1/channels",
@@ -251,7 +253,7 @@ class ChannelsMetadataClient:
         elif operation == "files_page":
             if (set(params) != {"limit", "offset"}
                     or not _integer(params["limit"], 1, 100)
-                    or not _integer(params["offset"], 0, 1000000)):
+                    or not _integer(params["offset"], 0, MAX_FILE_OFFSET)):
                 raise MetadataError("invalid_argument") from None
             query = {"raw": "false", "sort": "date_added", "order": "desc",
                      "limit": params["limit"], "offset": params["offset"]}
