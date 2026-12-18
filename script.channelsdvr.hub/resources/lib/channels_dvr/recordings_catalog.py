@@ -21,4 +21,9 @@ ROWS = (
     ('recordings_partial_total', 31902, 'Incomplete recordings: {count} of {total} reported loaded'),
     ('recordings_partial_count', 31903, 'Incomplete recordings: {count} loaded; total unconfirmed'),
     ('recordings_previous_complete', 31904, 'Update incomplete; showing the last complete recording list'),
+    ('recordings_load_older', 31905, 'Load older'),
+    ('recordings_stop_older', 31906, 'Stop loading'),
+    ('recordings_older_changed', 31907, 'Listings changed; refresh before continuing'),
+    ('recordings_older_unavailable', 31908, 'Could not load older recordings; try again'),
+    ('recordings_session_limit', 31909, 'Session limit reached'),
 )

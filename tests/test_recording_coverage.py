@@ -79,3 +79,78 @@ class RecordingCoverageTests(TestCase):
         self.assertEqual((result.state, len(result.items)), (DataState.PARTIAL, 1))
         self.assertIn('files_time_limit', result.warnings)
         self.assertEqual(self.client.calls, [('files', 100, 0)])
+
+    def test_extends_matching_prefix_only_and_refresh_cancels_old_ticket(self):
+        from channels_dvr.metadata_models import files_page
+        self.load(page(file_row('a'), file_row('b'), total=3), MetadataError('http_error', 503))
+        version, total, prefix = self.session.recordings_cursor()
+        additions = files_page(page(file_row('c'), total=3), self.client.namespace).items
+        self.assertFalse(self.session.accept_older_recordings(version, total, tuple(list(prefix)), additions))
+        self.assertTrue(self.session.accept_older_recordings(version, total, prefix, additions))
+        self.assertEqual(self.session.recordings().state, DataState.READY)
+        self.assertEqual(tuple(x.id for x in self.session.recordings().items), ('a','b','c'))
+        self.session.begin(self.generation + 1, NOW)
+        self.assertFalse(self.session.accept_older_recordings(version, total, prefix, additions))
+
+
+class OlderRecordingTests(TestCase):
+    def setUp(self):
+        from threading import Event
+        from channels_dvr.metadata_models import files_page
+        self.rows = [file_row(str(n)) for n in range(325)]
+        self.calls = []
+        self.client = SimpleNamespace(namespace='test', reported_version='1.0',
+            verify_status=lambda: self.calls.append('status'), files_page=self.page)
+        self.cancel = Event()
+        self.prefix = files_page(page(*self.rows[:25], total=len(self.rows)), 'test').items
+
+    def page(self, limit, offset):
+        self.calls.append((limit, offset))
+        return page(*self.rows[offset:offset + limit], total=len(self.rows))
+
+    def test_chain_bounded_and_checks_head_and_overlap(self):
+        from channels_dvr.recordings_older import extend
+        added = extend(self.client, '1.0', self.prefix, len(self.rows), self.cancel)
+        self.assertEqual([x.id for x in added], [str(n) for n in range(25,325)])
+        self.assertEqual(self.calls, ['status', (20, 0), (20, 5),
+                         (100, 25), (100, 125), (100, 225), (20, 0)])
+
+    def test_changed_equal_count_and_new_overlapping_ids_refuse_extension(self):
+        from channels_dvr.recordings_older import Shifted, extend
+        self.rows[0], self.rows[1] = self.rows[1], self.rows[0]
+        with self.assertRaises(Shifted):
+            extend(self.client, '1.0', self.prefix, len(self.rows), self.cancel)
+        self.rows[0], self.rows[1] = self.rows[1], self.rows[0]
+        self.rows[300] = self.rows[24]
+        with self.assertRaises(Shifted):
+            extend(self.client, '1.0', self.prefix, len(self.rows), self.cancel)
+
+    def test_cancel_after_network_operation_stops_next_read(self):
+        from channels_dvr.recordings_older import Cancelled, extend
+        real = self.client.files_page
+
+        def cancel_read(limit, offset):
+            self.cancel.set()
+            return real(limit, offset)
+
+        self.client.files_page = cancel_read
+        with self.assertRaises(Cancelled):
+            extend(self.client, '1.0', self.prefix, len(self.rows), self.cancel)
+        self.assertEqual(self.calls, ['status', (20, 0)])
+
+    def test_failed_read_and_version_change_do_not_supply_new_content(self):
+        from channels_dvr.recordings_older import Shifted, extend
+        self.client.reported_version = '2.0'
+        with self.assertRaises(Shifted):
+            extend(self.client, '1.0', self.prefix, len(self.rows), self.cancel)
+        self.assertEqual(self.calls, ['status'])
+        self.client.reported_version = '1.0'
+
+        def fail(limit, offset):
+            if offset >= 125:
+                raise MetadataError('http_error', 503)
+            return self.page(limit, offset)
+
+        self.client.files_page = fail
+        with self.assertRaises(MetadataError):
+            extend(self.client, '1.0', self.prefix, len(self.rows), self.cancel)

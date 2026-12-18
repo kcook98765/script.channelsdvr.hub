@@ -32,6 +32,7 @@ from .ui_status import listing_warning_details, status_banner
 from .newbuild_compatibility import version_admitted
 from .artwork import ArtInventory
 from .dashboard_models import ResourceSummary
+from .recordings_older import MAX_VISIBLE
 
 if TYPE_CHECKING:
     from .live_loader import LoadResult
@@ -130,6 +131,7 @@ class LiveDataSession:
         self._channels: SnapshotCache[Channel] = SnapshotCache()
         self._recordings: SnapshotCache[Recording] = SnapshotCache(allow_partial=True)
         self._recordings_total: int | None = None
+        self._recordings_cursor_until = 0
         self._jobs: SnapshotCache[Job] = SnapshotCache()
         self._windows: OrderedDict[tuple[int, int], _Window] = OrderedDict()
         self._generation: int | None = None
@@ -441,17 +443,58 @@ class LiveDataSession:
             self._recordings_query = query
             self._recordings = SnapshotCache(allow_partial=True)
             self._recordings_total = None
+            self._recordings_cursor_until = 0
 
     def _update_recordings(self, batch, now):
         view = self._update(self._recordings, self._recordings_query, batch, now)
         if view.incomplete and view.items is batch.items and view.updated_at == now:
-            total = dict(batch.counts).get('total')
+            counts = dict(batch.counts)
+            total = counts.get('total')
             self._recordings_total = (total if type(total) is int and total >= len(view.items)
                 and not set(batch.warnings) & {'files_total_changed', 'files_total_mismatch'}
                 else None)
-        elif not view.incomplete:
+            self._recordings_cursor_until = (now + self._ttl
+                if self._recordings_total is not None and len(view.items) < total
+                and counts.get('raw_rows') == len(view.items)
+                and all(not counts.get(k) for k in ('duplicates', 'conflicts', 'invalid_rows'))
+                and bool(set(batch.warnings) & {'files_page_limit', 'files_time_limit', 'metadata_outage'}) else 0)
+        else:
+            self._recordings_cursor_until = 0
+        if not view.incomplete:
             self._recordings_total = None
         return view
+
+    def recordings_cursor(self):
+        now = self._clock()
+        if (self._closed or self._loading or self._version_blocked or self._version is None
+                or now >= self._recordings_cursor_until or self._recordings_total is None):
+            return None
+        items = self._repository.recordings
+        if not items or len(items) >= min(MAX_VISIBLE, self._recordings_total):
+            return None
+        return self._version, self._recordings_total, items
+
+    def accept_older_recordings(self, version, total, prefix, additions):
+        cursor = self.recordings_cursor()
+        if (cursor is None or cursor[:2] != (version, total) or cursor[2] is not prefix
+                or not additions or len(additions) > 300
+                or len(prefix) + len(additions) > min(MAX_VISIBLE, total)):
+            return False
+        now = self._clock()
+        items = prefix + additions
+        complete = len(items) == total
+        state = DataState.READY if complete else DataState.PARTIAL
+        self._recordings.update(self._recordings_query, DataResult(items, state), now=now,
+                                ttl=max(0, self._recordings_cursor_until - now))
+        self._repository.recordings = items
+        # Art references already validated for the prefix are still valid.
+        art = self._media_art.get('Recordings')
+        if art is not None and art[0] is prefix:
+            self._media_art['Recordings'] = (items, art[1])
+        # Do not claim an episode-position join after a recording-only slice.
+        if complete and 'recording_progress_incomplete' not in self._snapshot_warning_codes:
+            self._snapshot_warning_codes += ('recording_progress_incomplete',)
+        return True
 
     @staticmethod
     def _safe_warnings(codes: tuple[str, ...]) -> tuple[str, ...]:
@@ -552,6 +595,8 @@ class LiveDataSession:
             notice = (text(self.strings, 'recordings_partial_total', count=len(view.items), total=total)
                       if total is not None else
                       text(self.strings, 'recordings_partial_count', count=len(view.items)))
+            if len(view.items) >= MAX_VISIBLE and total is not None and total > len(view.items):
+                notice += ' | ' + text(self.strings, 'recordings_session_limit')
         elif view is not None and view.state not in _SUCCESS and view.items:
             notice = text(self.strings, 'recordings_previous_complete')
         else:

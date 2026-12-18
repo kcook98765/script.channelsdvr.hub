@@ -3970,3 +3970,23 @@ msgstr ""
 msgctxt "#31904"
 msgid "Update incomplete; showing the last complete recording list"
 msgstr ""
+
+msgctxt "#31905"
+msgid "Load older"
+msgstr ""
+
+msgctxt "#31906"
+msgid "Stop loading"
+msgstr ""
+
+msgctxt "#31907"
+msgid "Listings changed; refresh before continuing"
+msgstr ""
+
+msgctxt "#31908"
+msgid "Could not load older recordings; try again"
+msgstr ""
+
+msgctxt "#31909"
+msgid "Session limit reached"
+msgstr ""

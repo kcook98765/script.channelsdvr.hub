@@ -11,9 +11,10 @@ TABS = {220: 'recording.tab.recent', 221: 'recording.tab.shows', 222: 'recording
         223: 'recording.tab.all', 224: 'recording.tab.continue'}
 SOURCE, SORT = 320, 321
 TOOLS = {SOURCE: ('recording.source',), SORT: ('recording.sort',)}
-ACTION_SLOTS = (301, *TOOLS, 303)  # Fixed coordinates even when some commands are unavailable.
+ACTION_SLOTS = (301, *TOOLS, 303, 304)  # Fixed coordinates even when some commands are unavailable.
 LABELS = {**{code: MODE_LABELS[mode] for code, mode in TAB_MODES.items()},
     'recording.source': 'recording_source', 'recording.sort': 'recordings_sort',
+    'recording.older': 'recordings_load_older',
 }
 SOURCES = {'all': 'all_sources', 'dvr': 'dvr_recordings', 'import': 'imported_media',
            'unknown': 'unknown_source'}
@@ -22,11 +23,18 @@ SOURCES = {'all': 'all_sources', 'dvr': 'dvr_recordings', 'import': 'imported_me
 def available(w, code):
     if w.view != 'Recordings':
         return False
+    if code == 'recording.older':
+        return older_label(w) is not None
     if code == 'recording.source' and w.library.mode == 'Continue':
         return False
     if code == 'recording.sort':
         return not w.library.depth
     return True
+
+
+def older_label(w):
+    controller = getattr(getattr(w, '_recording_ui', None), 'older', None)
+    return controller.label() if controller is not None else None
 
 
 def active_tab(w):
@@ -52,6 +60,10 @@ def open_folder(w):
 
 
 def execute(w, gui, code, origin):
+    if code == 'recording.older':
+        w._recording_ui.older.action()
+        w.render()
+        return
     if code in TAB_MODES:
         mode = TAB_MODES[code]
         if mode != w.library.mode:
@@ -79,6 +91,9 @@ def execute(w, gui, code, origin):
 def progress_notice(w, data):
     coverage = getattr(data, 'coverage_notice', '')
     if coverage:
+        controller = getattr(getattr(w, '_recording_ui', None), 'older', None)
+        if controller is not None and controller.notice:
+            return coverage + ' | ' + w.t(controller.notice)
         return coverage
     if w.library.mode != 'Continue' or w._live_session is None:
         return ''

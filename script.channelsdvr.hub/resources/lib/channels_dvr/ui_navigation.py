@@ -113,6 +113,8 @@ def command_label(w, code):
         if view != 'Search':
             return None
         return w._search_ui.reveal_label() if code == 'search.reveal' else label
+    if code == 'recording.older':
+        return ui_recordings.older_label(w) if view == 'Recordings' else None
     if code in ui_recordings.LABELS:
         return label if ui_recordings.available(w, code) else None
     if code == 'playback.resume':
