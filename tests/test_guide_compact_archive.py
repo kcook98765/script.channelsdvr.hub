@@ -151,6 +151,12 @@ class CompactArchiveTests(TestCase):
         original = self.client.channels[-1]
         self.client.channels[-1] = dict(original, station_id='different-station')
         preview(START,memo,starts)
+        unqualified = dict(original)
+        unqualified.pop('station_id')
+        self.client.channels[-1] = unqualified
+        _, unknown = preview(START,memo,starts)
+        self.client.channels[-1] = dict(unqualified,station_id='')
+        preview(START,unknown,starts)
         self.client.channels[-1] = original
         change = dict(original, hidden=True)
         self.client.channels[-1] = change
@@ -264,3 +270,16 @@ class CompactArchiveTests(TestCase):
         self.assertEqual(sum(c[0]=='guide' for c in different_owner.calls),4)
         discard(unrelated)
         discard(adopted)
+
+    def test_memo_keeps_one_page_art_budget_across_slots_and_rollover(self):
+        source = self.setup_catalog(4000)
+        self.client.windows = [self.window(START+i*SLOT,1,Image=f'/poster-{i}.jpg')
+                               for i in range(4)]
+        with patch('channels_dvr.guide_archive_page.MAX_REFERENCES',2):
+            snapshot, memo = compact_preview(CONFIG,source,START,self.client,lambda: None)
+            self.assertEqual(sum(bool(e.archive_art) for e in snapshot[0]),2)
+            self.assertEqual(sum(bool(e.archive_art) for s in memo.slots for _, e in s.rows),2)
+            self.client.windows = [self.window(START+4*SLOT,1,Image='/next.jpg')]
+            snapshot, newer = compact_preview(CONFIG,source,START+SLOT,self.client,lambda: None,memo)
+            self.assertEqual(sum(bool(e.archive_art) for e in snapshot[0]),2)
+            self.assertEqual(sum(bool(e.archive_art) for s in newer.slots for _, e in s.rows),2)

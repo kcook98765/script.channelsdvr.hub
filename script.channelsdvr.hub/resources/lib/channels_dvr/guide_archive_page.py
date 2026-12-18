@@ -127,7 +127,7 @@ def compact_preview(config, source, start, client, check, memo=None, *, clock=mo
     # The normalizer has already validated ID and station text. Its lookup
     # distinguishes only presence; a nonempty Station A -> B repoint must not
     # reuse listings even though the full visible key set is unchanged.
-    station_rows = {(r["source_id"], r["id"], r.get("station_id") or "")
+    station_rows = {(r["source_id"], r["id"], "station_id" in r, r.get("station_id", ""))
                     for r in payload if (r["source_id"], r["id"]) in visible_ids}
     stations = sha256(json.dumps(sorted(station_rows), ensure_ascii=True).encode()).digest()
     binding = (config, source.profile, source.version, source.days, stations)
@@ -140,7 +140,16 @@ def compact_preview(config, source, start, client, check, memo=None, *, clock=mo
     display = []
     memo_rows = posters = 0
     keep = True
-    for instant in range(start, stop, SLOT):
+    # Reserve the previous references first so retaining a slot means we can
+    # reuse its exact immutable display DTO (rather than rewriting poster data).
+    # Sum retained refs across all slots, including repeats of the same airing.
+    now = clock()
+    wanted = range(start, stop, SLOT)
+    reused = {t: slot for t, slot in reused.items() if t in wanted
+              and 0 <= now - slot.observed <= _COMPACT_SLOT_MAX_AGE}
+    memo_posters = sum(bool(preview.archive_art) for slot in reused.values()
+                       for _event, preview in slot.rows)
+    for instant in wanted:
         check()
         slot = reused.get(instant)
         fresh = slot is None or not 0 <= clock() - slot.observed <= _COMPACT_SLOT_MAX_AGE
@@ -175,7 +184,9 @@ def compact_preview(config, source, start, client, check, memo=None, *, clock=mo
                 if fresh:
                     slot_rows.clear()
             if preview is None and (keep or previous is None):
-                poster = (cache_poster_reference(refs.get(event_key(event))) if refs else "")
+                poster = (cache_poster_reference(refs.get(event_key(event)))
+                          if refs and memo_posters < MAX_REFERENCES else "")
+                memo_posters += bool(poster)
                 preview = Event(event.id, event.channel, event.start, event.end,
                                 event.title, event.description, archive_art=poster)
             if fresh and keep:
