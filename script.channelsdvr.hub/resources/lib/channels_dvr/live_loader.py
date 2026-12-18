@@ -15,7 +15,8 @@ from .python_compat import dataclass, field
 from .metadata_http import ChannelsMetadataClient, MetadataError, StatusSample, status_sample, _CODES, _origin
 from .metadata_repository import DevelopmentSnapshot, MetadataClient, load_metadata, _SAFE_WARNINGS
 from .guide_limits import valid_slots
-from .guide_archive_page import ArchiveSource, fill_page, read_page
+from .guide_archive_page import (COMPACT_ARCHIVE_MIN_CHANNELS, ArchiveSource,
+                                 CompactPreviewMemo, compact_preview, fill_page, read_page)
 from .operation_storage import StorageError, sqlite3
 from .guide_index import IndexInput, IndexProduct, build_index, matches_input
 from .guide_fixture_data import FixtureMode, FixtureSnapshot, generate_fixture
@@ -151,6 +152,7 @@ class IndexedLoadResult(LoadResult):
     index_error: str | None = None
     status_observation: "StatusObservation | None" = field(default=None, kw_only=True, repr=False)
     archive: ArchiveSource | None = field(default=None, kw_only=True, repr=False)
+    _compact_memo: CompactPreviewMemo | None = field(default=None, kw_only=True, repr=False, compare=False)
     read_details: str = field(default='', kw_only=True, repr=False)
 
 
@@ -743,11 +745,23 @@ class MetadataLoader:
                 self._progress(intent, 'sync_guide_cache')
                 receipt = intent.receipt
                 archive = intent.archive
+                memo = None
                 try:
                     check = lambda: self._check_prepare(receipt.work_generation, receipt.index_revision)
                     page = read_page(intent.config, archive, intent.time_s, check)
                     if page is None and archive.cache_only:
-                        page = fill_page(intent.config,archive,intent.time_s,self._client_factory,check)
+                        if len(archive.channels) >= COMPACT_ARCHIVE_MIN_CHANNELS:
+                            # The accepted display lease, not a previously built,
+                            # polled or cancelled result, is the sole memo source.
+                            with self._condition:
+                                previous = (self._display._compact_memo
+                                            if type(self._display) is IndexedLoadResult else None)
+                            candidate = compact_preview(intent.config, archive, intent.time_s,
+                                        self._client_factory(intent.config), check, previous)
+                            if candidate is not None:
+                                page, memo = candidate
+                        else:
+                            page = fill_page(intent.config,archive,intent.time_s,self._client_factory,check)
                 except (OSError, StorageError, ValueError, MetadataError):
                     page = None
                 except Exception as e:
@@ -762,7 +776,8 @@ class MetadataLoader:
                         receipt.ticket, receipt.owner)
                     product, error = self._prepare(source, receipt.index_revision)
                     return IndexedLoadResult(intent.generation,intent.time_s,intent.guide_windows,
-                        None,None,0,receipt.work_generation,receipt,source,product,error,archive=archive)
+                        None,None,0,receipt.work_generation,receipt,source,product,error,archive=archive,
+                        _compact_memo=memo if product is not None else None)
                 if archive.cache_only:
                     return IndexedLoadResult(intent.generation,intent.time_s,intent.guide_windows,
                         None,None,0,receipt.work_generation,receipt,index_error='cache_page_pending',archive=archive)

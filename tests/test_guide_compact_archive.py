@@ -1,13 +1,15 @@
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from threading import Event as Signal
+from time import monotonic, sleep
 from unittest import TestCase
 from unittest.mock import patch
 
-from channels_dvr.guide_archive_page import ArchiveSource, fill_page, read_page
+from channels_dvr.guide_archive_page import ArchiveSource, compact_preview, fill_page, read_page
 from channels_dvr.guide_disk_cache import GuideDiskCache, browse_until
 from channels_dvr.guide_limits import SLOT
-from channels_dvr.live_loader import DevelopmentConfig
+from channels_dvr.live_loader import DevelopmentConfig, MetadataLoader, RetirementBundle
 from channels_dvr.metadata_http import MetadataError
 from channels_dvr.metadata_models import public_channels
 from test_metadata_repository import FakeClient
@@ -116,3 +118,138 @@ class CompactArchiveTests(TestCase):
                 'channels_dvr.guide_archive_page.read_page', return_value=('cached','horizon')):
             self.assertEqual(self.read(source), ('cached','horizon'))
         self.assertGreater(refresh.call_count, 0)
+
+    def test_candidate_reuse_expiry_connection_profile_and_scope(self):
+        source = self.setup_catalog(4000)
+        now = [20.0]
+        current = lambda: now[0]
+
+        def preview(start, left, starts, *, config=CONFIG, selected=source):
+            self.client.calls.clear()
+            self.client.windows = [self.window(x, 1) for x in starts]
+            page, memo = compact_preview(config, selected, start, self.client, lambda: None,
+                                         left, clock=current)
+            self.assertEqual([c[1] for c in self.client.calls if c[0]=='guide'], starts)
+            self.assertEqual(len([c for c in self.client.calls if c[0]=='status']), 2)
+            self.assertEqual(page[1], (start,start+4*SLOT))
+            self.assertEqual(len(page[0]), 4)
+            return page, memo
+
+        starts = [START+i*SLOT for i in range(4)]
+        page, memo = preview(START,None,starts)
+        now[0] += 59
+        second, later = preview(START+SLOT,memo,[START+4*SLOT])
+        self.assertIs(page[0][1],second[0][0])
+        preview(START,later,[START])  # reverse direction replaces only departed slot
+        now[0] += 2
+        preview(START+SLOT,later,[START+i*SLOT for i in range(1,4)])
+        jump = START+24*SLOT
+        preview(jump,later,[jump+i*SLOT for i in range(4)])
+        now[0] = 21.0
+        preview(START,memo,starts,config=replace(CONFIG,origin='http://192.0.2.2:8089'))
+        preview(START,memo,starts,selected=replace(source,profile=source.profile+'/other'))
+        change = dict(self.client.channels[-1], hidden=True)
+        self.client.channels[-1] = change
+        preview(START,memo,starts,selected=replace(source,channels=source.channels[:-1]))
+
+    def test_overlapping_memo_rejects_a_contradictory_new_airing(self):
+        source = self.setup_catalog(4000)
+        carry = self.window(START+2*SLOT,1)
+        carry[0]['Airings'][0]['Duration'] = 3*SLOT
+        self.client.windows = [[], [], carry, carry]
+        _, memo = compact_preview(CONFIG, source, START, self.client, lambda: None)
+        conflict = self.window(START+2*SLOT,1)
+        conflict[0]['Airings'][0].update(Duration=3*SLOT, Title='Contradiction')
+        self.client.windows = [conflict]
+        self.assertIsNone(compact_preview(CONFIG,source,START+SLOT,self.client,lambda: None,memo))
+
+    def test_worker_reuses_only_owner_admitted_completed_preview(self):
+        source = self.setup_catalog(7744)
+        remaining = []
+        loader = MetadataLoader(lambda _: remaining.pop(0))
+        self.addCleanup(loader.close)
+        adopted = None
+
+        def submit(start, fresh_slots, *, failure=None, block=False):
+            client = FakeClient()
+            client.channels = self.client.channels
+            entered, released = Signal(), Signal()
+            self.addCleanup(released.set)
+            def fetch(instant, duration):
+                client.calls.append(('guide',instant,duration))
+                self.assertIn(instant, fresh_slots)
+                if block:
+                    entered.set()
+                    if not released.wait(5):
+                        raise AssertionError("test gate stalled")
+                if failure:
+                    raise failure
+                return self.window(instant, 7744)
+            client.guide_window = fetch
+            remaining.append(client)
+            loader.request(CONFIG,start,index_owner=object(),index_ticket=object(),archive=source)
+            return client, entered, released
+
+        def await_result():
+            deadline = monotonic()+5
+            while monotonic()<deadline:
+                result = loader.poll()
+                if result is not None:
+                    return result
+                sleep(.005)
+            self.fail("worker did not publish")
+
+        def adopt(result):
+            nonlocal adopted
+            if adopted is None:
+                self.assertTrue(loader.accept(result))
+            else:
+                token = loader.replace_display(result,RetirementBundle(result=adopted))
+                self.assertIsNotNone(token)
+                self.assertTrue(loader.commit_retirement(token))
+                wait_retirement()
+            adopted = result
+
+        def wait_retirement():
+            deadline = monotonic()+5
+            while loader.retirement_busy and monotonic()<deadline:
+                sleep(.005)
+            self.assertFalse(loader.retirement_busy)
+
+        def discard(result):
+            token = loader.offer_retirement(RetirementBundle(result=result))
+            self.assertIsNotNone(token)
+            self.assertTrue(loader.commit_retirement(token))
+            wait_retirement()
+
+        initial = [START+i*SLOT for i in range(4)]
+        miss, _, _ = submit(START,initial)
+        discarded = await_result()
+        self.assertIsNotNone(discarded.index_product)
+        discard(discarded)
+        cold, _, _ = submit(START,initial)
+        first = await_result()
+        self.assertEqual(len(first.index_source.events), 7744*4)
+        self.assertIsNone(first.snapshot)
+        adopt(first)
+        failing, _, _ = submit(START+SLOT,[START+4*SLOT],failure=MetadataError('response_too_large'))
+        failed = await_result()
+        self.assertIsNone(failed.index_product)
+        discard(failed)
+        cancelled, entered, released = submit(START+SLOT,[START+4*SLOT],block=True)
+        self.assertTrue(entered.wait(5))
+        loader.cancel()
+        released.set()
+        warm, _, _ = submit(START+SLOT,[START+4*SLOT])
+        second = await_result()
+        self.assertEqual(len(second.index_source.events), 7744*4)
+        self.assertIs(second.index_source.events[0],first.index_source.events[7744])
+        adopt(second)
+        reverse, _, _ = submit(START,[START])
+        third = await_result()
+        self.assertEqual(len(third.index_source.events), 7744*4)
+        adopt(third)
+        for client,count in ((miss,4),(cold,4),(failing,1),(cancelled,1),(warm,1),(reverse,1)):
+            self.assertEqual(sum(c[0]=='guide' for c in client.calls),count)
+            self.assertTrue(all(c[0] in ('status','channels','guide') for c in client.calls))
+        discard(adopted)
