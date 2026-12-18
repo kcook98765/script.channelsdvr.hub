@@ -4008,7 +4008,7 @@ msgid "Oldest recordings"
 msgstr ""
 
 msgctxt "#31915"
-msgid "Recordings {start}–{end} of {total} reported | Search and filters apply to this page"
+msgid "Recordings {start}–{end} of {total} reported | Sorting and filters apply to this page"
 msgstr ""
 
 msgctxt "#31916"

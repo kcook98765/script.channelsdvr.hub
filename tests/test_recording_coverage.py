@@ -224,7 +224,7 @@ class ArchiveRecordingTests(TestCase):
                          [str(i) for i in range(target, min(target + 300, self.total))])
         self.assertEqual(result.coverage_notice,
                          f'Recordings {target + 1}–{target + len(items)} of {self.total} reported'
-                         ' | Search and filters apply to this page')
+                         ' | Sorting and filters apply to this page')
         self.assertFalse(self.session.accept_recordings_window(cursor, target, items, art))
         return result
 
