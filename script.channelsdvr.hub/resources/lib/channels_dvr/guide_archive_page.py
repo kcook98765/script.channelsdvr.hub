@@ -1,5 +1,7 @@
 """Worker-only bridge from local preview rows to a bounded Guide index."""
 from dataclasses import replace
+from hashlib import sha256
+import json
 from time import monotonic
 
 from .artwork import MAX_REFERENCES, ArtBuilder, event_key
@@ -121,68 +123,65 @@ def compact_preview(config, source, start, client, check, memo=None, *, clock=mo
     if full.state not in _OK or visible != {c.key for c in source.channels}:
         return None
     lookup = GuideChannelLookup.from_channels(full.items, client.namespace, full.quarantined)
-    binding = (config, source.profile, source.version, source.days)
+    visible_ids = {(key.source_id, key.channel_id) for key in visible}
+    # The normalizer has already validated ID and station text. Its lookup
+    # distinguishes only presence; a nonempty Station A -> B repoint must not
+    # reuse listings even though the full visible key set is unchanged.
+    station_rows = {(r["source_id"], r["id"], r.get("station_id") or "")
+                    for r in payload if (r["source_id"], r["id"]) in visible_ids}
+    stations = sha256(json.dumps(sorted(station_rows), ensure_ascii=True).encode()).digest()
+    binding = (config, source.profile, source.version, source.days, stations)
     reused = ({slot.start: slot for slot in memo.slots}
               if memo is not None and memo.binding == binding and memo.visible == visible
               and memo.lookup == lookup else {})
     events = {}
     slots = []
-    art = ArtBuilder()
     cached_times = set()
+    display = []
+    memo_rows = posters = 0
+    keep = True
     for instant in range(start, stop, SLOT):
         check()
         slot = reused.get(instant)
-        if slot is not None and 0 <= clock() - slot.observed <= _COMPACT_SLOT_MAX_AGE:
-            cached_times.add(instant)
-        else:
+        fresh = slot is None or not 0 <= clock() - slot.observed <= _COMPACT_SLOT_MAX_AGE
+        if fresh:
             payload = client.guide_window(instant, SLOT)
             observed = clock()
             check()
+            art = ArtBuilder()
             page = lookup.window(payload, instant, SLOT, require_station=True, art=art)
             if page.state not in _OK:
                 return None
-            slot = _VerifiedSlot(instant, observed, tuple(
-                (e, None) for e in page.items if e.channel in visible))
-        slots.append(slot)
-        for index, (event, _preview) in enumerate(slot.rows):
+            refs = art.freeze().references
+            rows = ((e, None) for e in page.items if e.channel in visible)
+            slot_rows = []
+        else:
+            cached_times.add(instant)
+            observed = slot.observed
+            rows = iter(slot.rows)
+        for index, (event, preview) in enumerate(rows):
             if index % 128 == 0:
                 check()
             key = (event.channel, event.id, event.start)
-            if key in events:
-                if events[key][0] != event:
-                    return None
-            elif len(events) >= _COMPACT_ROW_LIMIT:
+            previous = events.get(key)
+            if previous is not None and previous != event:
                 return None
-            else:
-                events[key] = (event, instant)
-    check()
-    if client.verify_status() != status:
-        return None
-    check()
-    now = clock()
-    if any(slot.start in cached_times and not 0 <= now - slot.observed <= _COMPACT_SLOT_MAX_AGE
-           for slot in slots):
-        return None
-    refs = art.freeze().references
-    # Keep sanitized refs in the memo, never provider URLs with queries or
-    # embedded credentials. The view receives the same browse-only Event DTOs as
-    # disk previews. Bound the memo by all slot rows (including repeated airings).
-    keep = sum(len(slot.rows) for slot in slots) <= _COMPACT_ROW_LIMIT
-    next_slots = []
-    display = []
-    posters = 0
-    for slot in slots:
-        new = []
-        for index, (event, preview) in enumerate(slot.rows):
-            if index % 128 == 0:
-                check()
-            if preview is None:
+            if previous is None and len(events) >= _COMPACT_ROW_LIMIT:
+                return None
+            memo_rows += 1
+            if keep and memo_rows > _COMPACT_ROW_LIMIT:
+                keep = False
+                slots.clear()
+                if fresh:
+                    slot_rows.clear()
+            if preview is None and (keep or previous is None):
                 poster = (cache_poster_reference(refs.get(event_key(event))) if refs else "")
                 preview = Event(event.id, event.channel, event.start, event.end,
                                 event.title, event.description, archive_art=poster)
-                if keep:
-                    new.append((event, preview))
-            if events[(event.channel, event.id, event.start)][1] == slot.start:
+            if fresh and keep:
+                slot_rows.append((event, preview))
+            if previous is None:
+                events[key] = event
                 if preview.archive_art:
                     if posters < MAX_REFERENCES:
                         posters += 1
@@ -190,11 +189,18 @@ def compact_preview(config, source, start, client, check, memo=None, *, clock=mo
                         preview = replace(preview, archive_art="")
                 display.append(preview)
         if keep:
-            next_slots.append(slot if slot.start in cached_times else
-                              _VerifiedSlot(slot.start, slot.observed, tuple(new)))
+            slots.append(_VerifiedSlot(instant, observed, tuple(slot_rows)) if fresh else slot)
     check()
-    return ((tuple(display), (start, stop)),
-            CompactPreviewMemo(binding, visible, lookup, tuple(next_slots)) if keep else None)
+    if client.verify_status() != status:
+        return None
+    check()
+    output = tuple(display), (start, stop)
+    now = clock()
+    # Verify age even if the candidate could not retain a new memo (for
+    # example, many repeated airings). Never renew an old observation.
+    if any(not 0 <= now - reused[t].observed <= _COMPACT_SLOT_MAX_AGE for t in cached_times):
+        return None
+    return (output, CompactPreviewMemo(binding, visible, lookup, tuple(slots)) if keep else None)
 
 
 def fill_page(config, source, start, make_client, check):

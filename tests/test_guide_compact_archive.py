@@ -148,7 +148,11 @@ class CompactArchiveTests(TestCase):
         now[0] = 21.0
         preview(START,memo,starts,config=replace(CONFIG,origin='http://192.0.2.2:8089'))
         preview(START,memo,starts,selected=replace(source,profile=source.profile+'/other'))
-        change = dict(self.client.channels[-1], hidden=True)
+        original = self.client.channels[-1]
+        self.client.channels[-1] = dict(original, station_id='different-station')
+        preview(START,memo,starts)
+        self.client.channels[-1] = original
+        change = dict(original, hidden=True)
         self.client.channels[-1] = change
         preview(START,memo,starts,selected=replace(source,channels=source.channels[:-1]))
 
@@ -170,7 +174,9 @@ class CompactArchiveTests(TestCase):
         self.addCleanup(loader.close)
         adopted = None
 
-        def submit(start, fresh_slots, *, failure=None, block=False):
+        owner = object()
+
+        def submit(start, fresh_slots, *, failure=None, block=False, caller=owner):
             client = FakeClient()
             client.channels = self.client.channels
             entered, released = Signal(), Signal()
@@ -187,7 +193,7 @@ class CompactArchiveTests(TestCase):
                 return self.window(instant, 7744)
             client.guide_window = fetch
             remaining.append(client)
-            loader.request(CONFIG,start,index_owner=object(),index_ticket=object(),archive=source)
+            loader.request(CONFIG,start,index_owner=caller,index_ticket=object(),archive=source)
             return client, entered, released
 
         def await_result():
@@ -252,4 +258,9 @@ class CompactArchiveTests(TestCase):
         for client,count in ((miss,4),(cold,4),(failing,1),(cancelled,1),(warm,1),(reverse,1)):
             self.assertEqual(sum(c[0]=='guide' for c in client.calls),count)
             self.assertTrue(all(c[0] in ('status','channels','guide') for c in client.calls))
+        different_owner, _, _ = submit(START, initial, caller=object())
+        unrelated = await_result()
+        self.assertEqual(len(unrelated.index_source.events),7744*4)
+        self.assertEqual(sum(c[0]=='guide' for c in different_owner.calls),4)
+        discard(unrelated)
         discard(adopted)

@@ -755,7 +755,9 @@ class MetadataLoader:
                             # polled or cancelled result, is the sole memo source.
                             with self._condition:
                                 previous = (self._display._compact_memo
-                                            if type(self._display) is IndexedLoadResult else None)
+                                            if type(self._display) is IndexedLoadResult
+                                            and self._display.receipt is not None
+                                            and self._display.receipt.owner is receipt.owner else None)
                             candidate = compact_preview(intent.config, archive, intent.time_s,
                                         self._client_factory(intent.config), check, previous)
                             if candidate is not None:
