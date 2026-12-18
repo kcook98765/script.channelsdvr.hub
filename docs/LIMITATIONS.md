@@ -13,6 +13,12 @@
   verified preview on a cache miss. That preview is browse-only; it is not
   stored or treated as proof for DVR actions. Filtering within Hub changes
   the local view, not how many rows the DVR returns.
+- An accepted short preview can reuse overlapping half-hour slots for up to
+  60 seconds from their original read, never from the time they were reused.
+  Hub checks the current DVR build and lineup and fetches missing or old
+  slots. It keeps only one accepted preview's overlap in memory; it does
+  not replay remote actions or continually reload a fully covered stationary
+  view. A slow in-flight request can still delay the newest page.
 - The optional sync-progress display does not change what Hub downloads or
   verifies. Hiding active progress leaves coverage and failure warnings visible.
 
