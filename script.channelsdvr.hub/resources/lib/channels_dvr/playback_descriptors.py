@@ -61,6 +61,8 @@ class PlaybackSelection:
     source_generation: int
     title: str = field(compare=False)
     resume: bool = False
+    partial: bool = False
+    expected_build: str | None = None
 
 
 @dataclass(frozen=True)
@@ -171,13 +173,7 @@ def m3u(body):
         raise PlaybackError() from None
 
 
-def recording_episode(selected, file, public_recordings):
-    """public_recordings MUST be the fixed ?source=recordings request context.
-
-    Existing internal-file rows deliberately have unknown display provenance.
-    Only this exact-ID fresh public join promotes one to a known DVR recording;
-    neither a missing response source field nor a filesystem Path is authority.
-    """
+def require_recording_file(selected, file):
     require(type(selected) is LibraryRecording and selected.provenance in ('dvr', 'unknown'))
     rid = selected.file_id
     component(rid)
@@ -185,7 +181,16 @@ def recording_episode(selected, file, public_recordings):
     require(file.get('Completed') is True and file.get('Processed') is True)
     require(_positive_duration(file.get('Duration')))
     require(all(k not in file or file[k] is False for k in ('Corrupt', 'Failed', 'Deleted', 'Recording')))
-    matches = [r for r in rows(public_recordings) if r.get('id') == rid]
+
+
+def recording_episode(selected, file, public_recordings):
+    """Validate an exact fresh join from a trusted recordings-only route.
+
+    Internal files and path/thumbnail heuristics cannot establish provenance.
+    The caller must enforce a documented source filter or explicit source.
+    """
+    require_recording_file(selected, file)
+    matches = [r for r in rows(public_recordings) if r.get('id') == selected.file_id]
     require(len(matches) == 1)
     public = matches[0]
     require('source' not in public or public['source'] == 'recordings')

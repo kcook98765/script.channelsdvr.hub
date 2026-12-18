@@ -1,7 +1,7 @@
 """Owner-side policy for the standard cache. Neither SDK file I/O nor HTTP here."""
 from time import monotonic
 
-from .guide_archive_page import ArchiveSource
+from .guide_archive_page import ArchiveSource, COMPACT_ARCHIVE_MIN_CHANNELS
 from .guide_disk_cache import browse_until, guide_days
 from .guide_limits import SLOT, refresh_interval
 
@@ -71,19 +71,47 @@ def cover_scroll(runtime) -> None:
     left, right = guide.repository.horizon
     viewport = guide.viewport
     visible_end = min(limit, viewport + guide.span)
-    # No blind wait for programme navigation to hit a data boundary.
+    # A dense miss returns a page only as wide as the viewport. Prefetching
+    # the same start when fully covered cannot extend the display or warm
+    # beyond it; after the throttle it otherwise repeats indefinitely.
+    dense = len(w.repository.channels) >= COMPACT_ARCHIVE_MIN_CHANNELS
     missing = viewport < left or visible_end > right
+    if dense and not missing:
+        return
+    # Ordinary six-hour pages can cover the next step without moving focus.
     ahead = runtime._scroll_direction > 0 and right < limit and visible_end + 2*SLOT >= right
     behind = runtime._scroll_direction < 0 and left > first and viewport - 2*SLOT <= left
     if not (missing or ahead or behind):
         return
-    start = max(first, viewport - (6*SLOT if runtime._scroll_direction < 0 else 2*SLOT))
+    # Dense disk misses can return only four compact slots. Anchor at the
+    # visible viewport so those validated slots cover the screen, not overlap
+    # behind it as the ordinary six-hour disk preview does.
+    overlap = (0 if dense else
+               (6*SLOT if runtime._scroll_direction < 0 else 2*SLOT))
+    start = max(first, viewport - overlap)
     # One worker and one latest viewport. Do not queue or replay keypresses.
     tick = monotonic()
     if runtime._scroll_attempt is not None and runtime._scroll_attempt[0] == start and tick < runtime._scroll_attempt[1]:
         return
     runtime._scroll_attempt = (start, tick + 2)
     request_page(runtime, start, guide.selection.anchor, scroll=True)
+
+
+def scroll_relevant(guide, horizon, *, dense):
+    """Do not replace a current viewport with less useful staged coverage."""
+    begin, end = horizon
+    viewport = guide.viewport
+    if not begin <= viewport < end:
+        return False
+    visible_end = viewport + guide.span
+    if guide.timeline_limit is not None:
+        visible_end = min(visible_end, guide.timeline_limit)
+    before_start, before_end = guide.repository.horizon
+    before = max(0, min(before_end, visible_end) - max(before_start, viewport))
+    after = max(0, min(end, visible_end) - viewport)
+    # Sparse equal-coverage prefetch can enlarge coverage in the intended
+    # direction. A full-width dense result cannot win by reloading the same range.
+    return after > before if dense else after >= before
 
 
 def scroll_listings_pending(window) -> bool:

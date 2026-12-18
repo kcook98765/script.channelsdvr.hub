@@ -35,6 +35,11 @@ class Presentation(Generic[T]):
     can_browse: bool
 
 
+@dataclass(frozen=True)
+class RecordingsPresentation(Presentation[Recording]):
+    coverage_notice: str = ""
+
+
 class OfflineDataSession:
     SCENARIOS = (
         ('healthy', FALLBACK['demo_recover']), ('loading', FALLBACK['demo_loading']),

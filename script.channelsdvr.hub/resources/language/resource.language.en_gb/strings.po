@@ -3954,3 +3954,139 @@ msgstr ""
 msgctxt "#31554"
 msgid "Restore the original recording options to review Save."
 msgstr ""
+
+msgctxt "#31901"
+msgid "Conflicting channels were left out of the Guide. The remaining channels can still load; no channel identity was guessed."
+msgstr ""
+
+msgctxt "#31902"
+msgid "Incomplete recordings: {count} of {total} reported loaded"
+msgstr ""
+
+msgctxt "#31903"
+msgid "Incomplete recordings: {count} loaded; total unconfirmed"
+msgstr ""
+
+msgctxt "#31904"
+msgid "Update incomplete; showing the last complete recording list"
+msgstr ""
+
+msgctxt "#31905"
+msgid "Load older"
+msgstr ""
+
+msgctxt "#31906"
+msgid "Stop loading"
+msgstr ""
+
+msgctxt "#31907"
+msgid "Listings changed; refresh before continuing"
+msgstr ""
+
+msgctxt "#31908"
+msgid "Could not load older recordings; try again"
+msgstr ""
+
+msgctxt "#31910"
+msgid "Browse recording pages"
+msgstr ""
+
+msgctxt "#31911"
+msgid "Older recordings"
+msgstr ""
+
+msgctxt "#31912"
+msgid "Newer recordings"
+msgstr ""
+
+msgctxt "#31913"
+msgid "Newest recordings"
+msgstr ""
+
+msgctxt "#31914"
+msgid "Oldest recordings"
+msgstr ""
+
+msgctxt "#31915"
+msgid "Recordings {start}–{end} of {total} reported | Sorting and filters apply to this page"
+msgstr ""
+
+msgctxt "#31916"
+msgid "Refresh listings to browse other pages"
+msgstr ""
+
+msgctxt "#31920"
+msgid "Refresh index"
+msgstr ""
+
+msgctxt "#31922"
+msgid "Indexed {count} of {total} recordings"
+msgstr ""
+
+msgctxt "#31923"
+msgid "Indexed {count} recordings"
+msgstr ""
+
+msgctxt "#31924"
+msgid "Indexing recordings…"
+msgstr ""
+
+msgctxt "#31925"
+msgid "Index at limit"
+msgstr ""
+
+msgctxt "#31926"
+msgid "Library changed; refresh"
+msgstr ""
+
+msgctxt "#31927"
+msgid "Index unavailable"
+msgstr ""
+
+msgctxt "#31928"
+msgid "Index incomplete"
+msgstr ""
+
+msgctxt "#31929"
+msgid "Showing older results"
+msgstr ""
+
+msgctxt "#31930"
+msgid "Narrow your search"
+msgstr ""
+
+msgctxt "#31931"
+msgid "Local recordings index, not live DVR data"
+msgstr ""
+
+msgctxt "#31932"
+msgid "Current page only"
+msgstr ""
+
+msgctxt "#31940"
+msgid "Show sync progress"
+msgstr ""
+
+msgctxt "#31941"
+msgid "Show activity while Hub reads listings. Coverage and errors stay visible."
+msgstr ""
+
+msgctxt "#31942"
+msgid "Guide: {count}/{total} windows checked"
+msgstr ""
+
+msgctxt "#31943"
+msgid "Preparing saved Guide listings…"
+msgstr ""
+
+msgctxt "#31944"
+msgid "Reading recordings…"
+msgstr ""
+
+msgctxt "#31945"
+msgid "Reading latest recordings: {count} checked"
+msgstr ""
+
+msgctxt "#31946"
+msgid "Reading recordings: {count}/{total} checked"
+msgstr ""

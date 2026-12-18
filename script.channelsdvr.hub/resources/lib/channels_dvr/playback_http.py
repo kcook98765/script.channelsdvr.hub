@@ -7,7 +7,14 @@ from urllib.request import Request, ProxyHandler, build_opener
 from .metadata_http import _NoRedirect, _origin, _unique_object, _finite_float, _reject_constant
 from .newbuild_compatibility import supported_build
 from .playback_descriptors import (PlaybackError, PlaybackDescriptor, LibraryRecording, LiveProviderScope,
-    component, require, media_url, recording_episode, resume_position, live_url, live_label)
+    component, require, media_url, recording_episode, require_recording_file, resume_position, live_url, live_label)
+
+
+_ROUTE_UNSUPPORTED = object()
+
+
+class _MetadataBudget(PlaybackError):
+    """A reading budget ended the attempt, not a parsed contradiction."""
 
 
 def _json_preflight(text):
@@ -46,7 +53,8 @@ def _json_preflight(text):
         elif not atom:
             tokens += 1
             atom = True
-        require(tokens <= 100000)
+        if tokens > 100000:
+            raise _MetadataBudget()
 
 
 def _validate_json(value):
@@ -83,7 +91,7 @@ class PlaybackMetadataClient:
         if self.clock() >= self.deadline:
             raise PlaybackError('timeout')
 
-    def _get(self, path, *, playlist=False):
+    def _get(self, path, *, playlist=False, optional_route=False):
         self.check()
         require(self.remaining > 0)
         self.remaining -= 1
@@ -107,7 +115,8 @@ class PlaybackMetadataClient:
                     raise PlaybackError('timeout')
                 chunk = response.read1(min(65536, cap + 1 - size))
                 size += len(chunk)
-                require(size <= cap)
+                if size > cap:
+                    raise _MetadataBudget()
                 if not chunk:
                     break
                 chunks.append(chunk)
@@ -128,6 +137,9 @@ class PlaybackMetadataClient:
                 raise PlaybackError('timeout')
             return value
         except HTTPError as exc:
+            if optional_route and exc.code in (404, 405, 501):
+                exc.close()
+                return _ROUTE_UNSUPPORTED
             code = 'file_missing' if exc.code == 404 and path.startswith('/dvr/files/') else 'network_error'
             exc.close()
             raise PlaybackError(code) from None
@@ -145,19 +157,75 @@ class PlaybackMetadataClient:
             raise PlaybackError('unsupported_build')
         return value['version']
 
+    def _scoped_recording(self, selected, file):
+        """Obtain fresh per-recording proof without depending on catalog size."""
+        require_recording_file(selected, file)
+        airing = file.get('Airing')
+        require(type(airing) is dict and type(selected.progress_program) is str
+                and bool(selected.progress_program.strip())
+                and airing.get('ProgramID') == selected.progress_program)
+        show = file.get('GroupID') or airing.get('SeriesID')
+        categories = airing.get('Categories')
+        movie = type(categories) is list and 'Movie' in categories
+        rid = component(selected.file_id)
+        if not movie and type(show) is str and show.strip():
+            # This endpoint, unlike single episode retrieval, documents its
+            # source filter. A scoped negative or contradictory result is final.
+            group = self._get('/api/v1/shows/' + component(show) + '/episodes?source=recordings',
+                              optional_route=True)
+            if group is not _ROUTE_UNSUPPORTED:
+                episode = recording_episode(selected, file, group)
+                require(episode.get('show_id', show) == show
+                        and episode.get('program_id') == selected.progress_program)
+                return episode
+        # Detail routes may omit source; exact ID or thumbnail URL alone would
+        # still include imports. No redirect, no untrusted URL handoff.
+        for kind in ('episodes', 'movies'):
+            candidate = self._get('/api/v1/' + kind + '/' + rid, optional_route=True)
+            if candidate is _ROUTE_UNSUPPORTED:
+                continue
+            episode = recording_episode(selected, file, [candidate])
+            require(episode.get('program_id') == selected.progress_program)
+            if episode.get('source') == 'recordings':
+                return episode
+            break  # recognized detail without a provenance field
+        if movie:
+            movies = self._get('/api/v1/movies?source=recordings', optional_route=True)
+            if movies is not _ROUTE_UNSUPPORTED:
+                episode = recording_episode(selected, file, movies)
+                require(episode.get('program_id') == selected.progress_program)
+                return episode
+        return None
+
     def prepare(self, selection, attempt, *, include_recording_path=False):
         require(selection.identity.namespace == self.config.namespace)
+        require(type(selection.resume) is bool and type(selection.partial) is bool
+                and (not selection.partial or selection.kind == 'recording' and not selection.resume))
         version = self.status()
+        require(selection.expected_build is None or selection.expected_build == version)
         start_offset = 0
-        require(type(selection.resume) is bool)
         resolved_label = None
         live_scope = None
         recording_path = None
         if selection.kind == 'recording':
             require(type(selection.identity) is LibraryRecording)
             file = self._get('/dvr/files/' + component(selection.identity.file_id) + '?raw=false')
-            public = self._get('/api/v1/episodes?source=recordings')
-            episode = recording_episode(selection.identity, file, public)
+            episode = self._scoped_recording(selection.identity, file) if selection.partial else None
+            if episode is None:
+                try:
+                    public = self._get('/api/v1/episodes?source=recordings')
+                except _MetadataBudget:
+                    # Complete browsing does not imply that the legacy whole
+                    # collection fits inside the separate playback reader.
+                    if selection.partial or selection.resume:
+                        raise
+                    episode = self._scoped_recording(selection.identity, file)
+                    if episode is None:
+                        raise
+                else:
+                    episode = recording_episode(selection.identity, file, public)
+                    if selection.partial:
+                        require(episode.get('program_id') == selection.identity.progress_program)
             url = media_url(self.origin, '/dvr/files/' + component(selection.identity.file_id) + '/hls')
             if selection.resume:
                 start_offset = resume_position(episode, file, selection.identity)

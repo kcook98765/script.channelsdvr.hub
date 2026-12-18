@@ -21,7 +21,7 @@ from .guide_fixture_data import FixtureMode as FixtureMode
 from .guide_gap import show_station_gap
 from .guide_render import RenderMemo, draw, ensure_pool
 from .guide_screen import (
-    guide_markers_due, hide_guide, paint_clock, paint_empty_guide, paint_guide, paint_guide_notice, paint_source_notice,
+    hide_guide, paint_empty_guide, paint_guide, paint_guide_notice, paint_source_notice,
     prepare_guide, station_rows,
 )
 from .guide_interaction import GuideInteraction
@@ -55,6 +55,7 @@ from . import dvr_list_ui, library_list_ui, list_layouts, settings_grid
 from .ui_search import SearchUI
 from .ui_status import STATUS_KEYS
 from .ui_recordings import progress_notice
+from .sync_status import recordings_line, status_tick
 from .artwork_ui import ArtworkUI, show_media_details
 from .playback_ui import PlaybackUI
 from .dashboard_ui import DashboardUI
@@ -228,7 +229,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
                 self._guide_input.publish_grid()
         if not self._closed:
             self._guide_input.picker.open_pending()
-        # Paint only after onInit has bound the native controls.
+        # Wait for onInit before painting.
         if not self.initialized:
             return
         if not self._closed:
@@ -243,27 +244,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
             if not self._closed and (changed or self._paint_pending):
                 self.render()
             self._guide_input.poll()
-        watch_status = (self.view in ('Guide', 'DVR', 'Search')
-                        or (self.view == 'Recordings' and self.library.mode == 'Continue'))
-        if not self._closed and self.initialized and self._live_session is not None and watch_status:
-            now = monotonic()
-            if self._status_tick is None or now - self._status_tick >= 1:
-                if self.view == 'Search':
-                    search_publication = self._search_ui.publication
-                    self._search_ui.page()
-                    if search_publication is not self._search_ui.publication:
-                        self.render()
-                elif self.view == 'Guide':
-                    paint_guide_notice(self, self._current_data())
-                    paint_clock(self)
-                    if self._chrome.guide_record_changed() or guide_markers_due(self):
-                        self.render()
-                elif self.view == 'DVR':
-                    self._label(114, self._current_data().banner)
-                elif self.view == 'Recordings' and self.library.mode == 'Continue':
-                    if progress_notice(self, self._current_data()) != self._continue_notice:
-                        self.render()
-                self._status_tick = now
+        status_tick(self)
         if not self._closed:
             self._recording_ui.poll()
             self._storage_ui.poll()
@@ -282,6 +263,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
         self._closed = True
         self._dvr_write_policy.revoke()
         self._dashboard_ui.close()
+        self._search_ui.close()
         self._playback_ui.close()
         self._artwork_ui.close()
         self._guide_input.match.close()
@@ -369,13 +351,13 @@ class ChannelsWindow(xbmcgui.WindowXML):
 
     def get_setting(self, key: str) -> str | bool:
         toggles = ('development_metadata_enabled', 'ShowDeveloperTools',
-                   'playback_start_windowed', 'guide_local_library_match', 'hub_header_clock', 'hub_header_temperature', 'guide_match_sources', *WRITE_KEYS)
+                   'playback_start_windowed', 'guide_local_library_match', 'hub_header_clock', 'hub_header_temperature', 'guide_match_sources', 'show_sync_progress', *WRITE_KEYS)
         if key not in (*toggles, 'server_origin', 'server_expected_version', 'recording_playback_method',
                        'recordings_root', 'dashboard_refresh_minutes', 'guide_refresh_hours', 'guide_cache_days',
                        'hub_startup_view', 'hub_channel_preferences', 'hub_theme', 'hub_guide_source', 'hub_guide_origin_labels'):
             raise ValueError("Unknown owned setting")
         if self._addon is None:
-            return key in ('hub_header_clock', 'guide_match_sources') if key in toggles else ""
+            return key in ('hub_header_clock', 'guide_match_sources', 'show_sync_progress') if key in toggles else ""
         if key in toggles:
             return self._addon.getSettingBool(key)
         return self._addon.getSettingString(key)
@@ -817,6 +799,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
         data = self._current_data()
         if self.view == 'Recordings':
             self._continue_notice = progress_notice(self, data)
+            self._label(116, recordings_line(self, data))
         if self.view == 'Guide':
             paint_guide_notice(self, data)
             keys = {'grid': 'guide_grid_keys', 'pane': 'guide_pane_keys', 'tabs': 'guide_tabs_keys'}

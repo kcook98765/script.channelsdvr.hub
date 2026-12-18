@@ -145,17 +145,22 @@ def _layout_guide(w, active):
 
 
 def paint_guide_notice(w, data):
+    from .sync_status import enabled, guide_line
     key = ''
+    show = enabled(w)
     if w._development_blocked is None:
-        if scroll_listings_pending(w):
-            key = 'preparing_guide'
-        elif data.loading:
-            key = 'live_loading'
-        elif data.state is not None and data.state.value not in ('ready', 'empty'):
+        if data.state is not None and data.state.value not in ('ready', 'empty'):
             key = STATUS_KEYS[data.state.value]
         elif data.stale:
             key = 'guide_saved_listings'
-    w._label(114, w.t(key) if key else '')
+        elif show:
+            if scroll_listings_pending(w):
+                key = 'preparing_guide'
+            elif data.loading:
+                key = 'live_loading'
+    progress = guide_line(w) if show else ''
+    status = w.t(key) if key and (not progress or key not in ('live_loading', 'preparing_guide')) else ''
+    w._label(114, ' | '.join(filter(None, (status, progress))))
 
 
 def paint_clock(w, *, visible=None):

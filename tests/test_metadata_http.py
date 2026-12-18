@@ -145,7 +145,7 @@ class MetadataHttpTests(unittest.TestCase):
             with self.subTest(guide=guide_detail, files=files_detail):
                 # The fake HTTP responses are single-use, including the lineup.
                 client, opener = self.client(status_response(version=VERSION),
-                                             FakeResponse(lineup.body), guide, files, FakeResponse(),
+                                             FakeResponse(lineup.body), guide, FakeResponse(), files,
                                              verified=False)
                 snapshot = load_metadata(client, time_s=1_800_000_000)
                 self.assertEqual((snapshot.events.state, snapshot.recordings.state),
@@ -158,7 +158,7 @@ class MetadataHttpTests(unittest.TestCase):
                     self.assertNotIn(secret, summary)
                 self.assertEqual([urlsplit(request.full_url).path for request, _ in opener.calls],
                                  ['/status', '/api/v1/channels', '/devices/ANY/guide',
-                                  '/dvr/files', '/api/v1/jobs'])
+                                  '/api/v1/jobs', '/dvr/files'])
                 self.assertTrue(all(request.get_method() == 'GET' for request, _ in opener.calls))
 
     def test_status_auth_failure_stops_listing_reads(self):
@@ -514,6 +514,26 @@ class MetadataHttpTests(unittest.TestCase):
         self.assertEqual(client.receipts[-1]["bytes"], len(response.body))
         self.assertTrue(response.closed)
         self.assertEqual(len(opener.calls), 2)
+
+    def test_declared_oversize_closes_without_reading_the_body(self):
+        response = FakeResponse(fail_read=True)
+        response.headers["Content-Length"] = "1024"
+        client, _ = self.client(response, max_bytes=32)
+        self.error("response_too_large", client.public_channels)
+        self.assertEqual(response.read_sizes, [])
+        self.assertTrue(response.closed)
+        self.assertEqual(client.receipts[-1]["bytes"], 0)
+
+    def test_understated_or_ambiguous_length_cannot_weaken_stream_cap(self):
+        for lengths in (("4",), ("4", "1024"), ("bogus",)):
+            with self.subTest(lengths=lengths):
+                response = FakeResponse(b"[" + b" " * 80 + b"]")
+                for length in lengths:
+                    response.headers["Content-Length"] = length
+                client, _ = self.client(response, max_bytes=32)
+                self.error("response_too_large", client.public_channels)
+                self.assertTrue(response.closed)
+                self.assertEqual(client.receipts[-1]["bytes"], 33)
 
     def test_multichunk_oversize_stops_at_cap_plus_one(self) -> None:
         response = FakeResponse(b" " * 200000)

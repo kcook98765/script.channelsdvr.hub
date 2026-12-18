@@ -1135,12 +1135,56 @@ class NavigationTests(unittest.TestCase):
         self.seed()
         self.enter('Guide')
         w = self.w
+        w._addon.getSettingBool = lambda key: key in ('ShowDeveloperTools', 'show_sync_progress')
         for scenario, expected in (('healthy', ''), ('loading', 'live_loading'),
                                    ('partial', 'live_partial'), ('outage', 'live_outage')):
             with self.subTest(scenario=scenario):
                 w.data_session.choose(scenario)
                 w.render()
                 self.assertEqual(w.controls[114].properties['setLabel'], (w.t(expected) if expected else '',))
+
+    def test_guide_sync_notice_uses_real_counts_and_hide_leaves_errors(self):
+        self.seed()
+        self.enter('Guide')
+        w = self.w
+        w._addon.getSettingBool = lambda key: key in ('ShowDeveloperTools', 'show_sync_progress')
+        w._metadata_loader = SimpleNamespace(listing_progress=('sync_guide_count', 2, 4),
+                                             close=lambda: None)
+        w.data_session.choose('loading')
+        w.render()
+        self.assertEqual(w.controls[114].properties['setLabel'], ('Guide: 2/4 windows checked',))
+        w._addon.getSettingBool = lambda key: key == 'ShowDeveloperTools'
+        w.render()
+        self.assertEqual(w.controls[114].properties['setLabel'], ('',))
+        w.data_session.choose('outage')
+        w.render()
+        self.assertEqual(w.controls[114].properties['setLabel'], (w.t('live_outage'),))
+
+    def test_recording_page_progress_preserves_browse_and_coverage_when_hidden(self):
+        from channels_dvr.sync_status import status_tick
+        w = self.w
+        self.playback_fixture()
+        w._addon.getSettingBool = lambda key: key in ('development_metadata_enabled', 'show_sync_progress')
+        normal = w._live_session.recordings()
+        source = SimpleNamespace(**dict(vars(normal), coverage_notice='Partial recording coverage'))
+        w._live_session.recordings = lambda: source
+        older = w._recording_ui.older
+        older.intent, older.cancel = object(), Signal()
+        older._progress = older.cancel, 100, 300
+        w.render()
+        row, focus = w.library.selected, w.getFocusId()
+        self.assertEqual(w.controls[116].properties['setLabel'], ('Reading recordings: 100/300 checked',))
+        self.assertIn('Partial recording coverage', w.controls[113].properties['setLabel'][0])
+        older._progress = older.cancel, 200, 300
+        w._status_tick = None
+        status_tick(w)
+        self.assertEqual(w.controls[116].properties['setLabel'], ('Reading recordings: 200/300 checked',))
+        self.assertIs(w.library.selected, row)
+        self.assertEqual(w.getFocusId(), focus)
+        w._addon.getSettingBool = lambda key: key == 'development_metadata_enabled'
+        w.render()
+        self.assertEqual(w.controls[116].properties['setLabel'], ('',))
+        self.assertIn('Partial recording coverage', w.controls[113].properties['setLabel'][0])
 
     def test_guide_typed_info_is_the_only_programme_details_button(self):
         self.seed()
@@ -1496,6 +1540,81 @@ class NavigationTests(unittest.TestCase):
         self.assertEqual(w.guide.selection.anchor,end-1+3600)
         self.assertEqual(w.guide.viewport,end-3600)
         self.assertIsNone(w.guide.selected_event())
+
+    def test_dense_guide_owner_drains_busy_scroll_then_requests_only_latest_view(self):
+        self.w, publish, stations = self.source_filter_window({'server_origin': '192.0.2.10'})
+        w = self.w
+        publish(stations)
+        g, rt = w.guide, w._guide_runtime
+        start, end = g.repository.horizon
+        rt.poll = type(rt).poll.__get__(rt)
+        rt.prepare = Mock()
+        rt.automatic_refresh = Mock()
+        w._chrome.initialize_focus(CONTENT)
+        w._request_live.reset_mock()
+        cursor = g.selection.anchor
+
+        def hold_request(anchor, **kwargs):
+            rt.context = rt._context(MetadataSubmission(2, 2, w._live_session.incarnation, object(), 0))
+
+        with patch('channels_dvr.guide_cache_policy.time_range', return_value=(start, end+86400)), \
+                patch('channels_dvr.guide_cache_policy.COMPACT_ARCHIVE_MIN_CHANNELS', 2), \
+                patch.object(rt, 'request', side_effect=hold_request) as requested:
+            for action in (RIGHT, RIGHT, LEFT, RIGHT):
+                self.post_action(action)
+            w.process_pending()
+            self.assertEqual((g.viewport, g.selection.anchor), (start+3600, cursor+3600))
+            requested.assert_called_once_with(start+1800, focus=cursor+1800,
+                                              background=True, prefer_cache=True, scroll=True)
+            rt.context = None  # Borrowed stale job retired; no old command is replayed.
+            w.process_pending()
+            self.assertEqual(requested.call_count, 2)
+            requested.assert_called_with(start+3600, focus=cursor+3600,
+                                         background=True, prefer_cache=True, scroll=True)
+            self.assertEqual((g.viewport, g.selection.anchor, w.getFocusId()),
+                             (start+3600, cursor+3600, CONTENT))
+        w._request_live.assert_not_called()
+        w._playback_ui.request.assert_not_called()
+
+    def test_cached_scroll_adoption_rejects_regression_and_keeps_the_live_session(self):
+        from channels_dvr.guide_archive_page import ArchiveSource
+
+        self.w, publish, stations = self.source_filter_window({'server_origin': '192.0.2.10'})
+        w = self.w
+        publish(stations)
+        g, rt, live = w.guide, w._guide_runtime, w._live_session
+        start, end = g.repository.horizon
+        viewport = start+1800
+        g.restore_slot(viewport, viewport+60)
+        g.timeline_limit = end+86400
+        previous = g.bookmark()
+        archive = ArchiveSource('/tmp/synthetic', live.actual_version, w.repository.channels, start, 3, True)
+
+        def deliver(horizon):
+            ident = object()
+            receipt = MetadataSubmission(2, 2, live.incarnation, ident, 0)
+            events = tuple(Event('preview', c.key, horizon[0], horizon[1], c.name) for c in stations)
+            src = IndexInput(events, archive.channels, w._development_config.namespace,
+                             archive.version, horizon, start, 2, ident, live.incarnation)
+            rt.context = rt._context(receipt)
+            rt.context.viewport_scroll = True
+            rt.context.archive = archive
+            rt.result = IndexedLoadResult(2, horizon[0], 4, None, None, work_generation=2,
+                receipt=receipt, index_source=src, index_product=build_index(src), archive=archive)
+            return rt._consume()
+
+        with patch.object(rt, '_archive_source', return_value=archive):
+            self.assertFalse(deliver((start-1800, end-1800)))
+            self.assertIs(w.guide, g)
+            self.assertEqual(w.guide.bookmark(), previous)
+            self.assertIsNone(rt.result)
+            self.assertIsNone(rt.context)
+            self.assertTrue(deliver((viewport, viewport+7200)))
+        self.assertTrue(rt.cached_display)
+        self.assertIs(w._live_session, live)
+        self.assertEqual(live._generation, 1)
+        self.assertEqual((w.guide.viewport, w.guide.selection.anchor), (viewport, viewport+60))
+        self.assertFalse(rt.selected())
 
     def test_guide_source_picker_preserves_focus_collection_and_time_across_reopen(self):
         prefs = {'server_origin': '192.0.2.10'}
@@ -2448,6 +2567,33 @@ class NavigationTests(unittest.TestCase):
         worker.submit.assert_not_called()
         return worker, player, start
 
+    def test_partial_recording_can_play_but_not_resume_and_refresh_revokes_lease(self):
+        w = self.w
+        worker, player, start = self.playback_fixture()
+        initial = w._live_session.recordings()
+        selected = w.library.selected_recording()
+        partial = replace(initial, state=DataState.PARTIAL, stale=True, items=tuple(
+            replace(row, progress_program='fixture-programme') if row == selected else row
+            for row in initial.items))
+        w._live_session.recordings = lambda: partial
+        w.library.update(partial.items)
+        w.render()
+        self.assertEqual(w._chrome.capture(301).command, 'playback.play')
+        self.assertIsNone(command_label(w, 'playback.resume'))
+        w._playback_ui.request(self.gui, resume=True)
+        worker.submit.assert_not_called()
+        self.click(301)
+        self.assertTrue(worker.submit.call_args.args[0].partial)
+        descriptor = self.prepare_playback_result(worker)
+        w.process_pending()
+        start.assert_called_once_with(descriptor)
+        worker.poll.return_value = None
+        self.click(301)
+        self.prepare_playback_result(worker)
+        w._live_session.recordings = lambda: replace(partial, state=DataState.OUTAGE)
+        w.process_pending()
+        start.assert_called_once_with(descriptor)
+
     def test_playback_windowed_setting_is_read_only_at_single_handoff(self):
         for value in (False, True, 'true', RuntimeError('setting unavailable')):
             with self.subTest(value=value):
@@ -3314,6 +3460,118 @@ class NavigationTests(unittest.TestCase):
         w.guide = GuideController(repo, strings=w.strings)
         w._dvr._factory = self.forbidden('pass request from Search')
         return repo
+
+    def indexed_search_fixture(self):
+        w = self.w
+        worker, player, start = self.playback_fixture()
+        live, config = w._live_session, w._development_config
+        live.actual_version = '2026.10.24.0621'
+        w._addon.getSettingBool = lambda key: key in ('development_metadata_enabled', 'show_sync_progress')
+        w._recording_ui._programme_profile = lambda: '/tmp/kodi-hub-index-fixture'
+        index = Mock(request=Mock(return_value=True), poll=Mock(return_value=None))
+        w._search_ui.record_index.factory = Mock(return_value=index)
+
+        # Use the user-visible Recordings Search action and normal text dialog.
+        self.click(303)
+        self.assertEqual(w.view, 'Search')
+        self.assertEqual(w._search_ui.category, SearchCategory.RECORDINGS)
+        self.dialog.input.return_value = 'Archive Compass'
+        self.click(306)
+        self.assertEqual(w.search_query, 'Archive Compass')
+        index.request.assert_called_once_with(config, live.actual_version, 'Archive Compass', refresh=False)
+        self.assertEqual(w.getFocusId(), 306)
+        row = replace(w.repository.recordings[0], id='archive-5250', title='Archive Compass',
+                      namespace=config.namespace, progress_program='archive-program')
+        result = SimpleNamespace(query='archive compass', indexed=5251, total=9000, building=True,
+                                 complete=False, stale=False, limited=False, truncated=False,
+                                 status='building', items=(row,))
+        return index, result, worker, player, start
+
+    def publish_recording_index(self, index, result):
+        prior_focus = self.w.getFocusId()
+        index.poll.return_value = result
+        self.w._status_tick = None
+        self.w.process_pending()
+        index.poll.return_value = None
+        self.assertEqual(self.w.getFocusId(), prior_focus)
+
+    def test_recordings_index_ui_async_play_details_without_resume_or_focus_jump(self):
+        w = self.w
+        index, result, worker, _, start = self.indexed_search_fixture()
+        self.assertIn('Indexing recordings', w.controls[114].properties['setLabel'][0])
+        self.assertNotIn(result.items[0], w.repository.recordings)
+        self.publish_recording_index(index, result)
+        self.assertIn('5251 of 9000', w.controls[114].properties['setLabel'][0])
+        self.assertIn('Indexing', w.controls[114].properties['setLabel'][0])
+        self.assertIn('Local recordings index', w.controls[115].properties['setLabel'][0])
+        self.assertIsNone(w.search_selection)
+        self.assertIsNone(w._chrome.capture(301))
+        self.click(100)
+        self.assertIn('Archive Compass', self.dialog.textviewer.call_args.args[0])
+        self.assertIsNone(command_label(w, 'playback.resume'))
+        self.assertIsNone(command_label(w, 'search.reveal'))
+        self.assertEqual(w._chrome.capture(301).command, 'playback.play')
+        self.click(301)
+        selection = worker.submit.call_args.args[0]
+        self.assertTrue(selection.partial)
+        self.assertEqual(selection.identity.file_id, 'archive-5250')
+        self.assertEqual(selection.expected_build, w._live_session.actual_version)
+        self.assertFalse(selection.resume)
+        descriptor = self.prepare_playback_result(worker)
+        w.process_pending()
+        start.assert_called_once_with(descriptor)
+
+    def test_index_progress_can_hide_updates_without_hiding_index_limit_or_stale(self):
+        w = self.w
+        index, result, _, _, _ = self.indexed_search_fixture()
+        w._addon.getSettingBool = lambda key: key == 'development_metadata_enabled'
+        w.render()
+        self.assertNotIn('Indexing recordings', w.controls[114].properties['setLabel'][0])
+        self.publish_recording_index(index, result)
+        self.assertNotIn('5251 of 9000', w.controls[114].properties['setLabel'][0])
+        self.assertIn('Index incomplete', w.controls[114].properties['setLabel'][0])
+        limited = SimpleNamespace(**dict(vars(result), building=False, stale=True, status='limit', limited=True))
+        self.publish_recording_index(index, limited)
+        status = w.controls[114].properties['setLabel'][0]
+        self.assertIn('Index at limit', status)
+        self.assertIn('Showing older results', status)
+
+    def test_recordings_index_discards_stale_wrong_query_and_invalidates_preparing_play(self):
+        w = self.w
+        index, result, worker, _, start = self.indexed_search_fixture()
+        self.publish_recording_index(index, SimpleNamespace(**dict(vars(result), query='not our query')))
+        self.assertFalse(self.hits('row'))
+        self.publish_recording_index(index, result)
+        self.click(100)
+        self.click(301)
+        # A later publication for this query is a different receipt even if
+        # the same recording ID is still present. It revokes pending handoff.
+        newer = SimpleNamespace(**dict(vars(result), indexed=9000, building=False, complete=True, status='ready'))
+        self.prepare_playback_result(worker)
+        self.publish_recording_index(index, newer)
+        start.assert_not_called()
+        self.click(308)
+        self.assertTrue(index.request.call_args.kwargs['refresh'])
+        self.assertIsNone(w.search_selection)
+        self.assertIsNone(w._chrome.capture(301))
+
+    def test_index_is_opt_in_recordings_only_and_can_report_a_healthy_no_match(self):
+        w = self.w
+        index, result, _, _, _ = self.indexed_search_fixture()
+        self.click(220)  # All categories deliberately keep the existing local scope.
+        self.assertEqual(w._search_ui.category, SearchCategory.ALL)
+        index.request.assert_called_once()
+        self.assertNotIn('recordings index', w.controls[115].properties['setLabel'][0])
+        self.click(222)
+        self.assertEqual(w._search_ui.category, SearchCategory.RECORDINGS)
+        done = SimpleNamespace(**dict(vars(result), indexed=9000, building=False, complete=True,
+                                      status='ready', items=()))
+        self.publish_recording_index(index, done)
+        self.assertFalse(self.hits('row'))
+        self.assertIn('9000 of 9000', w.controls[114].properties['setLabel'][0])
+        self.assertIn('No', w.controls[113].properties['setLabel'][0])
+        w._reset_search()
+        index.close.assert_called_once()
 
     def test_blank_search_enters_keyboard_directly_and_empty_results_keep_search_focused(self):
         w = self.w
