@@ -355,7 +355,8 @@ class ChannelsWindow(xbmcgui.WindowXML):
 
     def get_setting(self, key: str) -> str | bool:
         toggles = ('development_metadata_enabled', 'ShowDeveloperTools',
-                   'playback_start_windowed', 'live_timeshift', 'guide_local_library_match', 'hub_header_clock', 'hub_header_temperature', 'guide_match_sources', 'show_sync_progress', *WRITE_KEYS)
+                   'playback_start_windowed', 'live_timeshift', 'live_hls_start_oldest', 'guide_local_library_match',
+                   'hub_header_clock', 'hub_header_temperature', 'guide_match_sources', 'show_sync_progress', *WRITE_KEYS)
         if key not in (*toggles, 'server_origin', 'server_expected_version', 'recording_playback_method', 'live_stream_format',
                        'recordings_root', 'dashboard_refresh_minutes', 'guide_refresh_hours', 'guide_cache_days',
                        'guide_response_limit', 'guide_channel_order',

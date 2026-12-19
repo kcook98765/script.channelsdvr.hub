@@ -1746,6 +1746,8 @@ class NavigationTests(unittest.TestCase):
         for stream_format, answer, state, gap, mutation, inputstream, kodi_major in (
                 ('ts', False, 'cancelled', False, None, None, None),
                 ('ts', True, 'handoff', False, None, None, None),
+                ('ts', True, 'handoff', False, 'oldest_on', None, None),
+                ('ts', True, 'handoff', False, 'oldest_on', 'enabled', None),
                 ('ts', True, 'live_route_missing', False, 'source', None, None),
                 ('ts', True, 'handoff', True, None, None, None),
                 ('ts', True, 'live_identity_conflict', True, 'identity', None, None),
@@ -1759,6 +1761,13 @@ class NavigationTests(unittest.TestCase):
                 ('hls', True, 'handoff', False, None, None, 20),
                 ('hls', True, 'handoff', False, None, None, 21),
                 ('hls', True, 'handoff', False, None, 'enabled', 22),
+                ('hls', True, 'handoff', False, 'oldest_off', None, 21),
+                ('hls', True, 'handoff', False, 'oldest_invalid', None, 21),
+                ('hls', True, 'handoff', False, 'oldest_on', None, 21),
+                ('hls', True, 'selection_changed', False, 'oldest_in_prepare', None, 21),
+                ('hls', True, 'cancelled', False, 'oldest_in_review', None, 21),
+                ('hls', True, 'selection_changed', False, 'oldest_in_recheck', None, 21),
+                ('hls', True, 'handoff_refused', False, 'oldest_in_item', None, 21),
                 ('hls', True, 'adaptive_unavailable', False, 'adaptive_missing', None, 21),
                 ('hls', True, 'adaptive_unavailable', False, 'adaptive_disabled', 'enabled', 21),
                 ('hls', True, 'adaptive_unavailable', False, 'adaptive_unknown', None, 21),
@@ -1779,6 +1788,12 @@ class NavigationTests(unittest.TestCase):
                     prefs['live_stream_format'] = stream_format  # TS cases exercise the default.
                 if inputstream is not None:
                     prefs['live_timeshift'] = True
+                if mutation == 'oldest_off':
+                    prefs['live_hls_start_oldest'] = False
+                elif mutation == 'oldest_invalid':
+                    prefs['live_hls_start_oldest'] = 'true'
+                elif mutation in ('oldest_on', 'oldest_in_review'):
+                    prefs['live_hls_start_oldest'] = True
                 self.w, publish, _ = self.source_filter_window(prefs, group_numbers=True)
                 w = self.w
                 self.addCleanup(w.shutdown)
@@ -1848,6 +1863,10 @@ class NavigationTests(unittest.TestCase):
                     def change_version(_):
                         addon['major'] = 22
                     item.setContentLookup.side_effect = change_version
+                if mutation == 'oldest_in_item':
+                    def change_start(_):
+                        prefs['live_hls_start_oldest'] = True
+                    item.setContentLookup.side_effect = change_start
 
                 class Player:
                     def play(self, *args, **kwargs):
@@ -1875,6 +1894,9 @@ class NavigationTests(unittest.TestCase):
                     spec.loader.exec_module(native)
 
                 def make_client(config, cancelled):
+                    if ((mutation == 'oldest_in_prepare' and reader.call_count == 1)
+                            or (mutation == 'oldest_in_recheck' and reader.call_count == 2)):
+                        prefs['live_hls_start_oldest'] = True
                     if mutation == 'setting_in_recheck' and reader.call_count == 2:
                         prefs['live_stream_format'] = 'ts'
                     if mutation == 'timeshift_in_recheck' and reader.call_count == 2:
@@ -1912,6 +1934,8 @@ class NavigationTests(unittest.TestCase):
                         fixture.channels.append(dict(id=target.channel_id, source_id='M3U-Regional/Fixture', number='90'))
                     elif mutation == 'setting_in_review':
                         prefs['live_stream_format'] = 'ts'
+                    elif mutation == 'oldest_in_review':
+                        prefs['live_hls_start_oldest'] = False
                     elif mutation == 'timeshift_in_review':
                         prefs['live_timeshift'] = False
                     elif mutation == 'availability_in_review':
@@ -1939,6 +1963,17 @@ class NavigationTests(unittest.TestCase):
                 self.assertEqual(w.getFocusId(), GUIDE_WATCH)
                 reader.assert_not_called()
                 self.assertTrue(w._playback_ui.selection(rebind=False).require_source)
+                self.assertIs(w._playback_ui.selection(rebind=False).live_hls_start_oldest,
+                              hls and mutation in ('oldest_on', 'oldest_in_review'))
+                if hls and mutation == 'oldest_on':
+                    watch = w._chrome.capture(GUIDE_WATCH)
+                    menu_watch = w._chrome.command_activation('playback.play', watch.label_key)
+                    prefs['live_hls_start_oldest'] = False
+                    self.assertFalse(w._chrome.command_current(menu_watch))
+                    w._chrome.click(watch, self.gui)
+                    reader.assert_not_called()
+                    prefs['live_hls_start_oldest'] = True
+                    w.render()
                 w._addon.setSettingBool.reset_mock()
                 w._addon.setSettingString.reset_mock()
                 with patch.object(self.adapter.xbmc, 'executeJSONRPC', rpc, create=True), \
@@ -1952,10 +1987,10 @@ class NavigationTests(unittest.TestCase):
                 self.assertEqual(w._playback_ui.state, state)
                 self.assertEqual(self.dialog.select.call_count, int(not hls and inputstream in ('missing', 'disabled')))
                 confirmation = state != 'adaptive_unavailable' and mutation not in (
-                    'decline_fallback', 'availability_in_fallback')
+                    'decline_fallback', 'availability_in_fallback', 'oldest_in_prepare')
                 self.assertEqual(self.dialog.yesno.call_count, int(confirmation))
                 rechecks = confirmation and answer and mutation not in (
-                    'setting_in_review', 'timeshift_in_review', 'availability_in_review')
+                    'setting_in_review', 'timeshift_in_review', 'availability_in_review', 'oldest_in_review')
                 self.assertEqual(reader.call_count, 2 if rechecks else 1)
                 w._addon.setSettingBool.assert_not_called()
                 w._addon.setSettingString.assert_not_called()
@@ -1985,6 +2020,8 @@ class NavigationTests(unittest.TestCase):
                         expected['inputstream'] = addon_id
                         if kodi_major in (19, 20):
                             expected['inputstream.adaptive.manifest_type'] = 'hls'
+                        if mutation == 'oldest_on':
+                            expected['inputstream.adaptive.play_timeshift_buffer'] = 'true'
                     elif inputstream == 'enabled':
                         expected.update({'inputstream': 'inputstream.ffmpegdirect',
                                          'inputstream.ffmpegdirect.is_realtime_stream': 'true',
@@ -2013,11 +2050,14 @@ class NavigationTests(unittest.TestCase):
                     self.assertIn('Kodi handoff: Not attempted', diag)
                     self.assertNotIn(target.channel_id, diag)
                     send.assert_not_called()
-                elif mutation in ('setting_in_recheck', 'timeshift_in_recheck'):
+                elif mutation == 'oldest_in_prepare':
+                    item.setProperty.assert_not_called()
+                    send.assert_not_called()
+                elif mutation in ('setting_in_recheck', 'timeshift_in_recheck', 'oldest_in_recheck'):
                     self.assertEqual(fixture.paths[:len(prepared)], prepared)
                     self.assertNotIn(fixture.scoped_export.replace('format=hls', 'format=ts'), fixture.paths)
                     send.assert_not_called()
-                elif mutation in ('availability_in_item', 'version_in_item'):
+                elif mutation in ('availability_in_item', 'version_in_item', 'oldest_in_item'):
                     self.assertEqual(fixture.paths, prepared * 2)
                     send.assert_not_called()
                 elif mutation == 'sdk_error':

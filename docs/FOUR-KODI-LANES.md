@@ -61,9 +61,10 @@ deprecated this property on Kodi 21 and removed it on 22. [Adaptive integration 
 Channels documents a server-side live buffer for Stream mode in its own
 apps. The documented third-party export does not specify a rewind window.
 Adaptive can use history the export exposes. Hub uses Adaptive’s default
-near-live start. Adaptive’s upstream `play_timeshift_buffer=true` option
-starts at the beginning of the available window and leaves its length to
-the source. [Channels streaming documentation](https://getchannels.com/docs/apps/usage/streaming/) · [Adaptive start position](https://github.com/xbmc/inputstream.adaptive/wiki/Integration#inputstreamadaptiveplay_timeshift_buffer)
+near-live start unless **Playback → Start at oldest available HLS segment**
+is enabled. This opt-in sets `inputstream.adaptive.play_timeshift_buffer=true`
+on live HLS items and asks Adaptive to start at the oldest available segment.
+The server playlist determines the available window. [Channels streaming documentation](https://getchannels.com/docs/apps/usage/streaming/) · [Adaptive start position](https://github.com/xbmc/inputstream.adaptive/wiki/Integration#inputstreamadaptiveplay_timeshift_buffer)
 
 ### Local live timeshift
 

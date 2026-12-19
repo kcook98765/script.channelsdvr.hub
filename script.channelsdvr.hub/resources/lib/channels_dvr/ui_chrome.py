@@ -156,6 +156,9 @@ class WindowChrome:
             if w.view == 'Settings' and (code in SELECTION_COMMANDS or code == 'selection.anchor'):
                 scope += (w.positions.get(w._position_key(), 0),)
             return ButtonActivation(ident, code, label, scope, target=target)
+        if code == 'playback.play' and w.view in ('Guide', 'Search'):
+            selection = w._playback_ui.selection(rebind=False)
+            scope += (selection.live_hls_start_oldest if selection is not None else False,)
         if w.view == 'Search':
             w._search_ui.page()
             if target is None:

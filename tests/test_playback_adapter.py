@@ -88,7 +88,7 @@ class PlaybackAdapterTests(unittest.TestCase):
 
     def test_live_inputstreams_refuse_incompatible_handoffs_before_kodi(self):
         live = PlaybackSelection('live', ChannelKey('fixture', 'source', 'station'), 1, 'Listing',
-                                 live_format='hls', live_timeshift=True)
+                                 live_format='hls', live_timeshift=True, live_hls_start_oldest=True)
         hls = replace(self.descriptor, selection=live, resolved_label='Fixture', source_pinned=True,
                       mime='application/vnd.apple.mpegurl')
         ts = replace(hls, selection=replace(live, live_format='ts'))
@@ -105,6 +105,14 @@ class PlaybackAdapterTests(unittest.TestCase):
                 admit.assert_not_called()
         self.list_item.assert_not_called()
         self.play.assert_not_called()
+
+    def test_recording_ignores_hls_start_preference(self):
+        selection = replace(RECORDING, live_hls_start_oldest=True)
+        descriptor = replace(self.descriptor, selection=selection)
+        self.assertTrue(self.native.handoff(descriptor))
+        self.assertEqual([call.args for call in self.item.setProperty.call_args_list], [
+            ('StartOffset', '0'), ('ChannelsDvrHub.PlaybackAttempt', 'fixture-attempt')])
+        self.play.assert_called_once_with(LOCATOR, self.item, windowed=False)
 
     def test_recordings_root_is_used_only_for_explicit_direct_file_preference(self):
         root = '/mnt/fixture-recordings'

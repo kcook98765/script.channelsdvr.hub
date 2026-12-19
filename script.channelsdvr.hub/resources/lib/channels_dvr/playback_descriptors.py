@@ -96,6 +96,7 @@ class PlaybackSelection:
     require_source: bool = False
     live_format: str = DEFAULT_LIVE_FORMAT
     live_timeshift: bool = False
+    live_hls_start_oldest: bool = False
 
 
 @dataclass(frozen=True)

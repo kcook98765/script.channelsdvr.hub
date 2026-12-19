@@ -145,8 +145,15 @@ return to Dashboard and stale statistics with automatic refresh disabled still w
   or disabled, open **Hub Settings → Maintenance → Set up InputStream Adaptive…**
   or choose **Original (MPEG-TS)** in Playback settings. Watch shows the
   effective format and player before starting a stream.
-- HLS starts near live and can seek within the history the DVR export makes
-  available. Channels documents server-side buffering for Stream mode in
+- **Playback → Start at oldest available HLS segment** is off by default, so
+  live HLS starts near live. When enabled, InputStream Adaptive tries to start
+  at the oldest segment in the server playlist. Playback starts earlier only
+  if the playlist exposes an earlier segment. The option applies only to live
+  HLS through Adaptive and adds no buffer capacity, catch-up or restart from
+  the beginning of a programme.
+  [InputStream Adaptive integration guide](https://github.com/xbmc/inputstream.adaptive/wiki/Integration#inputstreamadaptiveplay_timeshift_buffer)
+- HLS can seek within the history the DVR export makes available. Channels
+  documents server-side buffering for Stream mode in
   its own apps. Third-party exports have no specified rewind duration.
   [Channels streaming documentation](https://getchannels.com/docs/apps/usage/streaming/) · [Channels export documentation](https://getchannels.com/docs/channels-dvr-server/how-to/export-channels/)
 - **Playback → Local live timeshift (MPEG-TS only)** is off by default. To try it, open

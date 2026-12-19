@@ -103,7 +103,7 @@ ROWS = (
     ('timeshift_local', 30805, 'Local timeshift (FFmpeg Direct)'),
     ('timeshift_mode_line', 30806, 'Live TV playback mode · {mode}'),
     ('timeshift_fallback_mode', 30807, 'Standard Kodi playback for this Watch'),
-    ('live_stream_format_help', 30808, 'MPEG-TS uses standard Kodi playback by default. HLS uses InputStream Adaptive and starts near live. HLS rewind depends on what the DVR export exposes.'),
+    ('live_stream_format_help', 30808, 'MPEG-TS uses standard Kodi playback by default. HLS uses InputStream Adaptive and starts near live by default. HLS rewind depends on what the DVR export exposes.'),
     ('adaptive_setup', 30809, 'Set up InputStream Adaptive…'),
     ('adaptive_configure', 30810, 'Open InputStream Adaptive settings'),
     ('adaptive_enable', 30811, 'Enable InputStream Adaptive in Kodi…'),
@@ -118,4 +118,6 @@ ROWS = (
     ('adaptive_mode_ts_preference', 30820, 'Standard HLS (InputStream Adaptive). Local timeshift applies to MPEG-TS only.'),
     ('adaptive_version_unknown', 30821, 'Hub could not verify the Kodi version for InputStream Adaptive.'),
     ('adaptive_watch_help', 30822, 'Open Hub Settings → Maintenance → Set up InputStream Adaptive, or select Original (MPEG-TS) in the add-on’s Playback settings.'),
+    ('live_hls_start_oldest', 30823, 'Start at oldest available HLS segment'),
+    ('live_hls_start_oldest_help', 30824, 'Applies only to live HLS with InputStream Adaptive. Playback starts earlier only if the server playlist exposes an earlier segment. This adds no buffer capacity, catch-up or restart from the beginning of a programme.'),
 )

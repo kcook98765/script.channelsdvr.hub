@@ -475,7 +475,7 @@ class PackageTests(unittest.TestCase):
         settings = {s.get('id'): s for s in category.findall('./group/setting')}
         self.assertEqual(set(settings), {'playback_start_windowed', 'recording_playback_method',
                                          'recordings_root', 'recordings_setup', 'live_stream_format',
-                                         'live_timeshift'})
+                                         'live_timeshift', 'live_hls_start_oldest'})
         for setting in settings.values():
             self.assertEqual(setting.get('label'), str(IDS[setting.get('id')]))
             self.assertEqual(setting.findtext('level'), '0')
@@ -494,6 +494,12 @@ class PackageTests(unittest.TestCase):
         self.assertEqual(timeshift.get('type'), 'boolean')
         self.assertEqual(timeshift.findtext('default'), 'false')
         self.assertEqual(timeshift.find('control').get('type'), 'toggle')
+        oldest = settings['live_hls_start_oldest']
+        self.assertEqual(oldest.attrib, {'id': 'live_hls_start_oldest', 'type': 'boolean',
+                                       'label': str(IDS['live_hls_start_oldest']),
+                                       'help': str(IDS['live_hls_start_oldest_help'])})
+        self.assertEqual(oldest.findtext('default'), 'false')
+        self.assertEqual(oldest.find('control').get('type'), 'toggle')
         dependencies = {dep.get('addon') for dep in ET.parse(ADDON / 'addon.xml').findall('./requires/import')}
         self.assertTrue(dependencies.isdisjoint({'inputstream.ffmpegdirect', 'inputstream.adaptive'}))
         method = settings['recording_playback_method']

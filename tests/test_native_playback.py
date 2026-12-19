@@ -324,10 +324,10 @@ class LivePlaylistFixture:
             return Response(self.playlist('ANY') if path == self.any_export else self.scoped_body, 'audio/x-mpegurl')
         raise AssertionError(f'Unexpected fixture request {path}')
 
-    def prepare(self, *, require_source=True):
+    def prepare(self, *, require_source=True, start_oldest=False):
         key = ChannelKey(NS, SOURCE_B, self.ids[SOURCE_B])
         selected = replace(selection('live'), identity=key, require_source=require_source,
-                           live_format=self.stream_format)
+                           live_format=self.stream_format, live_hls_start_oldest=start_oldest)
         return PlaybackMetadataClient(CONFIG, opener=self).prepare(selected, 'fixture')
 
 
@@ -430,7 +430,7 @@ class MetadataTransport(unittest.TestCase):
                 fixture.scoped_body = body.replace(exact, url)
                 self.assertNotEqual(body, fixture.scoped_body)
                 with self.assertRaises(PlaybackError) as caught:
-                    fixture.prepare(require_source=False)
+                    fixture.prepare(require_source=False, start_oldest=True)
                 self.assertEqual((caught.exception.code, caught.exception.stage), ('live_route_missing', 'playlist'))
                 self.assertEqual(fixture.paths, fixture.metadata_paths + [fixture.scoped_export])
         for extra, code in ((fixture.playlist('ANY'), 'live_route_missing'),
@@ -439,7 +439,7 @@ class MetadataTransport(unittest.TestCase):
             fixture.requests.clear()
             fixture.scoped_body = body + extra.partition(b'\n')[2]
             with self.assertRaises(PlaybackError) as caught:
-                fixture.prepare()
+                fixture.prepare(start_oldest=True)
             self.assertEqual((caught.exception.code, caught.exception.stage), (code, 'playlist'))
             self.assertEqual(fixture.paths, fixture.metadata_paths + [fixture.scoped_export])
 

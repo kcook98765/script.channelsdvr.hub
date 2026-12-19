@@ -93,6 +93,8 @@ class NativePlayer:
             item.setProperty('inputstream', ADAPTIVE_ID)
             if kodi_major in (19, 20):
                 item.setProperty(ADAPTIVE_ID + '.manifest_type', 'hls')
+            if descriptor.selection.live_hls_start_oldest is True:
+                item.setProperty('inputstream.adaptive.play_timeshift_buffer', 'true')
         elif timeshift:
             item.setProperty('inputstream', FFMPEGDIRECT_ID)
             item.setProperty(FFMPEGDIRECT_ID + '.is_realtime_stream', 'true')

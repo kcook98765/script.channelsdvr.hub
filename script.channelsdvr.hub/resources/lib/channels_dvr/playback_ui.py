@@ -182,7 +182,8 @@ class PlaybackUI:
             return PlaybackSelection('live', key, self._epoch,
                 display_text(channel.number + ' ' + channel.name, 512, w.strings) or w.t('untitled'),
                 require_source=stream_format == 'hls' or exact_gap or len(w.guide.members(key)) > 1,
-                live_format=stream_format, live_timeshift=self._preference('live_timeshift'))
+                live_format=stream_format, live_timeshift=self._preference('live_timeshift'),
+                live_hls_start_oldest=stream_format == 'hls' and self._preference('live_hls_start_oldest'))
         if w.view == 'Recordings':
             partial = data.state is DataState.PARTIAL
             if (data.state not in (DataState.READY, DataState.PARTIAL)

@@ -4544,7 +4544,7 @@ msgid "Standard Kodi playback for this Watch"
 msgstr ""
 
 msgctxt "#30808"
-msgid "MPEG-TS uses standard Kodi playback by default. HLS uses InputStream Adaptive and starts near live. HLS rewind depends on what the DVR export exposes."
+msgid "MPEG-TS uses standard Kodi playback by default. HLS uses InputStream Adaptive and starts near live by default. HLS rewind depends on what the DVR export exposes."
 msgstr ""
 
 msgctxt "#30809"
@@ -4601,6 +4601,14 @@ msgstr ""
 
 msgctxt "#30822"
 msgid "Open Hub Settings → Maintenance → Set up InputStream Adaptive, or select Original (MPEG-TS) in the add-on’s Playback settings."
+msgstr ""
+
+msgctxt "#30823"
+msgid "Start at oldest available HLS segment"
+msgstr ""
+
+msgctxt "#30824"
+msgid "Applies only to live HLS with InputStream Adaptive. Playback starts earlier only if the server playlist exposes an earlier segment. This adds no buffer capacity, catch-up or restart from the beginning of a programme."
 msgstr ""
 
 msgctxt "#30956"
