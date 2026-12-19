@@ -1236,6 +1236,40 @@ class DashboardTransportTests(unittest.TestCase):
         with self.assertRaises(FrozenInstanceError):
             item.error = False
 
+    def test_large_device_lineups_still_produce_tuner_summary(self):
+        responses = self.responses()
+        # 7,700 nested channel objects on each of two devices exceed the
+        # generic JSON token budget, without exceeding the per-read byte cap.
+        channels = [{'GuideNumber': str(i), 'GuideName': 'Fixture', 'HD': True} for i in range(7700)]
+        responses[3] = Response([
+            {'DeviceID': 'TUNER-A', 'TunerCount': 4, 'Channels': channels},
+            {'DeviceID': 'TUNER-B', 'TunerCount': 2, 'Channels': channels},
+            {'DeviceID': 'CUSTOM', 'Channels': []},
+        ])
+        client, calls = self.client(responses)
+        item = client.read()
+        self.assertTrue(item.coherent)
+        self.assertFalse(item.error)
+        self.assertEqual(dict(dict(item.resources)['sources']),
+                         dict(sources=3, tuners=6, reporting=2, unknown=1))
+        w = Window()
+        ui = w._dashboard_ui
+        ui.poll()
+        ui.worker.result = (ui.token, item)
+        ui.poll()
+        self.assertIn('Reported tuners: 6', ui.cards()[2])
+        self.assertNotIn('Never', ui.status_line())
+        self.assertEqual(len(calls), 6)
+
+    def test_large_device_budget_does_not_apply_to_other_dashboard_reads(self):
+        responses = self.responses()
+        responses[2] = Response({'streams': [0] * 100001})
+        client, _ = self.client(responses)
+        item = client.read()
+        self.assertTrue(item.coherent)
+        self.assertTrue(item.error)
+        self.assertIsNone(dict(item.resources)['activity'])
+
     def test_optional_failure_is_partial_but_status_drift_is_incoherent(self):
         responses = self.responses()
         responses[1] = ValueError('unavailable')

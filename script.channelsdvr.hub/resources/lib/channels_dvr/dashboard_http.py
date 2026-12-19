@@ -10,7 +10,7 @@ from urllib.error import HTTPError
 
 from .metadata_http import _NoRedirect, _origin, _unique_object, _finite_float, _reject_constant
 from .newbuild_compatibility import supported_build
-from .playback_http import _json_preflight, _validate_json
+from .playback_http import _DEFAULT_JSON_TOKENS, _LIVE_JSON_TOKENS, _json_preflight, _validate_json
 from .dashboard_models import parse_resource, short_text
 
 ROUTES = (('dvr', '/dvr'), ('activity', '/dvr/activity'), ('sources', '/devices'), ('passes', '/dvr/rules'))
@@ -74,11 +74,15 @@ class DashboardStatusReadClient:
                     break
                 chunks.append(chunk)
             raw = b''.join(chunks).decode('utf-8')
-            _json_preflight(raw)
+            # /devices includes embedded channel lineups, even though this card
+            # only needs device-level counters. Match the existing device read
+            # budget without relaxing the Dashboard byte, time or route limits.
+            token_limit = _LIVE_JSON_TOKENS['devices'] if path == '/devices' else _DEFAULT_JSON_TOKENS
+            _json_preflight(raw, token_limit)
             self.check()
             value = json.loads(raw, object_pairs_hook=_unique_object, parse_float=_finite_float,
                                parse_constant=_reject_constant)
-            _validate_json(value)
+            _validate_json(value, token_limit)
             self.check()
             if self.clock() >= end:
                 raise ValueError('timeout')
