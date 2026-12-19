@@ -41,22 +41,27 @@ Standard Kodi playback with Original (MPEG-TS) is the alpha default. The
 `e02a73b` checkpoint passed all eight standard-playback decode cases across
 Kodi 19–22. Those runs used Kodi’s standard player for both formats.
 
-### HLS with InputStream Adaptive
+### Live HLS players
 
-For HLS, Hub reads the selected source’s official M3U export with
-`format=hls&codec=copy` and qualifies the advertised HLS master for that
-source. Watch shows the source and effective player, defaults to No,
-and rechecks the playlist and source after confirmation. Kodi gets a
-single handoff. If Adaptive is missing or disabled, Watch shows where to
-set it up. Standard MPEG-TS stays available as a separate format choice.
-Setup actions use Kodi’s add-on manager and depend on a binary package
-compatible with the Kodi build and device. [Channels export documentation](https://getchannels.com/docs/channels-dvr-server/how-to/export-channels/)
+For either HLS player, Hub reads the selected source’s official M3U export
+with `format=hls&codec=copy` and qualifies the advertised HLS master for that
+source. Watch shows the source and selected player, defaults to No, and
+rechecks the export and provider scope after confirmation. Kodi gets a single
+handoff with MIME `application/vnd.apple.mpegurl` and `setContentLookup(False)`.
+[Channels export documentation](https://getchannels.com/docs/channels-dvr-server/how-to/export-channels/)
 
-Hub sets `inputstream=inputstream.adaptive`, MIME
-`application/vnd.apple.mpegurl` and `setContentLookup(False)` for live HLS.
-It reads the Kodi application major with `Application.GetProperties` and
-sets `inputstream.adaptive.manifest_type=hls` on Kodi 19 and 20. Adaptive
-deprecated this property on Kodi 21 and removed it on 22. [Adaptive integration guide](https://github.com/xbmc/inputstream.adaptive/wiki/Integration)
+**Playback → HLS player** defaults to **InputStream Adaptive**. Watch shows
+the setup and explicit playback choices when Adaptive is unavailable.
+**Kodi standard player** is the compatibility choice for the same HLS
+export and needs no inputstream add-on. Pause and seek on standard HLS depend
+on Kodi and the export. [Playback choices and add-on setup](USERGUIDE.md#choose-a-live-tv-playback-mode)
+
+In Adaptive mode, Hub sets `inputstream=inputstream.adaptive`. It reads the
+Kodi application major with `Application.GetProperties` and sets
+`inputstream.adaptive.manifest_type=hls` on Kodi 19 and 20. Adaptive deprecated
+the property on Kodi 21 and removed it on 22. The standard player path sets
+no inputstream properties and makes no add-on or Kodi version query during
+Watch. [Adaptive integration guide](https://github.com/xbmc/inputstream.adaptive/wiki/Integration)
 
 Channels documents a server-side live buffer for Stream mode in its own
 apps. The documented third-party export does not specify a rewind window.
@@ -71,9 +76,7 @@ The server playlist determines the available window. [Channels streaming documen
 The optional local buffer uses FFmpeg Direct for MPEG-TS. With FFmpeg Direct
 enabled, Hub sets `inputstream=inputstream.ffmpegdirect`,
 `inputstream.ffmpegdirect.is_realtime_stream=true` and
-`inputstream.ffmpegdirect.stream_mode=timeshift`. When the Hub preference is
-enabled and HLS is selected, the Watch confirmation explains that HLS uses
-Adaptive and the local buffer preference applies to MPEG-TS. If FFmpeg Direct
+`inputstream.ffmpegdirect.stream_mode=timeshift`. If FFmpeg Direct
 is unavailable for MPEG-TS, a separate confirmation offers standard Kodi
 playback for that Watch. Any failed or ambiguous send ends the attempt.
 
@@ -102,20 +105,21 @@ buffer overhead and additional time spent paused.
 
 | Environment | Observed |
 | --- | --- |
+| Exact review candidate, isolated Linux Kodi 19.5, 20.5, 21.3 and 22 RC2 | Explicit standard HLS passed all four; separate Kodi 21.3 sliding HLS, defaults, missing Adaptive, recording and oldest-position checks also passed. Exact live Adaptive default/oldest passed on Kodi 20.5 and 21.3. The fixture exposed 2-second sequences 3–14; Adaptive default started with sequence 7 and oldest with sequence 3. No production DVR or physical device was tuned. |
 | Hub `e02a73b`, Kodi 19–22 | 8/8 standard-playback decode cases passed across MPEG-TS and HLS. |
+| Prior exact Hub inputstreams candidate, stock Kodi 21.3 Omega on Linux with official Adaptive 21.5.16 | 4/4 fixture checks passed. Adaptive HLS qualified the exact source, default native MPEG-TS played and stopped, absent Adaptive blocked HLS, and Recordings played through its existing path. |
 | Standalone official Ubuntu Kodi 21.3 Omega, FFmpeg Direct 21.3.8 | HLS with FFmpeg Direct timeshift crashed on Stop in three runs, with and without seek. Standard HLS opened and stopped on the same fixture. MPEG-TS with FFmpeg Direct passed pause, resume, seek and Stop. |
 | Standalone Kodi 21.3 Omega, officially signed InputStream Adaptive 21.5.16 | Synthetic sliding HLS opened and stopped cleanly. A seek fetched older segments exposed by the playlist. |
 
-Offline tests exercise the candidate through Guide Watch into a fake native
-player, including Kodi 19/20 and 21/22 property sets, a fresh post-consent
-exact-source match, explicit setup, and refusal on changed preferences,
-add-on state or version. The standalone native observations above precede
-integration of this candidate.
+Offline tests exercise Guide Watch with a fake native player, including the
+HLS player choice, Kodi 19/20 and 21/22 Adaptive property sets, fresh exact-source
+checks after No-first consent, explicit setup, and refusal on changes to the
+selected player, applicable settings, add-on state or version. The native
+results above apply to the named earlier candidates or standalone fixtures.
 
-Pending native checks include the candidate’s Watch flow and native setup
-actions on the Kodi 19–22 lanes, initial HLS position near the live edge
-with an advancing playlist, and pause, seek and Stop with an actual Channels
-export. Real-device and platform results depend on compatible InputStream
-binaries. For local MPEG-TS, verify retention and disk growth beyond 15 and
-60 elapsed minutes, including a pause that crosses the configured duration,
-plus low-disk behavior and directory cleanup after Stop and restart.
+Most physical targets and real Channels export retention remain unqualified.
+Candidate runtime checks should cover the settings controls, exact-source
+Watch with each HLS player, initial HLS position with an advancing playlist,
+and pause, seek and Stop on an actual Channels export. Local MPEG-TS checks
+still include disk growth and retention across configured duration, a long
+pause, low-disk behavior, and cleanup after Stop and restart.

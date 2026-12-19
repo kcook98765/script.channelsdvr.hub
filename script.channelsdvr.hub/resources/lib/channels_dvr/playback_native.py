@@ -14,7 +14,7 @@ import xbmc
 import xbmcgui
 
 from .live_inputstreams import ADAPTIVE_ID, FFMPEGDIRECT_ID
-from .playback_descriptors import LIVE_STREAM_FORMATS
+from .playback_descriptors import HLS_PLAYERS, LIVE_STREAM_FORMATS
 
 
 _ATTEMPT_PROPERTY = 'ChannelsDvrHub.PlaybackAttempt'
@@ -63,11 +63,15 @@ class NativePlayer:
             def onPlayBackError(self):
                 adapter._enqueue(token, 'error')
 
-        live = descriptor.selection.kind == 'live'
-        hls = live and descriptor.selection.live_format == 'hls'
-        if hls:
-            if (timeshift is not False or type(kodi_major) is not int or kodi_major < 19
-                    or descriptor.source_pinned is not True or descriptor.mime != LIVE_STREAM_FORMATS['hls'].mime):
+        selection = descriptor.selection
+        live = selection.kind == 'live'
+        hls = live and selection.live_format == 'hls'
+        if hls and (type(selection.live_hls_player) is not str or selection.live_hls_player not in HLS_PLAYERS
+                    or timeshift is not False or descriptor.source_pinned is not True
+                    or descriptor.mime != LIVE_STREAM_FORMATS['hls'].mime):
+            return False
+        if selection.uses_adaptive:
+            if type(kodi_major) is not int or kodi_major < 19:
                 return False
         elif kodi_major is not None:
             return False
@@ -89,11 +93,11 @@ class NativePlayer:
             return False
         item.setProperty('StartOffset', str(offset))
         item.setProperty(_ATTEMPT_PROPERTY, token)
-        if hls:
+        if selection.uses_adaptive:
             item.setProperty('inputstream', ADAPTIVE_ID)
             if kodi_major in (19, 20):
                 item.setProperty(ADAPTIVE_ID + '.manifest_type', 'hls')
-            if descriptor.selection.live_hls_start_oldest is True:
+            if selection.live_hls_start_oldest is True:
                 item.setProperty('inputstream.adaptive.play_timeshift_buffer', 'true')
         elif timeshift:
             item.setProperty('inputstream', FFMPEGDIRECT_ID)

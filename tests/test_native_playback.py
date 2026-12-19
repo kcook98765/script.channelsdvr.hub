@@ -401,11 +401,14 @@ class MetadataTransport(unittest.TestCase):
                                      ('live_identity_conflict', 'playlist'))
 
     def test_unsupported_live_preference_never_reaches_transport(self):
-        opener = Opener([])
-        selected = replace(selection('live'), live_format='dash')
-        with self.assertRaises(PlaybackError):
-            PlaybackMetadataClient(CONFIG, opener=opener).prepare(selected, 'fixture')
-        self.assertEqual(opener.requests, [])
+        for mode in ({'live_format': 'dash'}, {'live_format': 'hls', 'live_hls_player': 'ffmpegdirect'},
+                     {'live_format': 'hls', 'live_hls_player': True}):
+            with self.subTest(mode=mode):
+                opener = Opener([])
+                selected = replace(selection('live'), **mode)
+                with self.assertRaises(PlaybackError):
+                    PlaybackMetadataClient(CONFIG, opener=opener).prepare(selected, 'fixture')
+                self.assertEqual(opener.requests, [])
 
     def test_scoped_hls_rejects_unsafe_or_mismatched_advertised_master(self):
         fixture = LivePlaylistFixture(stream_format='hls')

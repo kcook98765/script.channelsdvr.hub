@@ -4476,7 +4476,7 @@ msgid "Local live timeshift (MPEG-TS only)"
 msgstr ""
 
 msgctxt "#30791"
-msgid "Use FFmpeg Direct for a local buffer on MPEG-TS. Open its own Timeshift settings for duration and storage. HLS uses InputStream Adaptive."
+msgid "Use FFmpeg Direct to buffer MPEG-TS on this device. Set the duration and directory in FFmpeg Direct’s Timeshift settings."
 msgstr ""
 
 msgctxt "#30792"
@@ -4528,7 +4528,7 @@ msgid "Continue with standard playback for this Watch"
 msgstr ""
 
 msgctxt "#30804"
-msgid "Standard Kodi playback"
+msgid "Kodi standard player"
 msgstr ""
 
 msgctxt "#30805"
@@ -4540,11 +4540,11 @@ msgid "Live TV playback mode · {mode}"
 msgstr ""
 
 msgctxt "#30807"
-msgid "Standard Kodi playback for this Watch"
+msgid "Kodi standard player for this Watch"
 msgstr ""
 
 msgctxt "#30808"
-msgid "MPEG-TS uses standard Kodi playback by default. HLS uses InputStream Adaptive and starts near live by default. HLS rewind depends on what the DVR export exposes."
+msgid "Original (MPEG-TS) defaults to the Kodi standard player. HLS uses the selected source’s export."
 msgstr ""
 
 msgctxt "#30809"
@@ -4588,11 +4588,11 @@ msgid "InputStream Adaptive availability or Kodi version changed. Choose Watch a
 msgstr ""
 
 msgctxt "#30819"
-msgid "Standard HLS (InputStream Adaptive)"
+msgid "InputStream Adaptive (start near live)"
 msgstr ""
 
 msgctxt "#30820"
-msgid "Standard HLS (InputStream Adaptive). Local timeshift applies to MPEG-TS only."
+msgid "InputStream Adaptive (try to start at the oldest available HLS segment)"
 msgstr ""
 
 msgctxt "#30821"
@@ -4600,7 +4600,7 @@ msgid "Hub could not verify the Kodi version for InputStream Adaptive."
 msgstr ""
 
 msgctxt "#30822"
-msgid "Open Hub Settings → Maintenance → Set up InputStream Adaptive, or select Original (MPEG-TS) in the add-on’s Playback settings."
+msgid "Use Hub Settings → Maintenance → Set up InputStream Adaptive. Or in Playback, try HLS with Kodi standard player or Original (MPEG-TS) with local timeshift off."
 msgstr ""
 
 msgctxt "#30823"
@@ -4609,6 +4609,18 @@ msgstr ""
 
 msgctxt "#30824"
 msgid "Applies only to live HLS with InputStream Adaptive. Playback starts earlier only if the server playlist exposes an earlier segment. This adds no buffer capacity, catch-up or restart from the beginning of a programme."
+msgstr ""
+
+msgctxt "#30825"
+msgid "HLS player"
+msgstr ""
+
+msgctxt "#30826"
+msgid "Defaults to InputStream Adaptive. Try Kodi standard player if Adaptive is unavailable or fails."
+msgstr ""
+
+msgctxt "#30827"
+msgid "InputStream Adaptive"
 msgstr ""
 
 msgctxt "#30956"

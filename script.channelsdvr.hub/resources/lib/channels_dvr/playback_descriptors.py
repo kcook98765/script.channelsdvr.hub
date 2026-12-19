@@ -20,6 +20,8 @@ from .pass_browser import display_text
 LIVE_PLAYLIST_BYTES = 4 * 1024 * 1024
 LIVE_STAGES = frozenset(('status', 'channels', 'devices', 'playlist', 'status_recheck'))
 DEFAULT_LIVE_FORMAT = 'ts'
+DEFAULT_HLS_PLAYER = 'adaptive'
+HLS_PLAYERS = (DEFAULT_HLS_PLAYER, 'standard')
 
 
 @dataclass(frozen=True)
@@ -97,6 +99,11 @@ class PlaybackSelection:
     live_format: str = DEFAULT_LIVE_FORMAT
     live_timeshift: bool = False
     live_hls_start_oldest: bool = False
+    live_hls_player: str = DEFAULT_HLS_PLAYER
+
+    @property
+    def uses_adaptive(self) -> bool:
+        return self.kind == 'live' and self.live_format == 'hls' and self.live_hls_player == DEFAULT_HLS_PLAYER
 
 
 @dataclass(frozen=True)

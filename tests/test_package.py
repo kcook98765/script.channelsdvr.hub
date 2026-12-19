@@ -475,7 +475,7 @@ class PackageTests(unittest.TestCase):
         settings = {s.get('id'): s for s in category.findall('./group/setting')}
         self.assertEqual(set(settings), {'playback_start_windowed', 'recording_playback_method',
                                          'recordings_root', 'recordings_setup', 'live_stream_format',
-                                         'live_timeshift', 'live_hls_start_oldest'})
+                                         'live_timeshift', 'live_hls_start_oldest', 'live_hls_player'})
         for setting in settings.values():
             self.assertEqual(setting.get('label'), str(IDS[setting.get('id')]))
             self.assertEqual(setting.findtext('level'), '0')
@@ -490,6 +490,16 @@ class PackageTests(unittest.TestCase):
         self.assertEqual([(n.get('label'), n.text)
                           for n in live_format.findall('constraints/options/option')],
                          [(str(IDS['live_format_ts']), 'ts'), (str(IDS['live_format_hls']), 'hls')])
+        hls_player = settings['live_hls_player']
+        self.assertEqual(hls_player.get('type'), 'string')
+        self.assertEqual(hls_player.findtext('default'), 'adaptive')
+        self.assertEqual(hls_player.find('control').attrib, {'type': 'spinner', 'format': 'string'})
+        self.assertEqual([(n.get('label'), n.text)
+                          for n in hls_player.findall('constraints/options/option')],
+                         [(str(IDS['hls_player_adaptive']), 'adaptive'), (str(IDS['timeshift_standard']), 'standard')])
+        self.assertEqual([(n.get('type'), n.get('setting'), n.text)
+                          for n in hls_player.findall('dependencies/dependency')],
+                         [('visible', 'live_stream_format', 'hls'), ('enable', 'live_stream_format', 'hls')])
         timeshift = settings['live_timeshift']
         self.assertEqual(timeshift.get('type'), 'boolean')
         self.assertEqual(timeshift.findtext('default'), 'false')
@@ -500,6 +510,9 @@ class PackageTests(unittest.TestCase):
                                        'help': str(IDS['live_hls_start_oldest_help'])})
         self.assertEqual(oldest.findtext('default'), 'false')
         self.assertEqual(oldest.find('control').get('type'), 'toggle')
+        self.assertEqual([(n.get('type'), n.get('setting'), n.text)
+                          for n in oldest.findall('dependencies/dependency')],
+                         [('visible', 'live_stream_format', 'hls'), ('enable', 'live_hls_player', 'adaptive')])
         dependencies = {dep.get('addon') for dep in ET.parse(ADDON / 'addon.xml').findall('./requires/import')}
         self.assertTrue(dependencies.isdisjoint({'inputstream.ffmpegdirect', 'inputstream.adaptive'}))
         method = settings['recording_playback_method']

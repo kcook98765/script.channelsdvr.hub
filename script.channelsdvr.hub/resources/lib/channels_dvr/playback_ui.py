@@ -10,8 +10,9 @@ from .live_inputstreams import ADAPTIVE_ID, FFMPEGDIRECT_ID, LABEL_PREFIX
 from .models import ChannelKey
 from .normalization import DataState
 from .pass_browser import display_text
-from .playback_descriptors import (DEFAULT_LIVE_FORMAT, LIVE_STREAM_FORMATS, LibraryRecording,
-                                   LiveProviderScope, PlaybackDescriptor, PlaybackError, PlaybackSelection)
+from .playback_descriptors import (DEFAULT_HLS_PLAYER, DEFAULT_LIVE_FORMAT, HLS_PLAYERS, LIVE_STREAM_FORMATS,
+                                   LibraryRecording, LiveProviderScope, PlaybackDescriptor, PlaybackError,
+                                   PlaybackSelection)
 from .playback_worker import PlaybackResult, PlaybackWorker
 from .ui_modal import guarded_confirmation
 from .ui_text import text
@@ -178,12 +179,19 @@ class PlaybackUI:
             if type(key) is not ChannelKey or key.namespace != config.namespace:
                 return None
             # Events (past/future included) never become a catch-up/startover ID.
-            stream_format = self._live_format()
+            stream_format = self._choice('live_stream_format', LIVE_STREAM_FORMATS, DEFAULT_LIVE_FORMAT)
+            hls_player = DEFAULT_HLS_PLAYER
+            if stream_format == 'hls':
+                hls_player = self._choice('live_hls_player', HLS_PLAYERS, DEFAULT_HLS_PLAYER)
+            if stream_format is None or hls_player is None:
+                return None
             return PlaybackSelection('live', key, self._epoch,
                 display_text(channel.number + ' ' + channel.name, 512, w.strings) or w.t('untitled'),
                 require_source=stream_format == 'hls' or exact_gap or len(w.guide.members(key)) > 1,
-                live_format=stream_format, live_timeshift=self._preference('live_timeshift'),
-                live_hls_start_oldest=stream_format == 'hls' and self._preference('live_hls_start_oldest'))
+                live_format=stream_format, live_hls_player=hls_player,
+                live_timeshift=stream_format == 'ts' and self._preference('live_timeshift'),
+                live_hls_start_oldest=(stream_format == 'hls' and hls_player == DEFAULT_HLS_PLAYER
+                                       and self._preference('live_hls_start_oldest')))
         if w.view == 'Recordings':
             partial = data.state is DataState.PARTIAL
             if (data.state not in (DataState.READY, DataState.PARTIAL)
@@ -221,12 +229,16 @@ class PlaybackUI:
         except (AttributeError, RuntimeError, TypeError, ValueError):
             return False
 
-    def _live_format(self):
+    def _choice(self, key, options, default):
         try:
-            value = self.window.get_setting('live_stream_format')
+            value = self.window.get_setting(key)
         except (AttributeError, RuntimeError, TypeError, ValueError):
-            return DEFAULT_LIVE_FORMAT
-        return value if type(value) is str and value in LIVE_STREAM_FORMATS else DEFAULT_LIVE_FORMAT
+            return None
+        if type(value) is not str:
+            return None
+        if value == '':
+            return default
+        return value if value in options else None
 
     def _recordings_root(self):
         try:
@@ -248,9 +260,9 @@ class PlaybackUI:
         selection = self.selection()
         self._live_diagnostic = None
         if selection is not None and selection.kind == 'live':
-            if selection.live_format == 'hls':
+            if selection.uses_adaptive:
                 addon_id = ADAPTIVE_ID
-                mode = 'adaptive_mode_ts_preference' if selection.live_timeshift else 'adaptive_mode'
+                mode = 'adaptive_mode_oldest' if selection.live_hls_start_oldest else 'adaptive_mode'
             elif selection.live_timeshift:
                 addon_id, mode = FFMPEGDIRECT_ID, 'timeshift_local'
             else:

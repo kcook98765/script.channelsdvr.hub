@@ -91,12 +91,16 @@ class PlaybackAdapterTests(unittest.TestCase):
                                  live_format='hls', live_timeshift=True, live_hls_start_oldest=True)
         hls = replace(self.descriptor, selection=live, resolved_label='Fixture', source_pinned=True,
                       mime='application/vnd.apple.mpegurl')
+        standard = replace(hls, selection=replace(live, live_hls_player='standard'))
         ts = replace(hls, selection=replace(live, live_format='ts'))
         for descriptor, kwargs in (
                 (hls, {'timeshift': True, 'kodi_major': 21}), (hls, {'timeshift': True}),
                 (hls, {}), (hls, {'kodi_major': '21'}),
                 (replace(hls, source_pinned=False), {'kodi_major': 21}),
                 (replace(hls, mime='video/mp2t'), {'kodi_major': 21}),
+                (standard, {'kodi_major': 21}), (standard, {'timeshift': True}),
+                (replace(standard, source_pinned=False), {}), (replace(standard, mime='video/mp2t'), {}),
+                (replace(hls, selection=replace(live, live_hls_player='ffmpegdirect')), {}),
                 (ts, {'timeshift': True}), (ts, {'kodi_major': 21}),
                 (self.descriptor, {'timeshift': True}), (self.descriptor, {'kodi_major': 21})):
             with self.subTest(kwargs=kwargs, kind=descriptor.selection.kind, mime=descriptor.mime):

@@ -138,38 +138,44 @@ return to Dashboard and stale statistics with automatic refresh disabled still w
 - Hub ignores saved values for the retired Guide OK settings. **Programme
   actions → Watch** starts the live playback flow and opens the confirmation
   with **No** selected by default.
-- In **Playback → Live TV stream format**, choose **Original (MPEG-TS)** (the
-  default) or **HLS**. Both formats use the DVR’s advertised playlist
-  and request `codec=copy` for original video. HLS uses the selected source’s
-  exact export and plays through **InputStream Adaptive**. If it is unavailable
-  or disabled, open **Hub Settings → Maintenance → Set up InputStream Adaptive…**
-  or choose **Original (MPEG-TS)** in Playback settings. Watch shows the
-  effective format and player before starting a stream.
-- **Playback → Start at oldest available HLS segment** is off by default, so
-  live HLS starts near live. When enabled, InputStream Adaptive tries to start
-  at the oldest segment in the server playlist. Playback starts earlier only
-  if the playlist exposes an earlier segment. The option applies only to live
-  HLS through Adaptive and adds no buffer capacity, catch-up or restart from
-  the beginning of a programme.
-  [InputStream Adaptive integration guide](https://github.com/xbmc/inputstream.adaptive/wiki/Integration#inputstreamadaptiveplay_timeshift_buffer)
-- HLS can seek within the history the DVR export makes available. Channels
-  documents server-side buffering for Stream mode in
-  its own apps. Third-party exports have no specified rewind duration.
-  [Channels streaming documentation](https://getchannels.com/docs/apps/usage/streaming/) · [Channels export documentation](https://getchannels.com/docs/channels-dvr-server/how-to/export-channels/)
-- **Playback → Local live timeshift (MPEG-TS only)** is off by default. To try it, open
-  **Hub Settings → Maintenance → Set up FFmpeg Direct…**. Choose Kodi’s
-  install, enable, or settings action as offered, then turn on the Hub
-  preference in add-on settings. If you select HLS, Watch explains that it
-  will use Adaptive and the local buffer applies only to MPEG-TS. If FFmpeg
-  Direct is unavailable for MPEG-TS, you can explicitly choose standard Kodi
-  playback for that Watch, then confirm the channel as usual.
-- FFmpeg Direct writes a rolling buffer to a writable local directory on this
-  device. Each tune starts a new buffer. Use Kodi’s controls to pause, resume
-  and seek within the retained portion. Open FFmpeg Direct’s own **Timeshift**
-  settings to choose a duration such as 15, 30 or 60 minutes and a dedicated
-  buffer directory. FFmpeg Direct deletes nonhidden `.idx` and `.seg` files
-  there. Pausing can retain older files past the configured duration. Disk use
-  grows with stream bitrate and retained time. [Buffer sizing and test evidence](FOUR-KODI-LANES.md#local-live-timeshift)
+
+### Choose a Live TV playback mode
+
+| Symptom or goal | What to choose in Playback |
+| --- | --- |
+| Start with the default or return to basic playback | **Original (MPEG-TS)** with **Local live timeshift (MPEG-TS only)** off uses the Kodi standard player. |
+| Use the selected source’s HLS export | Choose **HLS** and keep **HLS player → InputStream Adaptive**, the HLS default. Install and enable the official InputStream Adaptive add-on. The default start is near live. |
+| Adaptive is unavailable, disabled or has playback problems | Explicitly choose **HLS player → Kodi standard player** to try the same source’s HLS export, or choose **Original (MPEG-TS)** with local timeshift off. Pause and seek on standard HLS depend on the device, player and stream. |
+| Pause or seek using a local MPEG-TS buffer | Choose **Original (MPEG-TS)**, enable the official FFmpeg Direct add-on, then turn on **Local live timeshift (MPEG-TS only)**. Its own **Timeshift** settings control duration and the writable buffer directory. It uses local disk and duration gives no hard disk cap. If FFmpeg Direct is disabled or absent, set it up, turn the Hub option off, or explicitly choose standard playback for that Watch. |
+| Start farther behind live with Adaptive | Turn on **Start at oldest available HLS segment**. Adaptive asks for the oldest segment already in the playlist. An earlier start depends on the available segments. The setting adds no catch-up, programme restart or additional history. |
+
+In **Hub Settings → Maintenance**, choose **Set up InputStream Adaptive…**
+or **Set up FFmpeg Direct…**, then choose the install, enable or settings
+action Kodi offers. After installation, revisit the setup item to enable or
+configure the add-on as needed. You can also open Kodi’s **Add-ons** browser,
+install each add-on from the official **Kodi Add-on repository** under
+**VideoPlayer InputStream**, then find it under **My add-ons** to **Enable**
+or **Configure** it. Availability depends on Kodi version, platform and device.
+Use a dedicated writable folder for FFmpeg Direct’s buffer. The add-on deletes
+nonhidden files ending in .idx and .seg there. Estimate space from the measured
+total stream bitrate: bitrate × duration ÷ 8. For example, 10 Mb/s is about
+1.1 GB for 15 minutes or 4.5 GB for an hour, before overhead. Check actual free
+space and leave generous headroom. A long pause can use more disk than the
+configured duration suggests; that setting is not a hard quota. Local buffering
+on the Fire Stick has not been qualified. Standard playback or a verified HLS
+history window does not need this local FFmpeg Direct buffer.
+[Buffer sizing and test evidence](FOUR-KODI-LANES.md#local-live-timeshift)
+
+Both formats request original video from the DVR’s advertised playlist.
+Both HLS players require the exact selected source’s export. Watch shows the
+format and player, opens with **No** selected, and rechecks the source and
+playlist after consent. Hub keeps the selected player, format and source for
+that Watch. HLS history depends on what the export exposes. Published Channels
+documentation provides no rewind duration for third-party exports.
+[Channels streaming documentation](https://getchannels.com/docs/apps/usage/streaming/) · [Channels export documentation](https://getchannels.com/docs/channels-dvr-server/how-to/export-channels/)
+
+### Recording playback
+
 - On an eligible DVR recording, **More → Resume from Channels position**
   tries the saved position reported by Channels. Choose **Play** to start from
   the beginning. If there is no usable position, Resume does not start playback.

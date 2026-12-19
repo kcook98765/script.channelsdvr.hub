@@ -8,8 +8,8 @@ from urllib.request import Request, ProxyHandler, build_opener
 from .metadata_http import MetadataError, _NoRedirect, _origin, _unique_object, _finite_float, _reject_constant
 from .newbuild_compatibility import supported_build
 from .playback_descriptors import (PlaybackError, PlaybackDescriptor, LibraryRecording, LiveProviderScope,
-    LIVE_PLAYLIST_BYTES, LIVE_STREAM_FORMATS, component, require, media_url, recording_episode, require_recording_file,
-    resume_position, live_channel_evidence, live_playlist_url, live_label)
+    HLS_PLAYERS, LIVE_PLAYLIST_BYTES, LIVE_STREAM_FORMATS, component, require, media_url, recording_episode,
+    require_recording_file, resume_position, live_channel_evidence, live_playlist_url, live_label)
 
 
 _ROUTE_UNSUPPORTED = object()
@@ -246,6 +246,8 @@ class PlaybackMetadataClient:
         if stage:
             stream_format = selection.live_format
             require(type(stream_format) is str and stream_format in LIVE_STREAM_FORMATS)
+            require(stream_format != 'hls' or
+                    type(selection.live_hls_player) is str and selection.live_hls_player in HLS_PLAYERS)
         version = self.status(stage=stage)
         require(selection.expected_build is None or selection.expected_build == version,
                 'unsupported_build' if stage else 'metadata_rejected', stage)
