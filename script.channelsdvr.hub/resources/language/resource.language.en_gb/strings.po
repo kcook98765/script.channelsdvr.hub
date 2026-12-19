@@ -4306,3 +4306,223 @@ msgstr ""
 msgctxt "#31980"
 msgid "Partial DVR coverage"
 msgstr ""
+
+msgctxt "#30749"
+msgid "DVR status recheck"
+msgstr ""
+
+msgctxt "#30750"
+msgid "Playback metadata"
+msgstr ""
+
+msgctxt "#30751"
+msgid "Before confirmation"
+msgstr ""
+
+msgctxt "#30752"
+msgid "After confirmation"
+msgstr ""
+
+msgctxt "#30753"
+msgid "{phase} · {stage} · {reason}"
+msgstr ""
+
+msgctxt "#30754"
+msgid "{failure}\nSee Settings → Connection → Connection status."
+msgstr ""
+
+msgctxt "#30755"
+msgid "HTTP error"
+msgstr ""
+
+msgctxt "#30756"
+msgid "HTTP {status}"
+msgstr ""
+
+msgctxt "#30757"
+msgid "Transport failed"
+msgstr ""
+
+msgctxt "#30758"
+msgid "Unexpected response type or encoding"
+msgstr ""
+
+msgctxt "#30759"
+msgid "Invalid JSON or UTF-8"
+msgstr ""
+
+msgctxt "#30760"
+msgid "Unexpected metadata structure"
+msgstr ""
+
+msgctxt "#30761"
+msgid "Response limit exceeded"
+msgstr ""
+
+msgctxt "#30762"
+msgid "Timed out"
+msgstr ""
+
+msgctxt "#30763"
+msgid "DVR build verification failed"
+msgstr ""
+
+msgctxt "#30764"
+msgid "Invalid playlist format"
+msgstr ""
+
+msgctxt "#30765"
+msgid "Selected identity missing"
+msgstr ""
+
+msgctxt "#30766"
+msgid "Identity conflict"
+msgstr ""
+
+msgctxt "#30767"
+msgid "Matching stream route missing"
+msgstr ""
+
+msgctxt "#30768"
+msgid "Multiple possible stream routes"
+msgstr ""
+
+msgctxt "#30769"
+msgid "Metadata rejected"
+msgstr ""
+
+msgctxt "#30770"
+msgid "Cancelled"
+msgstr ""
+
+msgctxt "#30771"
+msgid "Checking before confirmation"
+msgstr ""
+
+msgctxt "#30772"
+msgid "Checking after confirmation"
+msgstr ""
+
+msgctxt "#30773"
+msgid "Verified before confirmation"
+msgstr ""
+
+msgctxt "#30774"
+msgid "Verified after confirmation"
+msgstr ""
+
+msgctxt "#30775"
+msgid "Incomplete"
+msgstr ""
+
+msgctxt "#30776"
+msgid "Not attempted"
+msgstr ""
+
+msgctxt "#30777"
+msgid "Sent"
+msgstr ""
+
+msgctxt "#30778"
+msgid "Send outcome unknown"
+msgstr ""
+
+msgctxt "#30779"
+msgid "Refused"
+msgstr ""
+
+msgctxt "#30780"
+msgid "Could not prepare the Kodi handoff"
+msgstr ""
+
+msgctxt "#30781"
+msgid "Observed"
+msgstr ""
+
+msgctxt "#30782"
+msgid "Not observed"
+msgstr ""
+
+msgctxt "#30783"
+msgid "Stopped (advisory)"
+msgstr ""
+
+msgctxt "#30784"
+msgid "Ended (advisory)"
+msgstr ""
+
+msgctxt "#30785"
+msgid "Error (advisory)"
+msgstr ""
+
+msgctxt "#30786"
+msgid "Live preflight: {preflight}\nKodi handoff: {handoff}\nAV started: {av}\nTerminal callback: {terminal}"
+msgstr ""
+
+msgctxt "#30956"
+msgid "DVR did not provide source inventory"
+msgstr ""
+
+msgctxt "#30957"
+msgid "Source inventory could not be read"
+msgstr ""
+
+msgctxt "#30958"
+msgid "Source inventory exceeded the response limit"
+msgstr ""
+
+msgctxt "#30959"
+msgid "DVR reported an empty source inventory"
+msgstr ""
+
+msgctxt "#31981"
+msgid "Saved Guide"
+msgstr ""
+
+msgctxt "#31982"
+msgid "Preparing the Guide for this slot. Check again once the current listings are ready."
+msgstr ""
+
+msgctxt "#31983"
+msgid "Showing earlier Guide data. Refresh to check what the DVR returns for this slot."
+msgstr ""
+
+msgctxt "#31984"
+msgid "DVR sent a matching row with no airing at this time."
+msgstr ""
+
+msgctxt "#31985"
+msgid "No matching row in this DVR response for the selected slot. Check the Guide in Channels DVR for the same source and time."
+msgstr ""
+
+msgctxt "#31986"
+msgid "The DVR supplied matching data that Hub could not use for this slot. See the Guide counts in Connection status."
+msgstr ""
+
+msgctxt "#31987"
+msgid "Some sources sent matching rows with no airing here. Choose a source to check its row."
+msgstr ""
+
+msgctxt "#31988"
+msgid "Current DVR row coverage is unknown for this slot. See Connection status."
+msgstr ""
+
+msgctxt "#31989"
+msgid "Multiple DVR listings share this start time. Inspect the source-specific row."
+msgstr ""
+
+msgctxt "#31990"
+msgid "Sources: {sources}\nNo tuner count reported\nAvailability is unknown"
+msgstr ""
+
+msgctxt "#31991"
+msgid "Previous observation: {timestamp}"
+msgstr ""
+
+msgctxt "#31992"
+msgid "Source inventory has not been read"
+msgstr ""
+
+msgctxt "#31993"
+msgid "Sources: {sources} · Reported tuners: {tuners}\nReporting sources: {reporting} · Unknown: {unknown}\nAvailability is unknown"
+msgstr ""

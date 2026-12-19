@@ -18,21 +18,24 @@ from .pass_browser import display_text
 
 
 LIVE_PLAYLIST_BYTES = 4 * 1024 * 1024
-LIVE_STAGES = frozenset(('status', 'channels', 'devices', 'playlist'))
+LIVE_STAGES = frozenset(('status', 'channels', 'devices', 'playlist', 'status_recheck'))
 _PLAYLIST_NEWLINE = re.compile(r'\r\n|[\n\r\v\f\x1c-\x1e\x85\u2028\u2029]')
 _PLAYBACK_CODES = frozenset((
     'metadata_rejected', 'file_missing', 'cancelled', 'timeout', 'network_error',
-    'unsupported_build', 'resume_unavailable', 'live_endpoint', 'live_limit',
+    'unsupported_build', 'resume_unavailable', 'live_http', 'live_transport',
+    'live_representation', 'live_json', 'live_shape', 'live_limit',
     'live_playlist_invalid', 'live_identity_missing', 'live_identity_conflict',
     'live_route_missing', 'live_route_ambiguous',
 ))
 
 
 class PlaybackError(Exception):
-    """Closed diagnostic code only; never propagate URLs/response/exception text."""
-    def __init__(self, code='metadata_rejected', stage=None):
+    """Closed diagnostic fields. No URLs, response text or exception details."""
+    def __init__(self, code='metadata_rejected', stage=None, *, http_status=None):
         self.code = code if type(code) is str and code in _PLAYBACK_CODES else 'metadata_rejected'
         self.stage = stage if type(stage) is str and stage in LIVE_STAGES else None
+        self.http_status = (http_status if self.code == 'live_http' and self.stage is not None
+                            and type(http_status) is int and 100 <= http_status <= 599 else None)
         super().__init__(self.code)
 
 
@@ -266,9 +269,9 @@ def resume_position(public, file, selected):
 
 
 def _live_rows(value, limit, stage):
-    require(type(value) is list, 'live_endpoint', stage)
+    require(type(value) is list, 'live_shape', stage)
     require(len(value) <= limit, 'live_limit', stage)
-    require(all(type(entry) is dict for entry in value), 'live_endpoint', stage)
+    require(all(type(entry) is dict for entry in value), 'live_shape', stage)
     return value
 
 
@@ -321,7 +324,7 @@ def live_channel_evidence(key, channels, devices):
             entry_number = entry.get('number')
             if (type(entry_id) is not str or not entry_id.strip() or entry_id in route_ids
                     or type(entry_number) is not str or not entry_number.strip() or entry_number in route_ids):
-                raise PlaybackError('live_endpoint', 'channels') from None
+                raise PlaybackError('live_identity_conflict', 'channels') from None
             continue
         usable_catalog.append(entry)
     catalog = usable_catalog
@@ -420,7 +423,7 @@ def live_playlist_url(origin, evidence, playlist, *, scoped=False, check=lambda:
 def live_label(key, channels):
     """Fresh station display only; never selected EPG title or tune identity."""
     matches = [r for r in rows(channels) if r.get('id') == key.channel_id and r.get('source_id') == key.source_id]
-    require(len(matches) == 1)
+    require(len(matches) == 1, 'live_identity_conflict', 'channels')
     def label(value):
         if type(value) is not str:
             return None
@@ -428,6 +431,6 @@ def live_label(key, channels):
         safe = ''.join(f'\\u{ord(c):04X}' if 0xD800 <= ord(c) <= 0xDFFF else c for c in value[:512])
         return display_text(safe, 512)
     number = label(matches[0].get('number'))
-    require(number is not None)
+    require(number is not None, 'live_identity_conflict', 'channels')
     name = label(matches[0].get('name'))
     return display_text(number + (' ' + name if name and name != number else ''), 512)

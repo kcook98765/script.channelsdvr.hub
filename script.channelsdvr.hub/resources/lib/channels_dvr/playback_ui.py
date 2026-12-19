@@ -18,7 +18,6 @@ from .ui_text import text
 
 _LIVE_INTENT_SECONDS = 300
 _LIVE_FAILURE_MESSAGES = {
-    'live_endpoint': 'live_read_endpoint',
     'live_limit': 'live_read_limit',
     'timeout': 'live_read_timeout',
     'unsupported_build': 'live_read_build',
@@ -28,6 +27,34 @@ _LIVE_FAILURE_MESSAGES = {
     'live_route_missing': 'live_read_route_missing',
     'live_route_ambiguous': 'live_read_route_ambiguous',
 }
+_LIVE_REASONS = {
+    'live_http': 'live_reason_http', 'live_transport': 'live_reason_transport',
+    'live_representation': 'live_reason_representation', 'live_json': 'live_reason_json',
+    'live_shape': 'live_reason_shape', 'live_limit': 'live_reason_limit',
+    'timeout': 'live_reason_timeout', 'unsupported_build': 'live_reason_build',
+    'live_playlist_invalid': 'live_reason_playlist', 'live_identity_missing': 'live_reason_identity_missing',
+    'live_identity_conflict': 'live_reason_identity_conflict', 'live_route_missing': 'live_reason_route_missing',
+    'live_route_ambiguous': 'live_reason_route_ambiguous', 'cancelled': 'live_result_cancelled',
+}
+_LIVE_TERMINAL = {
+    'stopped_observed': 'live_terminal_stopped', 'ended_observed': 'live_terminal_ended',
+    'error_observed': 'live_terminal_error',
+}
+_LIVE_HANDOFF = {
+    'handoff': 'live_handoff_sent', 'handoff_unknown': 'live_handoff_unknown',
+    'handoff_refused': 'live_handoff_refused', 'handoff_failed': 'live_handoff_preparation_failed',
+}
+
+
+@dataclass
+class _LiveDiagnostic:
+    session: object = field(repr=False)
+    rechecking: bool = False
+    verified: bool = False
+    error: PlaybackError | None = None
+    handoff: str | None = None
+    av_started: bool = False
+    terminal: str | None = None
 
 
 @dataclass(frozen=True, eq=False)
@@ -59,6 +86,7 @@ class PlaybackUI:
         self._live_bookmark = None
         self.state = 'idle'
         self._error_stage = None
+        self._live_diagnostic = None
 
     def _config(self):
         w = self.window
@@ -75,6 +103,9 @@ class PlaybackUI:
 
     def _source(self):
         config = self._config()
+        live = self._live_diagnostic
+        if live is not None and live.session is not self.window._live_session:
+            self._live_diagnostic = None
         binding = None if config is None else (config, self.window._live_session,
             self.window._live_session._catalog_epoch)
         if binding != self._binding:
@@ -198,6 +229,8 @@ class PlaybackUI:
         self._detach_player()  # new attempt cannot sample or publish the old one
         self._error_stage = None
         selection = self.selection()
+        self._live_diagnostic = (_LiveDiagnostic(self.window._live_session)
+                                 if selection is not None and selection.kind == 'live' else None)
         if selection is None or (resume and (selection.kind != 'recording' or selection.partial)):
             self.state = 'selection_unavailable'
             gui.Dialog().ok(self.window.t('playback'), self.window.t('play_read_hint_required'))
@@ -319,6 +352,9 @@ class PlaybackUI:
         consent = _LiveConsent(selection, attempt, context, self._binding,
                                 self._clock() + _LIVE_INTENT_SECONDS, descriptor.source_pinned,
                                 display_label, provider_scope)
+        if self._live_diagnostic is not None:
+            self._live_diagnostic.rechecking = True
+            self._live_diagnostic.verified = False
         # Same serial worker, NEW client/attempt, original input lease. No GUI post
         # and no old URL/descriptor is carried into the fresh post-consent read.
         try:
@@ -361,6 +397,7 @@ class PlaybackUI:
         result = self.worker.poll() if self.worker is not None else None
         if result is not None and pending is not None and self._current(pending):
             selection, token, _ = pending
+            live = self._live_diagnostic if selection.kind == 'live' else None
             if type(result) is not PlaybackResult:
                 self.cancel()
                 self.state = 'metadata_rejected'
@@ -370,12 +407,16 @@ class PlaybackUI:
             descriptor = result.descriptor
             if (result.error is not None or descriptor is None):
                 self.cancel()
-                error = PlaybackError(result.error, result.error_stage)
+                error = PlaybackError(result.error, result.error_stage, http_status=result.http_status)
                 self.state = error.code
                 self._error_stage = error.stage
                 key = _LIVE_FAILURE_MESSAGES.get(error.code) if selection.kind == 'live' else None
+                if live is not None:
+                    live.error = error
                 if key is not None and error.stage is not None:
                     message = w.t(key, endpoint=w.t('live_stage_' + error.stage))
+                elif live is not None:
+                    message = w.t('live_read_failure', failure=self._live_failure(live))
                 else:
                     message = w.t('resume_unavailable' if self.state == 'resume_unavailable' else 'play_failed')
                 gui.Dialog().ok(w.t('playback'), message)
@@ -404,6 +445,8 @@ class PlaybackUI:
                     self.state = 'metadata_rejected'
                     return
                 if consent is None:
+                    if live is not None:
+                        live.verified = True
                     self._review_live(gui, pending, descriptor, label, provider)
                     return
                 if (not self._consent_matches(consent, pending) or label != consent.display_label
@@ -415,6 +458,8 @@ class PlaybackUI:
                 self.cancel()
                 self.state = 'cancelled'
                 return
+            if live is not None:
+                live.verified = True
             self.cancel(keep_input=True)
             lease = pending[2][2]
             try:
@@ -451,6 +496,8 @@ class PlaybackUI:
                     gui.Dialog().ok(w.t('playback'), w.t('play_failed'))
             finally:
                 w._dispatcher.cancel_playback_input(lease)
+            if live is not None:
+                live.handoff = _LIVE_HANDOFF.get(self.state)
             if (selection.kind == 'live' and self.state in ('handoff_failed', 'handoff_unknown', 'handoff_refused')
                     and not w._closed and w._owns_playback_foreground()):
                 gui.Dialog().ok(w.t('playback'), w.t('live_handoff_failed'))
@@ -463,6 +510,12 @@ class PlaybackUI:
                     pass  # The stream was already handed off exactly once.
         if self.player is not None:
             for state in self.player.poll():
+                live = self._live_diagnostic
+                if live is not None and live.handoff in ('live_handoff_sent', 'live_handoff_unknown'):
+                    if state == 'av_started':
+                        live.av_started = True
+                    if state in _LIVE_TERMINAL:
+                        live.terminal = _LIVE_TERMINAL[state]
                 if self._pending is None and self.state != 'handoff_unknown':
                     self.state = state  # callbacks cannot resolve an ambiguous send
                     if state == 'av_started' and self._live_bookmark is not None:
@@ -475,8 +528,34 @@ class PlaybackUI:
                                 and w._saved_config() == config):
                             hub.remember_live(channel)
 
+    def _live_failure(self, live):
+        w = self.window
+        error = live.error
+        stage = w.t('live_stage_' + error.stage) if error.stage else w.t('live_stage_preflight')
+        reason = w.t(_LIVE_REASONS.get(error.code, 'live_reason_rejected'))
+        if error.http_status is not None:
+            reason = w.t('live_reason_http_status', status=error.http_status)
+        return w.t('live_preflight_failure',
+                   phase=w.t('live_after_confirmation' if live.rechecking else 'live_before_confirmation'),
+                   stage=stage, reason=reason)
+
     def diagnostic_text(self):
         self.window._dispatcher.assert_owner()
+        live = self._live_diagnostic
+        if live is not None and live.session is self.window._live_session:
+            w = self.window
+            if live.error is not None:
+                preflight = self._live_failure(live)
+            elif live.verified:
+                preflight = w.t('live_verified_after' if live.rechecking else 'live_verified_before')
+            elif self._pending is not None:
+                preflight = w.t('live_checking_after' if live.rechecking else 'live_checking_before')
+            else:
+                preflight = w.t('live_check_incomplete')
+            return w.t('live_diagnostic', preflight=preflight,
+                       handoff=w.t(live.handoff or 'live_handoff_not_attempted'),
+                       av=w.t('live_observed' if live.av_started else 'live_not_observed'),
+                       terminal=w.t(live.terminal or 'live_not_observed'))
         # An explicit diagnostic checkpoint, not a poll loop or a control gate.
         sample = (self.player.recording_readback() if self.player is not None and self._pending is None
                   else None)

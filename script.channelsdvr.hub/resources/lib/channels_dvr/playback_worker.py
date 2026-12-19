@@ -19,6 +19,7 @@ class PlaybackResult:
     error: str | None = None
     direct_fallback: bool = False
     error_stage: str | None = None
+    http_status: int | None = None
 
 
 class PlaybackWorker:
@@ -87,7 +88,8 @@ class PlaybackWorker:
                     descriptor = client.prepare(selection, attempt)
                 result = PlaybackResult(selection, attempt, descriptor, direct_fallback=direct and path is None)
             except PlaybackError as exc:
-                result = PlaybackResult(selection, attempt, error=exc.code, error_stage=exc.stage)
+                result = PlaybackResult(selection, attempt, error=exc.code, error_stage=exc.stage,
+                                        http_status=exc.http_status)
             except Exception:
                 result = PlaybackResult(selection, attempt, error='metadata_rejected')
             with self._condition:

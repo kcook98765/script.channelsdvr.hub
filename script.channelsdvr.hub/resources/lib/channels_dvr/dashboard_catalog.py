@@ -77,4 +77,12 @@ ROWS = (
     ('dashboard_card_passes', 30953, 'Passes'),
     ('dashboard_card_listings', 30954, 'Listings cache'),
     ('dashboard_card_activity', 30955, 'Reported activity'),
+    ('dashboard_sources_absent', 30956, 'DVR did not provide source inventory'),
+    ('dashboard_sources_unreadable', 30957, 'Source inventory could not be read'),
+    ('dashboard_sources_limit', 30958, 'Source inventory exceeded the response limit'),
+    ('dashboard_sources_empty', 30959, 'DVR reported an empty source inventory'),
+    ('dashboard_sources_no_count', 31990, 'Sources: {sources}\nNo tuner count reported\nAvailability is unknown'),
+    ('dashboard_sources_observed', 31991, 'Previous observation: {timestamp}'),
+    ('dashboard_sources_pending', 31992, 'Source inventory has not been read'),
+    ('dashboard_sources_counts', 31993, 'Sources: {sources} · Reported tuners: {tuners}\nReporting sources: {reporting} · Unknown: {unknown}\nAvailability is unknown'),
 )

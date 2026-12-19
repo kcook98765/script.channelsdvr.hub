@@ -8,6 +8,10 @@ import re
 from .newbuild_compatibility import supported_build
 
 
+class SourceInventoryLimit(ValueError):
+    """The device row limit rejected the inventory."""
+
+
 def counter(value):
     return value if type(value) is int and 0 <= value <= 2**63-1 else None
 
@@ -59,8 +63,10 @@ def parse_resource(name, value, now):
                     enabled=value.get('enabled') if type(value.get('enabled')) is bool else None,
                     busy=value.get('busy') if type(value.get('busy')) is bool else None)
     if name == 'sources':
-        if type(value) is not list or len(value) > 4096:
+        if type(value) is not list:
             raise ValueError('shape')
+        if len(value) > 4096:
+            raise SourceInventoryLimit()
         seen, tuners, reporting, unknown = set(), 0, 0, 0
         for row in value:
             if type(row) is not dict:
@@ -75,7 +81,8 @@ def parse_resource(name, value, now):
             else:
                 tuners += count
                 reporting += 1
-        return dict(sources=len(seen), tuners=tuners, reporting=reporting, unknown=unknown)
+        return dict(sources=len(seen), tuners=tuners if reporting else None,
+                    reporting=reporting, unknown=unknown)
     if name == 'passes':
         if type(value) is not list or len(value) > 20000 or any(type(r) is not dict for r in value):
             raise ValueError('shape')
@@ -116,6 +123,7 @@ class DashboardState:
         self.unsupported_version = None
         self.error = False
         self.partial = False
+        self.source_issue = None
         self.last_success = None
         self.revision = 0
 
@@ -124,6 +132,7 @@ class DashboardState:
         self.reported_version = result.version
         self.error = result.error
         self.partial = False
+        self.source_issue = None
         if result.unsupported and result.version is not None:
             self.values.clear()
             self.accepted_version = None
@@ -135,6 +144,7 @@ class DashboardState:
         if not coherent or not supported_build(result.version):
             # Failed/unknown/drifting observations never retag accepted values.
             self.values = {k: ResourceValue(v.values, v.fetched_at, True) for k, v in self.values.items()}
+            self.source_issue = 'unreadable'
             return False
         if result.version != self.accepted_version:
             self.values.clear()
@@ -143,7 +153,10 @@ class DashboardState:
         self.unsupported_version = None
         for name, values in result.resources:
             old = self.values.get(name)
-            if values is not None and old is not None:
+            if name == 'sources' and values is None:
+                self.source_issue = (result.source_issue if result.source_issue in ('absent', 'limit')
+                                     else 'unreadable')
+            if values is not None and old is not None and name != 'sources':
                 prior = dict(old.values)
                 retained = any(v is None and prior.get(k) is not None for k, v in values)
                 merged = tuple((k, prior[k] if v is None and prior.get(k) is not None else v) for k, v in values)
@@ -151,7 +164,7 @@ class DashboardState:
                 self.values[name] = ResourceValue(merged, old.fetched_at if retained else result.fetched_at,
                                                   retained)
             elif values is not None:
-                # Fresh unreported fields are unknown, not retained/failed reads.
+                # Source counts describe one inventory observation and replace it as a unit.
                 self.values[name] = ResourceValue(values, result.fetched_at)
             elif old is not None:
                 self.values[name] = ResourceValue(old.values, old.fetched_at, True)

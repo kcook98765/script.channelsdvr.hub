@@ -27,7 +27,7 @@ from channels_dvr.guide_index import IndexInput, build_index
 from channels_dvr.guide_limits import MIB, response_preset
 from channels_dvr.guide_render import (GRID_LEFT, GUIDE_PANEL_TOP, GUIDE_TAB_INSET, ROW_PITCH, ROW_TOP)
 from channels_dvr.guide_screen import (CLOCK, DAY, DESCRIPTION, GUIDE_SURFACE, HEADING, LOCAL_MATCH, METADATA,
-                                       NOW, RANGE, RATINGS, TITLE, day_choices, paint_clock, timeline_x)
+                                       NOW, RANGE, RATINGS, TITLE, day_choices, paint_clock, paint_preview, timeline_x)
 from channels_dvr.guide_source_filter import SETTING as GUIDE_SOURCE, updated as saved_guide_source
 from channels_dvr.hub_bookmarks import (
     BookmarkScope, HubBookmarks, MAX_BOOKMARK_BYTES, MAX_RECENT_TERMS,
@@ -1745,7 +1745,7 @@ class NavigationTests(unittest.TestCase):
 
         for answer, state, gap in ((False, 'cancelled', False), (True, 'handoff', False),
                                    (True, 'live_route_missing', False), (True, 'handoff', True),
-                                   (True, 'live_endpoint', True)):
+                                   (True, 'live_identity_conflict', True)):
             with self.subTest(state=state, gap=gap):
                 self.w, publish, _ = self.source_filter_window({'server_origin': '192.0.2.10'}, group_numbers=True)
                 w = self.w
@@ -1790,6 +1790,20 @@ class NavigationTests(unittest.TestCase):
                     def play(self, *args, **kwargs):
                         send(*args, **kwargs)
 
+                    def isPlaying(self):
+                        return True
+
+                    isPlayingVideo = isPlaying
+
+                    def isExternalPlayer(self):
+                        return False
+
+                    def getPlayingFile(self):
+                        return rechecked_url
+
+                    def getPlayingItem(self):
+                        return item
+
                 path = ADAPTER.with_name('playback_native.py')
                 spec = spec_from_file_location('channels_dvr._fake_live_player', path)
                 native = module_from_spec(spec)
@@ -1811,7 +1825,7 @@ class NavigationTests(unittest.TestCase):
                     send.assert_not_called()
                     if state == 'live_route_missing':
                         fixture.scoped_body = fixture.playlist(SOURCE_A)
-                    elif state == 'live_endpoint':
+                    elif state == 'live_identity_conflict':
                         fixture.channels.append(dict(id=target.channel_id, source_id='M3U-Regional/Fixture', number='90'))
                     else:
                         fixture.scoped_body = fixture.scoped_body.replace(fixture.media(SOURCE_B).encode(),
@@ -1838,13 +1852,63 @@ class NavigationTests(unittest.TestCase):
                     send.assert_called_once_with(rechecked_url, item, windowed=False)
                     item.setContentLookup.assert_called_once_with(False)
                     item.setMimeType.assert_called_once_with('video/mp2t')
-                elif state == 'live_endpoint':
+                    diag = w._playback_ui.diagnostic_text()
+                    self.assertIn('Live preflight: Verified after confirmation', diag)
+                    self.assertIn('Kodi handoff: Sent', diag)
+                    self.assertIn('AV started: Not observed', diag)
+                    item.getProperty.return_value = w._playback_ui.player._descriptor.attempt
+                    observer = w._playback_ui.player._player
+                    observer.onAVStarted()
+                    w.process_pending()
+                    observer.onPlayBackEnded()
+                    w.process_pending()
+                    self.assertIn('AV started: Observed', w._playback_ui.diagnostic_text())
+                    self.assertIn('Terminal callback: Ended (advisory)', w._playback_ui.diagnostic_text())
+                    send.assert_called_once()
+                elif state == 'live_identity_conflict':
                     self.assertEqual(w._playback_ui._error_stage, 'channels')
                     self.assertEqual(fixture.paths, prepared + fixture.metadata_paths)
+                    diag = w._playback_ui.diagnostic_text()
+                    self.assertIn('After confirmation · Channel catalog · Identity conflict', diag)
+                    self.assertIn('Kodi handoff: Not attempted', diag)
+                    self.assertNotIn(target.channel_id, diag)
                     send.assert_not_called()
                 else:
                     self.assertEqual(fixture.paths, prepared + (prepared[:-1] if answer else []))
                     send.assert_not_called()
+
+    def test_grouped_guide_selected_gap_reports_current_evidence_and_preparing(self):
+        from channels_dvr.metadata_repository import load_metadata
+        from guide_parity_fixture import MetadataFixture, SOURCE_A
+
+        self.w, publish, _ = self.source_filter_window({'server_origin': '192.0.2.10'}, group_numbers=True)
+        w = self.w
+        snapshot = load_metadata(MetadataFixture(w._development_config.namespace),
+                                 time_s=w.utc_now()-60, guide_windows=4)
+        publish(snapshot.channels.items, event_batch=snapshot.events, delivery=snapshot.guide_delivery)
+        conflicted = next(event for event in snapshot.events.items if event.title == 'Fixture B wins')
+        self.assertTrue(w.guide.focus_event(conflicted))
+        paint_preview(w)
+        self.assertIn('Multiple DVR listings share this start time',
+                      w.controls[DESCRIPTION].properties['setText'][0])
+        w.guide.set_source_filter((w._development_config.namespace, SOURCE_A))
+        for number, message in (('88.1', 'No matching row in this DVR response'),
+                                ('2.5', 'DVR sent a matching row with no airing at this time')):
+            with self.subTest(number=number):
+                channel = next(c for c in w.guide.channels if c.number == number)
+                self.assertTrue(w.guide.focus_channel(channel.key))
+                self.assertIsNone(w.guide.selected_event())
+                self.assertTrue(execute_command(w, self.gui, 'selection.open'))
+                body = self.dialog.ok.call_args.args[1]
+                self.assertIn(message, body)
+                self.assertNotIn(channel.key.channel_id, body)
+        with patch.object(w._live_session, '_loading', True):
+            w.render()
+            self.assertIn(w.t('preparing_guide'), w.controls[TITLE].properties['setLabel'][0])
+            w._details()
+            body = self.dialog.ok.call_args.args[1]
+            self.assertIn('Preparing the Guide', body)
+            self.assertNotIn('DVR sent a matching row', body)
 
     def test_grouped_guide_actions_and_search_reveal_return_to_exact_bookmark(self):
         from channels_dvr.metadata_repository import load_metadata
@@ -2038,6 +2102,7 @@ class NavigationTests(unittest.TestCase):
 
     def test_cached_scroll_adoption_rejects_regression_and_keeps_the_live_session(self):
         from channels_dvr.guide_archive_page import ArchiveSource
+        from channels_dvr.guide_delivery import GuideDelivery
 
         self.w, publish, stations = self.source_filter_window({'server_origin': '192.0.2.10'}, group_numbers=True)
         w = self.w
@@ -2053,10 +2118,12 @@ class NavigationTests(unittest.TestCase):
         def deliver(horizon):
             ident = object()
             receipt = MetadataSubmission(2, 2, live.incarnation, ident, 0)
-            events = tuple(Event('preview', c.key, horizon[0], horizon[1], c.name, action_qualified=False)
+            events = tuple(Event('preview', c.key, horizon[0], horizon[0]+1800, c.name, action_qualified=False)
                            for c in reversed(stations))
+            delivery = (GuideDelivery(horizon[0]+1800, horizon[0]+3600, frozenset(), frozenset()),)
             src = IndexInput(events, archive.channels, w._development_config.namespace,
-                             archive.version, horizon, start, 2, ident, live.incarnation, group_numbers=True)
+                             archive.version, horizon, start, 2, ident, live.incarnation,
+                             delivery=delivery, group_numbers=True)
             rt.context = rt._context(receipt)
             rt.context.viewport_scroll = True
             rt.context.archive = archive
@@ -2079,6 +2146,14 @@ class NavigationTests(unittest.TestCase):
         self.assertEqual(w.guide.selection.channel, stations[1].key)
         self.assertFalse(rt.selected())
         self.assertIsNone(w._playback_ui.selection(rebind=False))
+        with patch.object(rt, '_archive_source', return_value=archive):
+            w.guide.jump(viewport+1800)
+            self.assertIsNone(w.guide.selected_event())
+            w.render()
+            paint_preview(w)
+            self.assertEqual(w.controls[TITLE].properties['setLabel'], (w.t('guide_slot_cached'),))
+            self.assertIn('saved Guide', w.controls[DESCRIPTION].properties['setText'][0])
+            self.assertNotIn('DVR row not received', w.controls[DESCRIPTION].properties['setText'][0])
 
     def test_guide_source_picker_preserves_focus_collection_and_time_across_reopen(self):
         prefs = {'server_origin': '192.0.2.10'}
@@ -3701,8 +3776,30 @@ class NavigationTests(unittest.TestCase):
         player.handoff.assert_not_called()
         worker.submit.assert_called_once()
         self.assertIn('Live playlist exceeded', self.dialog.ok.call_args.args[1])
-        self.assertIn('live_limit (playlist)', self.w._playback_ui.diagnostic_text())
+        self.assertIn('Before confirmation · Live playlist · Response limit exceeded',
+                      self.w._playback_ui.diagnostic_text())
         self.assertNotIn('Fixture station', self.w._playback_ui.diagnostic_text())
+
+    def test_watch_live_http_stage_is_visible_in_connection_status_after_refresh_starts(self):
+        worker, player, _ = self.watch_live_fixture()
+        w = self.w
+        chosen, attempt = worker.submit.call_args.args
+        worker.poll.return_value = PlaybackResult(chosen, attempt, error='live_http', error_stage='channels',
+                                                  http_status=503)
+        w.process_pending()
+        self.assertIn('Before confirmation · Channel catalog · HTTP 503', self.dialog.ok.call_args.args[1])
+        self.dialog.yesno.assert_not_called()
+        player.handoff.assert_not_called()
+        w._live_session.warning_details = lambda: ''
+        w._artwork_ui.diagnostic_text = lambda: ''
+        with patch.object(w._live_session, 'loading', True), patch('channels_dvr.pass_ui._programme_scope') as viewer:
+            w._playback_ui.poll(self.gui)
+            self.settings_group('connection')
+            self.click(self.hits('row')[('connection.status',)])
+            body = viewer.call_args.args[2]
+            self.assertIn('Live preflight: Before confirmation · Channel catalog · HTTP 503', body)
+            self.assertIn('Kodi handoff: Not attempted', body)
+            self.assertNotIn('Fixture station', body)
 
     def test_watch_live_reports_kodi_handoff_after_consent_and_fresh_metadata(self):
         worker, player, start = self.watch_live_fixture()
@@ -3717,7 +3814,7 @@ class NavigationTests(unittest.TestCase):
         start.assert_not_called()
         self.assertIn('handoff to Kodi', self.dialog.ok.call_args.args[1])
         self.assertNotIn('private', self.dialog.ok.call_args.args[1])
-        self.assertIn('handoff_failed', self.w._playback_ui.diagnostic_text())
+        self.assertIn('Kodi handoff: Could not prepare the Kodi handoff', self.w._playback_ui.diagnostic_text())
 
     def test_watch_live_cannot_use_preflight_when_sdk_cannot_select_default_no(self):
         worker, player, start = self.watch_live_fixture()

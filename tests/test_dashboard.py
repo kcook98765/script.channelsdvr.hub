@@ -11,6 +11,7 @@ import json
 import sys
 import xml.etree.ElementTree as ET
 import unittest
+from urllib.error import HTTPError
 
 from channels_dvr.dashboard_http import DashboardResult, DashboardStatusReadClient
 from channels_dvr.dashboard_models import DashboardState, ResourceSummary, parse_resource
@@ -1269,6 +1270,61 @@ class DashboardTransportTests(unittest.TestCase):
         self.assertTrue(item.coherent)
         self.assertTrue(item.error)
         self.assertIsNone(dict(item.resources)['activity'])
+
+    def test_sources_card_distinguishes_missing_unreadable_limited_and_unreported_inventory(self):
+        w = Window()
+        ui = w._dashboard_ui
+        ui.timestamp = lambda stamp: 'observation {}'.format(stamp)
+        for response, expected in (
+                (HTTPError(CONFIG.origin, 404, 'private', Message(), io.BytesIO(b'private')),
+                 'DVR did not provide source inventory'),
+                (Response({'private': True}), 'Source inventory could not be read'),
+                (Response([0] * 300001), 'Source inventory exceeded the response limit'),
+                (Response([]), 'DVR reported an empty source inventory'),
+                (Response([{'DeviceID': 'PRIVATE', 'Channels': []}]), 'No tuner count reported'),
+                (Response([{'DeviceID': 'PRIVATE', 'TunerCount': 0}]), 'Reported tuners: 0')):
+            with self.subTest(expected=expected):
+                responses = self.responses()
+                responses[3] = response
+                client, calls = self.client(responses)
+                item = client.read()
+                self.assertTrue(item.coherent)
+                self.assertEqual(len(calls), 6)
+                self.assertEqual(dict(item.resources)['passes'], (('total', 0), ('paused', 0), ('active', 0), ('unknown', 0)))
+                ui.refresh()
+                ui.poll()
+                ui.worker.result = (ui.token, item)
+                ui.poll()
+                ui.render()
+                body = w.controls[402].calls[-1][1][0]
+                self.assertIn(expected, body)
+                self.assertNotIn('private', body.casefold())
+                if 'No tuner count' in expected:
+                    self.assertNotIn('Reported tuners: 0', body)
+        responses = self.responses()
+        responses[3] = Response('x' * (4 * 1024 * 1024))
+        client, _ = self.client(responses)
+        client.wall = lambda: 2000
+        ui.refresh()
+        ui.poll()
+        ui.worker.result = (ui.token, client.read())
+        ui.poll()
+        self.assertIn('Source inventory exceeded the response limit', ui.cards()[2])
+        self.assertIn('observation 1000', ui.cards()[2])
+        self.assertIn('Reported tuners: 0', ui.cards()[2])
+        self.assertEqual(ui.state.values['passes'].fetched_at, 2000)
+
+        responses = self.responses()
+        responses[3] = Response([{'DeviceID': 'PRIVATE'}])
+        client, _ = self.client(responses)
+        client.wall = lambda: 3000
+        ui.refresh()
+        ui.poll()
+        ui.worker.result = (ui.token, client.read())
+        ui.poll()
+        self.assertIn('No tuner count reported', ui.cards()[2])
+        self.assertNotIn('Reported tuners: 0', ui.cards()[2])
+        self.assertFalse(ui.state.values['sources'].unavailable)
 
     def test_optional_failure_is_partial_but_status_drift_is_incoherent(self):
         responses = self.responses()

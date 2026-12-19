@@ -19,7 +19,7 @@ from .guide import GuideController, Selection
 from .guide_runtime import GuideRuntime, display_repository
 from .guide_response_ui import can_scroll_retained
 from .guide_fixture_data import FixtureMode as FixtureMode
-from .guide_gap import show_station_gap
+from .guide_gap import selected_delivery_gap, show_station_gap, slot_scope
 from .guide_render import RenderMemo, draw, ensure_pool
 from .guide_screen import (
     hide_guide, paint_empty_guide, paint_guide, paint_guide_notice, paint_source_notice,
@@ -854,7 +854,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
                         self.t('demo_hint') if self.demo_allowed() else self.t('connection_prompt')))
             return
         if self.view == 'Guide':
-            paint_guide(self, retained)
+            paint_guide(self, retained, data)
             return retained
         library_list_ui.render(self, xbmcgui, self._rows(), data)
 
@@ -886,6 +886,12 @@ class ChannelsWindow(xbmcgui.WindowXML):
             self._dvr.show(dialog_for(self, xbmcgui))
             return
         data = self._current_data()
+        if (self.view == 'Guide' and self._live_session is not None and self._development_blocked is None
+                and self.guide.group_numbers and self.guide.selected_event() is None
+                and self.guide.channel(self.guide.selection.channel) is not None):
+            title, detail = slot_scope(self, data) or selected_delivery_gap(self.guide)
+            dialog_for(self, xbmcgui).ok(self.t(title), self.t(detail))
+            return
         if (self._live_session is not None and self._development_blocked is None
                 and self.view == "Guide" and self._guide_runtime.ready
                 and self.guide.selected_event() is None and not self.guide.group_numbers):

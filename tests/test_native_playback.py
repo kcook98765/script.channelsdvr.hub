@@ -5,15 +5,17 @@ from email.message import Message
 import io
 import json
 from pathlib import Path
+from socket import timeout as SocketTimeout
 from tempfile import TemporaryDirectory
 from threading import Event, get_ident
 import time
 import unittest
 from unittest.mock import patch
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 
 from guide_parity_fixture import SOURCE_A, SOURCE_B
 from channels_dvr.live_loader import DevelopmentConfig
+from channels_dvr.metadata_http import MetadataError, _NoRedirect
 from channels_dvr.models import ChannelKey, Recording
 from channels_dvr.library import LibraryBrowser
 from channels_dvr.playback_descriptors import (PlaybackError, PlaybackSelection,
@@ -417,8 +419,8 @@ class MetadataTransport(unittest.TestCase):
 
     def test_failed_scoped_export_never_retries_any_or_another_source(self):
         for error, code in (
-                (HTTPError(ORIGIN, 404, 'private', Message(), io.BytesIO()), 'live_endpoint'),
-                (HTTPError(ORIGIN, 302, 'private', Message(), io.BytesIO()), 'live_endpoint'),
+                (HTTPError(ORIGIN, 404, 'private', Message(), io.BytesIO()), 'live_http'),
+                (HTTPError(ORIGIN, 302, 'private', Message(), io.BytesIO()), 'live_http'),
                 (TimeoutError('private'), 'timeout')):
             with self.subTest(error=type(error), code=code):
                 fixture = LivePlaylistFixture()
@@ -426,6 +428,7 @@ class MetadataTransport(unittest.TestCase):
                 with self.assertRaises(PlaybackError) as caught:
                     fixture.prepare()
                 self.assertEqual((caught.exception.code, caught.exception.stage), (code, 'playlist'))
+                self.assertEqual(caught.exception.http_status, error.code if isinstance(error, HTTPError) else None)
                 self.assertEqual(fixture.paths, fixture.metadata_paths + [fixture.scoped_export])
 
     def test_reporter_size_live_catalog_inventory_and_playlist(self):
@@ -474,14 +477,19 @@ class MetadataTransport(unittest.TestCase):
                 fixture.channels.append(row)
                 with self.assertRaises(PlaybackError) as caught:
                     fixture.prepare()
-                self.assertEqual((caught.exception.code, caught.exception.stage), ('live_endpoint', 'channels'))
+                self.assertEqual((caught.exception.code, caught.exception.stage), ('live_identity_conflict', 'channels'))
                 self.assertEqual(fixture.paths, fixture.metadata_paths)
 
     def test_live_reader_distinguishes_closed_endpoint_limit_and_parse_failures(self):
         cases = [
-            ([Response(b'<html>private</html>', 'text/html')], 'live_endpoint', 'channels'),
-            ([Response(b'{"id":"duplicate","id":"private"}')], 'live_endpoint', 'channels'),
-            ([Response({'items': PUBLIC}), Response(DEVICES)], 'live_endpoint', 'channels'),
+            ([URLError('private host and path')], 'live_transport', 'channels'),
+            ([URLError(TimeoutError('private'))], 'timeout', 'channels'),
+            ([URLError(SocketTimeout('private'))], 'timeout', 'channels'),
+            ([Response(b'<html>private</html>', 'text/html')], 'live_representation', 'channels'),
+            ([Response(b'{"id":"duplicate","id":"private"}')], 'live_json', 'channels'),
+            ([Response(b'\xffprivate')], 'live_json', 'channels'),
+            ([Response({'items': PUBLIC}), Response(DEVICES)], 'live_shape', 'channels'),
+            ([Response(b'[' * 33 + b']' * 33)], 'live_limit', 'channels'),
             ([Response(b'[' + b'0,' * 180000 + b'0]')], 'live_limit', 'channels'),
             ([Response(b'x' * (4 * 1024 * 1024 + 1))], 'live_limit', 'channels'),
             ([Response(PUBLIC), Response(b'[' + b'0,' * 300000 + b'0]')], 'live_limit', 'devices'),
@@ -494,16 +502,43 @@ class MetadataTransport(unittest.TestCase):
         ]
         for responses, code, stage in cases:
             opener = Opener([status(), *responses])
-            with self.subTest(code=code, stage=stage), self.assertRaises(PlaybackError) as caught:
-                PlaybackMetadataClient(CONFIG, opener=opener).prepare(selection('live'), 'synthetic')
-            self.assertEqual((caught.exception.code, caught.exception.stage), (code, stage))
-            self.assertNotIn('private', str(caught.exception))
-            self.assertEqual(len(opener.requests), 1 + len(responses))
+            with self.subTest(code=code, stage=stage, responses=len(responses)):
+                with self.assertRaises(PlaybackError) as caught:
+                    PlaybackMetadataClient(CONFIG, opener=opener).prepare(selection('live'), 'synthetic')
+                self.assertEqual((caught.exception.code, caught.exception.stage), (code, stage))
+                self.assertNotIn('private', str(caught.exception))
+                self.assertEqual(len(opener.requests), 1 + len(responses))
 
         path = '/devices/ANY/channels.m3u?format=ts&codec=copy'
         wire = b'x' * LIVE_PLAYLIST_BYTES
         reader = PlaybackMetadataClient(CONFIG, opener=Opener([Response(wire, 'audio/x-mpegurl')]))
         self.assertEqual(reader._get(path, playlist=True, live_stage='playlist'), wire)
+
+    def test_live_status_bookend_reports_its_own_stage_and_http_status(self):
+        error = HTTPError(ORIGIN, 503, 'private', Message(), io.BytesIO(b'private'))
+        opener = Opener([status(), Response(PUBLIC), Response(DEVICES),
+                         Response(PLAYLIST, 'audio/x-mpegurl'), error])
+        with self.assertRaises(PlaybackError) as caught:
+            PlaybackMetadataClient(CONFIG, opener=opener).prepare(selection('live'), 'synthetic')
+        self.assertEqual((caught.exception.code, caught.exception.stage, caught.exception.http_status),
+                         ('live_http', 'status_recheck', 503))
+        self.assertEqual(len(opener.requests), 5)
+        self.assertTrue(error.fp.closed)
+        for invalid in ('503', True, 900, -1):
+            self.assertIsNone(PlaybackError('live_http', 'status', http_status=invalid).http_status)
+
+    def test_live_redirect_handler_preserves_only_the_status(self):
+        body = io.BytesIO(b'private')
+        with self.assertRaises(MetadataError) as refusal:
+            _NoRedirect().redirect_request(None, body, 302, 'private', Message(), 'http://private/')
+        self.assertTrue(body.closed)
+        opener = Opener([status(), refusal.exception])
+        with self.assertRaises(PlaybackError) as caught:
+            PlaybackMetadataClient(CONFIG, opener=opener).prepare(selection('live'), 'synthetic')
+        self.assertEqual((caught.exception.code, caught.exception.stage, caught.exception.http_status),
+                         ('live_http', 'channels', 302))
+        self.assertEqual(len(opener.requests), 2)
+        self.assertNotIn('private', str(caught.exception))
 
     def test_completed_prepare_only_four_metadata_gets_never_hls_head_or_segments(self):
         responses = [status(), Response(FILE), Response(EPISODES), status()]

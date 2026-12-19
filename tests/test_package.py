@@ -563,6 +563,10 @@ class PackageTests(unittest.TestCase):
                             elif path in {LIB / 'playback_http.py', LIB / 'recording_thumbnail.py'}:
                                 permitted = {'urllib.error': {'HTTPError'},
                                              'urllib.request': {'ProxyHandler','Request','build_opener'}}
+                                if path == LIB / 'playback_http.py':
+                                    # Exception types only, including Python 3.8's socket timeout.
+                                    permitted['urllib.error'].add('URLError')
+                                    permitted['socket'] = {'timeout'}
                                 self.assertIn(module, permitted)
                                 self.assertEqual({a.name for a in node.names}, permitted[module])
                             elif path == LIB / "programme_pass_http.py":
@@ -667,8 +671,8 @@ class PackageTests(unittest.TestCase):
                 # Full-HD gallery captures are bounded separately; no broader asset exception.
                 screenshots = {ADDON / 'resources/screenshots' / (name + '.png')
                                for name in ('guide', 'dashboard', 'theme-preview', 'passes')}
-                # The combined Guide and recordings setup catalog is bounded separately.
-                special = {ADDON / 'resources/language/resource.language.en_gb/strings.po': 89 * 1024,
+                # The English catalog includes the localized diagnostic reasons and observations.
+                special = {ADDON / 'resources/language/resource.language.en_gb/strings.po': 93 * 1024,
                            LIB / 'kodi_ui.py': 49 * 1024,
                            **dict.fromkeys(screenshots, 256 * 1024),
                            **dict.fromkeys(THEME_STILLS, 80 * 1024)}

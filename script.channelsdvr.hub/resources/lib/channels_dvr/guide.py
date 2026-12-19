@@ -423,6 +423,11 @@ class GuideController:
             return None
         return self.channel(self.selection.channel)
 
+    def selected_listing_conflict(self, event):
+        """Use the same observed cross-source conflict as the action gate."""
+        overlay = self._overlay(event.channel) if self.by_number and self.prepared_ready else None
+        return overlay is not None and event.start in overlay.conflicts
+
     def gap_label(self, key, start, end=None):
         """Report response evidence at a pivot or throughout one drawn gap."""
         if not self.group_numbers:
