@@ -1924,7 +1924,7 @@ msgid "Live confirmation expired. Choose Watch selected channel LIVE NOW again t
 msgstr ""
 
 msgctxt "#30712"
-msgid "Channel: {channel}\nYes checks this same channel again before tuning. No does not tune. Confirmation is one use and lasts up to five minutes. Channels DVR decides stream availability."
+msgid "Channel: {channel}\n{format}\nYes checks this same channel again before tuning. No does not tune. Confirmation is one use and lasts up to five minutes. Channels DVR decides stream availability."
 msgstr ""
 
 msgctxt "#30713"
@@ -4456,7 +4456,19 @@ msgid "Error (advisory)"
 msgstr ""
 
 msgctxt "#30786"
-msgid "Live preflight: {preflight}\nKodi handoff: {handoff}\nAV started: {av}\nTerminal callback: {terminal}"
+msgid "Live preflight: {preflight}\nLive TV stream format: {format}\nKodi handoff: {handoff}\nAV started: {av}\nTerminal callback: {terminal}"
+msgstr ""
+
+msgctxt "#30787"
+msgid "Live TV stream format"
+msgstr ""
+
+msgctxt "#30788"
+msgid "Original (MPEG-TS)"
+msgstr ""
+
+msgctxt "#30789"
+msgid "HLS"
 msgstr ""
 
 msgctxt "#30956"

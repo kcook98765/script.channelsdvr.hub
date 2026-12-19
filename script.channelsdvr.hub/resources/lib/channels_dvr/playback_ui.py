@@ -9,8 +9,8 @@ from uuid import uuid4
 from .models import ChannelKey
 from .normalization import DataState
 from .pass_browser import display_text
-from .playback_descriptors import (PlaybackDescriptor, PlaybackSelection, LibraryRecording,
-                                   LiveProviderScope, PlaybackError)
+from .playback_descriptors import (DEFAULT_LIVE_FORMAT, LIVE_STREAM_FORMATS, LibraryRecording,
+                                   LiveProviderScope, PlaybackDescriptor, PlaybackError, PlaybackSelection)
 from .playback_worker import PlaybackResult, PlaybackWorker
 from .ui_modal import guarded_confirmation
 from .ui_text import text
@@ -49,6 +49,7 @@ _LIVE_HANDOFF = {
 @dataclass
 class _LiveDiagnostic:
     session: object = field(repr=False)
+    stream_format: str
     rechecking: bool = False
     verified: bool = False
     error: PlaybackError | None = None
@@ -173,7 +174,8 @@ class PlaybackUI:
             # Events (past/future included) never become a catch-up/startover ID.
             return PlaybackSelection('live', key, self._epoch,
                 display_text(channel.number + ' ' + channel.name, 512, w.strings) or w.t('untitled'),
-                require_source=exact_gap or len(w.guide.members(key)) > 1)
+                require_source=exact_gap or len(w.guide.members(key)) > 1,
+                live_format=self._live_format())
         if w.view == 'Recordings':
             partial = data.state is DataState.PARTIAL
             if (data.state not in (DataState.READY, DataState.PARTIAL)
@@ -211,6 +213,13 @@ class PlaybackUI:
         except (AttributeError, RuntimeError, TypeError, ValueError):
             return False
 
+    def _live_format(self):
+        try:
+            value = self.window.get_setting('live_stream_format')
+        except (AttributeError, RuntimeError, TypeError, ValueError):
+            return DEFAULT_LIVE_FORMAT
+        return value if type(value) is str and value in LIVE_STREAM_FORMATS else DEFAULT_LIVE_FORMAT
+
     def _recordings_root(self):
         try:
             if self.window.get_setting('recording_playback_method') == 'direct_file':
@@ -229,7 +238,7 @@ class PlaybackUI:
         self._detach_player()  # new attempt cannot sample or publish the old one
         self._error_stage = None
         selection = self.selection()
-        self._live_diagnostic = (_LiveDiagnostic(self.window._live_session)
+        self._live_diagnostic = (_LiveDiagnostic(self.window._live_session, selection.live_format)
                                  if selection is not None and selection.kind == 'live' else None)
         if selection is None or (resume and (selection.kind != 'recording' or selection.partial)):
             self.state = 'selection_unavailable'
@@ -311,7 +320,8 @@ class PlaybackUI:
             dialog = gui.Dialog()
             heading = w.t('play_live')
             body = (w.t('play_live_confirm', source=scope) + '\n\n'
-                    + w.t('live_recheck_notice', channel=display_label))
+                    + w.t('live_recheck_notice', channel=display_label,
+                          format=w.t(LIVE_STREAM_FORMATS[pending[0].live_format].label)))
             confirm = guarded_confirmation(gui, dialog)
             if not self._current(pending):
                 if self._pending is pending:
@@ -439,6 +449,7 @@ class PlaybackUI:
                 label, provider = descriptor.resolved_label, descriptor.live_scope
                 if (type(key) is not ChannelKey or type(label) is not str or not label.strip()
                         or type(provider) is not LiveProviderScope
+                        or descriptor.mime != LIVE_STREAM_FORMATS[selection.live_format].mime
                         or (selection.require_source and not descriptor.source_pinned)
                         or not provider.matches(key, descriptor.source_pinned)):
                     self.cancel()
@@ -553,6 +564,7 @@ class PlaybackUI:
             else:
                 preflight = w.t('live_check_incomplete')
             return w.t('live_diagnostic', preflight=preflight,
+                       format=w.t(LIVE_STREAM_FORMATS[live.stream_format].label),
                        handoff=w.t(live.handoff or 'live_handoff_not_attempted'),
                        av=w.t('live_observed' if live.av_started else 'live_not_observed'),
                        terminal=w.t(live.terminal or 'live_not_observed'))

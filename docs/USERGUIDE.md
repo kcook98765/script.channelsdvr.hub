@@ -138,6 +138,12 @@ return to Dashboard and stale statistics with automatic refresh disabled still w
 - Hub ignores saved values for the retired Guide OK settings. **Programme
   actions → Watch** starts the live playback flow and opens the confirmation
   with **No** selected by default.
+- In **Playback → Live TV stream format**, choose **Original (MPEG-TS)** (the
+  default) or **HLS** for Watch. The choice is saved locally in Kodi and shown
+  in the Watch confirmation. Both formats use the DVR's advertised playlist
+  for the eligible source scope and request `codec=copy` for original video.
+  Hub sends one confirmed request in the chosen format and source scope.
+  If that route fails, choose Watch again to start a new attempt.
 - On an eligible DVR recording, **More → Resume from Channels position**
   tries the saved position reported by Channels. Choose **Play** to start from
   the beginning. If there is no usable position, Resume does not start playback.

@@ -1743,15 +1743,25 @@ class NavigationTests(unittest.TestCase):
         from channels_dvr.playback_worker import PlaybackWorker
         from test_native_playback import LivePlaylistFixture
 
-        for answer, state, gap in ((False, 'cancelled', False), (True, 'handoff', False),
-                                   (True, 'live_route_missing', False), (True, 'handoff', True),
-                                   (True, 'live_identity_conflict', True)):
-            with self.subTest(state=state, gap=gap):
-                self.w, publish, _ = self.source_filter_window({'server_origin': '192.0.2.10'}, group_numbers=True)
+        for stream_format, answer, state, gap, mutation in (
+                ('ts', False, 'cancelled', False, None),
+                ('ts', True, 'handoff', False, None),
+                ('ts', True, 'live_route_missing', False, 'source'),
+                ('ts', True, 'handoff', True, None),
+                ('ts', True, 'live_identity_conflict', True, 'identity'),
+                ('hls', True, 'handoff', True, None),
+                ('hls', True, 'live_route_missing', False, 'format'),
+                ('hls', True, 'cancelled', False, 'setting_in_review'),
+                ('hls', True, 'selection_changed', False, 'setting_in_recheck')):
+            with self.subTest(stream_format=stream_format, state=state, gap=gap, mutation=mutation):
+                prefs = {'server_origin': '192.0.2.10'}
+                if stream_format == 'hls':
+                    prefs['live_stream_format'] = stream_format  # TS cases exercise migration from no saved choice.
+                self.w, publish, _ = self.source_filter_window(prefs, group_numbers=True)
                 w = self.w
                 self.addCleanup(w.shutdown)
                 config = w._development_config
-                fixture = LivePlaylistFixture(number_only=not gap)
+                fixture = LivePlaylistFixture(number_only=not gap, stream_format=stream_format)
                 channels = tuple(Channel(ChannelKey(config.namespace, source, fixture.ids[source]),
                                          fixture.number, 'Fixture station', ('Visible',), f'Fixture {source}')
                                  for source in (SOURCE_A, SOURCE_B))
@@ -1811,22 +1821,33 @@ class NavigationTests(unittest.TestCase):
                                               'xbmcgui': SimpleNamespace(ListItem=Mock(return_value=item))}):
                     spec.loader.exec_module(native)
 
-                reader = Mock(side_effect=lambda config, cancelled: PlaybackMetadataClient(
-                    config, cancelled, opener=fixture))
+                def make_client(config, cancelled):
+                    if mutation == 'setting_in_recheck' and reader.call_count == 2:
+                        prefs['live_stream_format'] = 'ts'
+                    return PlaybackMetadataClient(config, cancelled, opener=fixture)
+
+                reader = Mock(side_effect=make_client)
                 w._playback_ui = PlaybackUI(w, worker_factory=lambda config: PlaybackWorker(config, client_factory=reader),
                                            player_factory=native.NativePlayer)
                 prepared = fixture.metadata_paths + [fixture.scoped_export, '/status']
-                rechecked_url = fixture.media(SOURCE_B).replace('format=ts&codec=copy', 'codec=copy&format=ts')
+                rechecked_url = fixture.media(SOURCE_B).replace(f'format={stream_format}&codec=copy',
+                                                               f'codec=copy&format={stream_format}')
+                format_label = 'HLS' if stream_format == 'hls' else 'Original (MPEG-TS)'
 
                 def review(_, body, *, defaultbutton):
                     self.assertEqual(defaultbutton, self.gui.DLG_YESNO_NO_BTN)
                     self.assertIn(f'Fixture {SOURCE_B}', body)
+                    self.assertIn(format_label, body)
                     self.assertEqual(fixture.paths, prepared)
                     send.assert_not_called()
-                    if state == 'live_route_missing':
+                    if mutation == 'source':
                         fixture.scoped_body = fixture.playlist(SOURCE_A)
-                    elif state == 'live_identity_conflict':
+                    elif mutation == 'format':
+                        fixture.scoped_body = LivePlaylistFixture(number_only=True).scoped_body
+                    elif mutation == 'identity':
                         fixture.channels.append(dict(id=target.channel_id, source_id='M3U-Regional/Fixture', number='90'))
+                    elif mutation == 'setting_in_review':
+                        prefs['live_stream_format'] = 'ts'
                     else:
                         fixture.scoped_body = fixture.scoped_body.replace(fixture.media(SOURCE_B).encode(),
                                                                         rechecked_url.encode())
@@ -1845,15 +1866,19 @@ class NavigationTests(unittest.TestCase):
                     sleep(0.001)
                 self.assertEqual(w._playback_ui.state, state)
                 self.dialog.yesno.assert_called_once()
-                self.assertEqual(reader.call_count, 2 if answer else 1)
+                rechecks = answer and mutation != 'setting_in_review'
+                self.assertEqual(reader.call_count, 2 if rechecks else 1)
                 w.process_pending()
                 if state == 'handoff':
                     self.assertEqual(fixture.paths, prepared * 2)
                     send.assert_called_once_with(rechecked_url, item, windowed=False)
                     item.setContentLookup.assert_called_once_with(False)
-                    item.setMimeType.assert_called_once_with('video/mp2t')
+                    item.setMimeType.assert_called_once_with(
+                        'application/vnd.apple.mpegurl' if stream_format == 'hls' else 'video/mp2t')
                     diag = w._playback_ui.diagnostic_text()
                     self.assertIn('Live preflight: Verified after confirmation', diag)
+                    self.assertIn(f'Live TV stream format: {format_label}', diag)
+                    self.assertNotIn(rechecked_url, diag)
                     self.assertIn('Kodi handoff: Sent', diag)
                     self.assertIn('AV started: Not observed', diag)
                     item.getProperty.return_value = w._playback_ui.player._descriptor.attempt
@@ -1873,8 +1898,12 @@ class NavigationTests(unittest.TestCase):
                     self.assertIn('Kodi handoff: Not attempted', diag)
                     self.assertNotIn(target.channel_id, diag)
                     send.assert_not_called()
+                elif mutation == 'setting_in_recheck':
+                    self.assertEqual(fixture.paths[:len(prepared)], prepared)
+                    self.assertNotIn(fixture.scoped_export.replace('format=hls', 'format=ts'), fixture.paths)
+                    send.assert_not_called()
                 else:
-                    self.assertEqual(fixture.paths, prepared + (prepared[:-1] if answer else []))
+                    self.assertEqual(fixture.paths, prepared + (prepared[:-1] if rechecks else []))
                     send.assert_not_called()
 
     def test_grouped_guide_selected_gap_reports_current_evidence_and_preparing(self):

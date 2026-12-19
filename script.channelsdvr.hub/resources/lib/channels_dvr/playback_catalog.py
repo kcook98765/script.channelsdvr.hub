@@ -12,7 +12,7 @@ ROWS = (
     ('play_diagnostic', 30708, 'Native playback state: {state}\nA handoff is not confirmed AV/audio/seek/stop success. Terminal callbacks are advisory. Kodi owns media HTTP and player controls; the DVR may internally remux/transcode. Play starts from the beginning. Resume reads a Channels position; Hub does not write watch history. Exiting or disconnecting this guide does not stop playback.'),
     ('recording_details', 30709, '{title}\n{episode}\n{state}\n{origin}\nDuration: {duration}\nAdded: {time}\nDetails only. Play starts from the beginning; More offers Resume for eligible DVR recordings.'),
     ('live_consent_expired', 30711, 'Live confirmation expired. Choose Watch selected channel LIVE NOW again to prepare a new request. No tune was sent by this request.'),
-    ('live_recheck_notice', 30712, 'Channel: {channel}\nYes checks this same channel again before tuning. No does not tune. Confirmation is one use and lasts up to five minutes. Channels DVR decides stream availability.'),
+    ('live_recheck_notice', 30712, 'Channel: {channel}\n{format}\nYes checks this same channel again before tuning. No does not tune. Confirmation is one use and lasts up to five minutes. Channels DVR decides stream availability.'),
     ('play_read_hint_required', 30713, 'Select a recording file or channel from connected DVR listings. Play rechecks the DVR. Folders, jobs, imports, demo and failed or incomplete listings cannot play.'),
     ('playback_start_windowed', 30714, 'Start video in background'),
     ('recording_playback_method', 30718, 'Recording playback method'),
@@ -81,5 +81,8 @@ ROWS = (
     ('live_terminal_stopped', 30783, 'Stopped (advisory)'),
     ('live_terminal_ended', 30784, 'Ended (advisory)'),
     ('live_terminal_error', 30785, 'Error (advisory)'),
-    ('live_diagnostic', 30786, 'Live preflight: {preflight}\nKodi handoff: {handoff}\nAV started: {av}\nTerminal callback: {terminal}'),
+    ('live_diagnostic', 30786, 'Live preflight: {preflight}\nLive TV stream format: {format}\nKodi handoff: {handoff}\nAV started: {av}\nTerminal callback: {terminal}'),
+    ('live_stream_format', 30787, 'Live TV stream format'),
+    ('live_format_ts', 30788, 'Original (MPEG-TS)'),
+    ('live_format_hls', 30789, 'HLS'),
 )

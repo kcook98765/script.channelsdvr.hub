@@ -19,6 +19,22 @@ from .pass_browser import display_text
 
 LIVE_PLAYLIST_BYTES = 4 * 1024 * 1024
 LIVE_STAGES = frozenset(('status', 'channels', 'devices', 'playlist', 'status_recheck'))
+DEFAULT_LIVE_FORMAT = 'ts'
+
+
+@dataclass(frozen=True)
+class LiveStreamFormat:
+    path: tuple[str, ...]
+    mime: str
+    label: str
+
+
+LIVE_STREAM_FORMATS = {
+    'ts': LiveStreamFormat(('stream.mpg',), 'video/mp2t', 'live_format_ts'),
+    'hls': LiveStreamFormat(('hls', 'master.m3u8'), 'application/vnd.apple.mpegurl', 'live_format_hls'),
+}
+
+
 _PLAYLIST_NEWLINE = re.compile(r'\r\n|[\n\r\v\f\x1c-\x1e\x85\u2028\u2029]')
 _PLAYBACK_CODES = frozenset((
     'metadata_rejected', 'file_missing', 'cancelled', 'timeout', 'network_error',
@@ -78,6 +94,7 @@ class PlaybackSelection:
     partial: bool = False
     expected_build: str | None = None
     require_source: bool = False
+    live_format: str = DEFAULT_LIVE_FORMAT
 
 
 @dataclass(frozen=True)
@@ -363,26 +380,45 @@ def live_url(origin, key, channels, devices, playlist, *, check=lambda: None):
     return live_playlist_url(origin, evidence, playlist, check=check)
 
 
-def live_playlist_url(origin, evidence, playlist, *, scoped=False, check=lambda: None):
+def live_playlist_url(origin, evidence, playlist, *, scoped=False, stream_format=DEFAULT_LIVE_FORMAT,
+                      check=lambda: None):
     key, number = evidence.key, evidence.number
+    require(type(stream_format) is str and stream_format in LIVE_STREAM_FORMATS)
+    stream = LIVE_STREAM_FORMATS[stream_format]
     require(scoped or not evidence.number_needs_source, 'live_identity_conflict', 'devices')
     require(not scoped or key.source_id != 'ANY', 'live_identity_conflict', 'channels')
 
     accepted = None
     unambiguous_alias = None
+    route_ids = (key.channel_id, number) if evidence.number_alias else (key.channel_id,)
+    sources = (key.source_id,) if scoped else (key.source_id, 'ANY')
+    allowed_options = ('codec=copy', 'format=' + stream_format)
     for attrs, value in m3u(playlist, check=check):
+        advertised_id = attrs.get('channel-id') in route_ids
+        try:
+            raw = urlsplit(value)
+            parts = path_segments(raw.path)
+        except (PlaybackError, ValueError):
+            require(not scoped and not advertised_id, 'live_route_missing', 'playlist')
+            continue
+        path = tuple(raw.path.split('/')[1:])
+        channel_route = path[0:3:2] == ('devices', 'channels') and path[4:] == stream.path
+        selected_route = len(parts) >= 4 and parts[0:3:2] == ('devices', 'channels') and parts[3] in route_ids
+        if not (scoped or advertised_id or selected_route):
+            continue
+        # The export request specifies original video. Older exports can omit
+        # either query parameter on their advertised links.
+        _, separator, query = value.partition('?')
+        options = query.split('&', 2) if separator else []
+        require(channel_route and parts[1] in sources
+                and (not raw.scheme or raw.netloc)
+                and len(options) == len(set(options))
+                and all(option in allowed_options for option in options),
+                'live_route_missing', 'playlist')
         try:
             url = media_url(origin, value)
-            parts = path_segments(urlsplit(url).path)
         except PlaybackError:
-            require(not scoped, 'live_route_missing', 'playlist')
-            continue
-        native_route = (len(parts) == 5 and parts[0] == 'devices' and parts[2] == 'channels'
-                        and parts[4] == 'stream.mpg')
-        if scoped:
-            require(native_route and parts[1] == key.source_id, 'live_route_missing', 'playlist')
-        elif not native_route or parts[1] not in (key.source_id, 'ANY'):
-            continue
+            raise PlaybackError('live_route_missing', 'playlist') from None
         route_id = parts[3]
         if route_id == key.channel_id:
             # tvg-id is an external guide ID, not a backend-channel authority.
@@ -407,9 +443,8 @@ def live_playlist_url(origin, evidence, playlist, *, scoped=False, check=lambda:
                 if not unambiguous_alias:
                     continue
         else:
-            if scoped:
-                require(attrs.get('channel-id') != key.channel_id and attrs.get('tvg-chno') != number,
-                        'live_identity_conflict', 'playlist')
+            require(not advertised_id and (not scoped or attrs.get('tvg-chno') != number),
+                    'live_identity_conflict', 'playlist')
             continue
         if parts[1] == 'ANY':
             require(not evidence.duplicate_id, 'live_route_ambiguous', 'playlist')

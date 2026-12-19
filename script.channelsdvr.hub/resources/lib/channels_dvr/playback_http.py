@@ -8,7 +8,7 @@ from urllib.request import Request, ProxyHandler, build_opener
 from .metadata_http import MetadataError, _NoRedirect, _origin, _unique_object, _finite_float, _reject_constant
 from .newbuild_compatibility import supported_build
 from .playback_descriptors import (PlaybackError, PlaybackDescriptor, LibraryRecording, LiveProviderScope,
-    LIVE_PLAYLIST_BYTES, component, require, media_url, recording_episode, require_recording_file,
+    LIVE_PLAYLIST_BYTES, LIVE_STREAM_FORMATS, component, require, media_url, recording_episode, require_recording_file,
     resume_position, live_channel_evidence, live_playlist_url, live_label)
 
 
@@ -243,6 +243,9 @@ class PlaybackMetadataClient:
                 and (not selection.require_source or selection.kind == 'live')
                 and (not selection.partial or selection.kind == 'recording' and not selection.resume))
         stage = 'status' if selection.kind == 'live' else None
+        if stage:
+            stream_format = selection.live_format
+            require(type(stream_format) is str and stream_format in LIVE_STREAM_FORMATS)
         version = self.status(stage=stage)
         require(selection.expected_build is None or selection.expected_build == version,
                 'unsupported_build' if stage else 'metadata_rejected', stage)
@@ -283,16 +286,17 @@ class PlaybackMetadataClient:
             scoped = selection.require_source or evidence.duplicate_id or evidence.number_needs_source
             require(not scoped or evidence.key.source_id != 'ANY', 'live_identity_conflict', 'channels')
             source = component(evidence.key.source_id) if scoped else 'ANY'
-            playlist = self._get(f'/devices/{source}/channels.m3u?format=ts&codec=copy',
+            playlist = self._get(f'/devices/{source}/channels.m3u?format={stream_format}&codec=copy',
                                  playlist=True, live_stage='playlist')
             # DVR activity is global, not a per-channel availability decision.
             # Kodi makes a single confirmed handoff. Channels arbitrates tuning.
             url, pinned = live_playlist_url(self.origin, evidence, playlist, scoped=scoped,
+                                            stream_format=stream_format,
                                             check=lambda: self.check('playlist'))
             resolved_label = live_label(selection.identity, channels)
             # The advertised route allows exactly this source or ANY.
             live_scope = LiveProviderScope(version, selection.identity.source_id if pinned else 'ANY')
-            mime = 'video/mp2t'
+            mime = LIVE_STREAM_FORMATS[stream_format].mime
         bookend = 'status_recheck' if stage else None
         require(self.status(stage=bookend) == version,
                 'unsupported_build' if bookend else 'metadata_rejected', bookend)

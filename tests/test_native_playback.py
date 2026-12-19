@@ -279,12 +279,13 @@ def status():
 
 class LivePlaylistFixture:
     number = '2.1'
-    any_export = '/devices/ANY/channels.m3u?format=ts&codec=copy'
-    scoped_export = f'/devices/{SOURCE_B}/channels.m3u?format=ts&codec=copy'
     metadata_paths = ['/status', '/api/v1/channels', '/devices']
 
-    def __init__(self, *, number_only=False):
+    def __init__(self, *, number_only=False, stream_format='ts'):
         self.requests = []
+        self.stream_format = stream_format
+        self.any_export = f'/devices/ANY/channels.m3u?format={stream_format}&codec=copy'
+        self.scoped_export = f'/devices/{SOURCE_B}/channels.m3u?format={stream_format}&codec=copy'
         self.ids = {source: self.number if number_only else label + '-' + self.number
                     for source, label in ((SOURCE_A, 'A'), (SOURCE_B, 'B'))}
         self.channels = [dict(id=channel, number=self.number, source_id=source)
@@ -299,7 +300,8 @@ class LivePlaylistFixture:
 
     def media(self, source):
         channel_id = self.ids[SOURCE_B]
-        return f'{ORIGIN}/devices/{source}/channels/{channel_id}/stream.mpg?format=ts&codec=copy'
+        suffix = 'hls/master.m3u8' if self.stream_format == 'hls' else 'stream.mpg'
+        return f'{ORIGIN}/devices/{source}/channels/{channel_id}/{suffix}?format={self.stream_format}&codec=copy'
 
     def playlist(self, source):
         return (f'#EXTM3U\n#EXTINF:-1 channel-id="{self.ids[SOURCE_B]}" tvg-chno="{self.number}",Fixture\n'
@@ -324,7 +326,8 @@ class LivePlaylistFixture:
 
     def prepare(self, *, require_source=True):
         key = ChannelKey(NS, SOURCE_B, self.ids[SOURCE_B])
-        selected = replace(selection('live'), identity=key, require_source=require_source)
+        selected = replace(selection('live'), identity=key, require_source=require_source,
+                           live_format=self.stream_format)
         return PlaybackMetadataClient(CONFIG, opener=self).prepare(selected, 'fixture')
 
 
@@ -362,6 +365,83 @@ class MetadataTransport(unittest.TestCase):
         self.assertEqual(descriptor.url, fixture.media('ANY'))
         self.assertFalse(descriptor.source_pinned)
         self.assertEqual(fixture.paths, fixture.metadata_paths + [fixture.any_export, '/status'])
+
+    def test_hls_requests_advertised_master_in_the_same_scope(self):
+        for scoped in (False, True):
+            with self.subTest(scoped=scoped):
+                fixture = LivePlaylistFixture(stream_format='hls')
+                descriptor = fixture.prepare(require_source=scoped)
+                expected_scope = SOURCE_B if scoped else 'ANY'
+                self.assertEqual(descriptor.url, fixture.media(expected_scope))
+                self.assertEqual(descriptor.mime, 'application/vnd.apple.mpegurl')
+                self.assertEqual(descriptor.live_scope.advertised_source, expected_scope)
+                self.assertIs(descriptor.source_pinned, scoped)
+                export = f'/devices/{expected_scope}/channels.m3u?format=hls&codec=copy'
+                self.assertEqual(fixture.paths, fixture.metadata_paths + [export, '/status'])
+
+    def test_hls_exact_source_accepts_proven_number_alias_and_relative_advertisement(self):
+        source = 'M3U-Custom'
+        key = ChannelKey(NS, source, 'channel-42')
+        selected = replace(selection('live'), identity=key, require_source=True, live_format='hls')
+        channels = [dict(id=key.channel_id, source_id=source, number='42')]
+        devices = [dict(DeviceID=source, Channels=[dict(ID=key.channel_id, GuideNumber='42')])]
+        url = f'/devices/{source}/channels/42/hls/master.m3u8?codec=copy'
+        entry = f'#EXTM3U\n#EXTINF:-1 channel-id="42" tvg-chno="42",Fixture\n{url}\n'.encode()
+        for body in (entry, entry.replace(b'channel-id="42"', b'channel-id="41"')):
+            with self.subTest(body=body):
+                opener = Opener([status(), Response(channels), Response(devices),
+                                 Response(body, 'audio/x-mpegurl'), status()])
+                client = PlaybackMetadataClient(CONFIG, opener=opener)
+                if body == entry:
+                    descriptor = client.prepare(selected, 'fixture')
+                    self.assertEqual(descriptor.url, ORIGIN + url)
+                    self.assertTrue(descriptor.source_pinned)
+                else:
+                    with self.assertRaises(PlaybackError) as caught:
+                        client.prepare(selected, 'fixture')
+                    self.assertEqual((caught.exception.code, caught.exception.stage),
+                                     ('live_identity_conflict', 'playlist'))
+
+    def test_unsupported_live_preference_never_reaches_transport(self):
+        opener = Opener([])
+        selected = replace(selection('live'), live_format='dash')
+        with self.assertRaises(PlaybackError):
+            PlaybackMetadataClient(CONFIG, opener=opener).prepare(selected, 'fixture')
+        self.assertEqual(opener.requests, [])
+
+    def test_scoped_hls_rejects_unsafe_or_mismatched_advertised_master(self):
+        fixture = LivePlaylistFixture(stream_format='hls')
+        body = fixture.scoped_body
+        exact = fixture.media(SOURCE_B).encode()
+        for url in (
+                exact.replace(b'/hls/master.m3u8', b'/stream.mpg'),
+                exact.replace(b'/hls/master.m3u8', b'/hls/stream.m3u8'),
+                exact.replace(b'/hls/master.m3u8', b'/hls/%2e%2e/hls/master.m3u8'),
+                exact.replace(b'format=hls', b'format=ts'),
+                exact.replace(b'codec=copy', b'codec=h264'),
+                exact + b'&codec=copy',
+                exact + b'&bitrate=4000',
+                exact + b'&token=private',
+                exact + b'#private',
+                exact.replace(ORIGIN.encode(), b'http://elsewhere.invalid:8089'),
+                exact.replace(b':8089', b':8090')):
+            with self.subTest(url=url):
+                fixture.requests.clear()
+                fixture.scoped_body = body.replace(exact, url)
+                self.assertNotEqual(body, fixture.scoped_body)
+                with self.assertRaises(PlaybackError) as caught:
+                    fixture.prepare()
+                self.assertEqual((caught.exception.code, caught.exception.stage), ('live_route_missing', 'playlist'))
+                self.assertEqual(fixture.paths, fixture.metadata_paths + [fixture.scoped_export])
+        for extra, code in ((fixture.playlist('ANY'), 'live_route_missing'),
+                            (fixture.playlist(SOURCE_A), 'live_route_missing'),
+                            (body, 'live_route_ambiguous')):
+            fixture.requests.clear()
+            fixture.scoped_body = body + extra.partition(b'\n')[2]
+            with self.assertRaises(PlaybackError) as caught:
+                fixture.prepare()
+            self.assertEqual((caught.exception.code, caught.exception.stage), (code, 'playlist'))
+            self.assertEqual(fixture.paths, fixture.metadata_paths + [fixture.scoped_export])
 
     def test_scoped_live_rejects_crossed_or_unbound_routes_and_ambiguous_output(self):
         fixture = LivePlaylistFixture(number_only=True)

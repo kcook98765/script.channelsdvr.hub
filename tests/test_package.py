@@ -474,7 +474,7 @@ class PackageTests(unittest.TestCase):
         self.assertEqual(category.get('label'), str(IDS['playback']))
         settings = {s.get('id'): s for s in category.findall('./group/setting')}
         self.assertEqual(set(settings), {'playback_start_windowed', 'recording_playback_method',
-                                         'recordings_root', 'recordings_setup'})
+                                         'recordings_root', 'recordings_setup', 'live_stream_format'})
         for setting in settings.values():
             self.assertEqual(setting.get('label'), str(IDS[setting.get('id')]))
             self.assertEqual(setting.findtext('level'), '0')
@@ -482,6 +482,13 @@ class PackageTests(unittest.TestCase):
         self.assertEqual(windowed.get('type'), 'boolean')
         self.assertEqual(windowed.findtext('default'), 'false')
         self.assertEqual(windowed.find('control').get('type'), 'toggle')
+        live_format = settings['live_stream_format']
+        self.assertEqual(live_format.get('type'), 'string')
+        self.assertEqual(live_format.findtext('default'), 'ts')
+        self.assertEqual(live_format.find('control').attrib, {'type': 'spinner', 'format': 'string'})
+        self.assertEqual([(n.get('label'), n.text)
+                          for n in live_format.findall('constraints/options/option')],
+                         [(str(IDS['live_format_ts']), 'ts'), (str(IDS['live_format_hls']), 'hls')])
         method = settings['recording_playback_method']
         self.assertEqual(method.get('type'), 'string')
         self.assertEqual(method.findtext('default'), 'streaming')
