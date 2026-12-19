@@ -1743,19 +1743,45 @@ class NavigationTests(unittest.TestCase):
         from channels_dvr.playback_worker import PlaybackWorker
         from test_native_playback import LivePlaylistFixture
 
-        for answer, state in ((False, 'cancelled'), (True, 'handoff'), (True, 'live_route_missing')):
-            with self.subTest(state=state):
+        for answer, state, gap in ((False, 'cancelled', False), (True, 'handoff', False),
+                                   (True, 'live_route_missing', False), (True, 'handoff', True),
+                                   (True, 'live_endpoint', True)):
+            with self.subTest(state=state, gap=gap):
                 self.w, publish, _ = self.source_filter_window({'server_origin': '192.0.2.10'}, group_numbers=True)
                 w = self.w
+                self.addCleanup(w.shutdown)
                 config = w._development_config
-                fixture = LivePlaylistFixture(number_only=True)
-                channels = tuple(Channel(ChannelKey(config.namespace, source, fixture.number),
+                fixture = LivePlaylistFixture(number_only=not gap)
+                channels = tuple(Channel(ChannelKey(config.namespace, source, fixture.ids[source]),
                                          fixture.number, 'Fixture station', ('Visible',), f'Fixture {source}')
                                  for source in (SOURCE_A, SOURCE_B))
                 target = channels[1].key
                 start = w.utc_now() - 60
-                publish(channels, event_batch=MetadataBatch((
-                    Event('B-airing', target, start, start + 1800, 'Fixture B airing'),), DataState.READY))
+                fixture.channels.append(dict(id='custom/regional', source_id='M3U-Regional', number='90', hidden=True))
+                if gap:
+                    publish(channels, event_batch=MetadataBatch((), DataState.EMPTY))
+                    self.assertTrue(w._guide_runtime.ready)
+                    self.assertFalse(w._current_data().can_browse)
+                    self.assertIsNone(command_label(w, 'playback.play'))
+                    self.assertFalse(execute_command(w, self.gui, 'playback.play'))
+                    self.dialog.select.side_effect = lambda heading, labels, **kwargs: labels.index(
+                        w.t('guide_source') if heading == w.t('more') else f'Fixture {SOURCE_B}')
+                    self.click(CONTENT)
+                    self.click(GUIDE_MORE)
+                    self.assertIsNone(w.guide.selected_event())
+                    self.assertEqual(w.guide.source_filter, (config.namespace, SOURCE_B))
+                    self.assertIsNone(command_label(w, 'guide.record'))
+                    self.assertIsNone(w._recording_ui.preview._selection())
+                    self.assertIsNone(w._series_selection())
+                    gap_selection = w._playback_ui.selection(rebind=False)
+                    self.assertIsNotNone(gap_selection)
+                    self.assertTrue(gap_selection.require_source)
+                    with patch.object(w._live_session, '_loading', True):
+                        self.assertIsNone(command_label(w, 'playback.play'))
+                    self.action(NAV_BACK)  # Return from the pane to open the source-specific gap.
+                else:
+                    publish(channels, event_batch=MetadataBatch((
+                        Event('B-airing', target, start, start + 1800, 'Fixture B airing'),), DataState.READY))
                 self.assertEqual(w.guide.selection.channel, target)
 
                 item, send = Mock(), Mock()
@@ -1785,6 +1811,8 @@ class NavigationTests(unittest.TestCase):
                     send.assert_not_called()
                     if state == 'live_route_missing':
                         fixture.scoped_body = fixture.playlist(SOURCE_A)
+                    elif state == 'live_endpoint':
+                        fixture.channels.append(dict(id=target.channel_id, source_id='M3U-Regional/Fixture', number='90'))
                     else:
                         fixture.scoped_body = fixture.scoped_body.replace(fixture.media(SOURCE_B).encode(),
                                                                         rechecked_url.encode())
@@ -1810,6 +1838,10 @@ class NavigationTests(unittest.TestCase):
                     send.assert_called_once_with(rechecked_url, item, windowed=False)
                     item.setContentLookup.assert_called_once_with(False)
                     item.setMimeType.assert_called_once_with('video/mp2t')
+                elif state == 'live_endpoint':
+                    self.assertEqual(w._playback_ui._error_stage, 'channels')
+                    self.assertEqual(fixture.paths, prepared + fixture.metadata_paths)
+                    send.assert_not_called()
                 else:
                     self.assertEqual(fixture.paths, prepared + (prepared[:-1] if answer else []))
                     send.assert_not_called()

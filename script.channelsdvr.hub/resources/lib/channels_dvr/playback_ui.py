@@ -113,7 +113,13 @@ class PlaybackUI:
         if w.view in ('Guide', 'Search') and getattr(w._guide_runtime, 'cached_display', False):
             return None
         data = w._current_data()
-        if (not data.can_browse or data.loading or data.updated_at is None
+        # A gap in a source-specific row can identify a live channel even when
+        # the accepted Guide window is empty. Merged rows still need an airing
+        # that binds the source or a switch to an exact Guide source.
+        exact_gap = (w.view == 'Guide' and w.guide.group_numbers and not w.guide.by_number
+                     and w.guide.selection.event_id is None)
+        if (not (data.can_browse or exact_gap and data.state is DataState.EMPTY)
+                or data.loading or data.updated_at is None
                 or data.state not in (DataState.READY, DataState.EMPTY)
                 and not (w.view == 'Recordings' and data.state is DataState.PARTIAL)):
             return None
@@ -136,7 +142,7 @@ class PlaybackUI:
             # Events (past/future included) never become a catch-up/startover ID.
             return PlaybackSelection('live', key, self._epoch,
                 display_text(channel.number + ' ' + channel.name, 512, w.strings) or w.t('untitled'),
-                require_source=len(w.guide.members(key)) > 1)
+                require_source=exact_gap or len(w.guide.members(key)) > 1)
         if w.view == 'Recordings':
             partial = data.state is DataState.PARTIAL
             if (data.state not in (DataState.READY, DataState.PARTIAL)

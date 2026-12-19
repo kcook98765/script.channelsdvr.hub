@@ -445,11 +445,45 @@ class MetadataTransport(unittest.TestCase):
         self.assertTrue(all(method == 'GET' and 0 < limit <= 5 for _, method, limit in opener.requests))
         self.assertTrue(all(response.closed for response in responses))
 
+    def test_large_catalog_with_unrelated_opaque_ids_keeps_exact_watch(self):
+        channels, devices, playlist = large_live_fixture(ORIGIN)
+        # The catalog can include hidden channels that the export omits.
+        # These unrelated identities are valid catalog strings but unusable in a URL.
+        channels.extend((dict(id='custom/regional', source_id='M3U-Synthetic-0', number='90', hidden=True),
+                         dict(id='regional', source_id='M3U-Regional/Fixture', number='91', hidden=True)))
+        picked = replace(selection('live'), identity=ChannelKey(NS, 'M3U-Synthetic-0', 'fixture-00000'))
+        opener = Opener([status(), Response(channels), Response(devices),
+                         Response(playlist, 'audio/x-mpegurl'), status()])
+        descriptor = PlaybackMetadataClient(CONFIG, opener=opener).prepare(picked, 'synthetic')
+        self.assertEqual(descriptor.url,
+                         ORIGIN + '/devices/ANY/channels/fixture-00000/stream.mpg?format=ts&codec=copy')
+        self.assertEqual(descriptor.resolved_label, '65.2 Fixture station 00000')
+        self.assertEqual([url[len(ORIGIN):] for url, _, _ in opener.requests], [
+            '/status', '/api/v1/channels', '/devices',
+            '/devices/ANY/channels.m3u?format=ts&codec=copy', '/status'])
+
+    def test_catalog_does_not_discard_unusable_rows_that_could_conflict(self):
+        for row in (
+                dict(id='B-2.1', source_id='M3U-Regional/Fixture', number='70'),
+                dict(id='2.1', source_id='M3U-Regional/Fixture', number='70'),
+                dict(id='regional/fixture', source_id=SOURCE_A, number='2.1'),
+                dict(id='regional/fixture', source_id=SOURCE_A, number=None),
+                dict(id=None, source_id=SOURCE_A, number='70')):
+            with self.subTest(row=row):
+                fixture = LivePlaylistFixture()
+                fixture.channels.append(row)
+                with self.assertRaises(PlaybackError) as caught:
+                    fixture.prepare()
+                self.assertEqual((caught.exception.code, caught.exception.stage), ('live_endpoint', 'channels'))
+                self.assertEqual(fixture.paths, fixture.metadata_paths)
+
     def test_live_reader_distinguishes_closed_endpoint_limit_and_parse_failures(self):
         cases = [
             ([Response(b'<html>private</html>', 'text/html')], 'live_endpoint', 'channels'),
             ([Response(b'{"id":"duplicate","id":"private"}')], 'live_endpoint', 'channels'),
+            ([Response({'items': PUBLIC}), Response(DEVICES)], 'live_endpoint', 'channels'),
             ([Response(b'[' + b'0,' * 180000 + b'0]')], 'live_limit', 'channels'),
+            ([Response(b'x' * (4 * 1024 * 1024 + 1))], 'live_limit', 'channels'),
             ([Response(PUBLIC), Response(b'[' + b'0,' * 300000 + b'0]')], 'live_limit', 'devices'),
             ([Response(PUBLIC), Response(b'x' * (4 * 1024 * 1024 + 1))], 'live_limit', 'devices'),
             ([Response(PUBLIC), Response(DEVICES), Response(b'x' * (LIVE_PLAYLIST_BYTES + 1), 'audio/x-mpegurl')],

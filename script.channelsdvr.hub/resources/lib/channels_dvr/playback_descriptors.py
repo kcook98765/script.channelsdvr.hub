@@ -303,16 +303,28 @@ def live_channel_evidence(key, channels, devices):
     except PlaybackError:
         raise PlaybackError('live_identity_conflict', 'channels') from None
     catalog = _live_rows(channels, 10000, 'channels')
-    try:
-        for entry in catalog:
-            component(entry.get('id'))
-            component(entry.get('source_id'))
-    except PlaybackError:
-        raise PlaybackError('live_endpoint', 'channels') from None
     public = _unique_live_match(catalog,
         lambda r: r.get('id') == key.channel_id and r.get('source_id') == key.source_id, 'channels')
     number = public.get('number')
     require(type(number) is str and bool(number.strip()), 'live_identity_conflict', 'channels')
+    route_ids = (key.channel_id, number)
+    usable_catalog = []
+    for entry in catalog:
+        entry_id = entry.get('id')
+        try:
+            component(entry_id)
+            component(entry.get('source_id'))
+        except PlaybackError:
+            # Catalog identity strings can be unusable in URLs. Exclude such a
+            # row only when both identifiers rule out a collision with the
+            # selected backend ID and its possible GuideNumber route.
+            entry_number = entry.get('number')
+            if (type(entry_id) is not str or not entry_id.strip() or entry_id in route_ids
+                    or type(entry_number) is not str or not entry_number.strip() or entry_number in route_ids):
+                raise PlaybackError('live_endpoint', 'channels') from None
+            continue
+        usable_catalog.append(entry)
+    catalog = usable_catalog
     inventories = _live_rows(devices, 256, 'devices')
     source = _unique_live_match(inventories, lambda r: r.get('DeviceID') == key.source_id, 'devices')
     source_channels = _live_rows(source.get('Channels'), 10000, 'devices')
