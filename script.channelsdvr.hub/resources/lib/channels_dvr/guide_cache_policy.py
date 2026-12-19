@@ -42,6 +42,23 @@ def warm(runtime, tick):
                             guide_preset=response_preset(w.get_setting('guide_response_limit')))
 
 
+def refresh_now_gap(runtime, tick):
+    """Recheck an empty saved slot at Now without dismissing the saved page."""
+    w = runtime.window
+    if (not refresh_interval(w.get_setting('guide_refresh_hours'))
+            or tick - runtime._last_input < 3
+            or runtime._request is not None or runtime.result is not None):
+        return
+    guide = w.guide
+    now = w.utc_now()
+    slot = now - now % SLOT
+    anchor = guide.selection.anchor
+    if not slot <= anchor < slot + SLOT or guide.selected_event() is not None:
+        return
+    runtime._next_auto_attempt = tick + 900
+    runtime.request(guide.viewport, focus=anchor, background=True)
+
+
 def time_range(runtime):
     source=archive_source(runtime,getattr(runtime.window,'_development_config',None))
     if source is None:
