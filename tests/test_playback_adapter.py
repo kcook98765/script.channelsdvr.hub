@@ -86,6 +86,26 @@ class PlaybackAdapterTests(unittest.TestCase):
         self.item.setPath.assert_called_once_with(path)
         self.item.setProperty.assert_any_call('StartOffset', '16')
 
+    def test_live_inputstreams_refuse_incompatible_handoffs_before_kodi(self):
+        live = PlaybackSelection('live', ChannelKey('fixture', 'source', 'station'), 1, 'Listing',
+                                 live_format='hls', live_timeshift=True)
+        hls = replace(self.descriptor, selection=live, resolved_label='Fixture', source_pinned=True,
+                      mime='application/vnd.apple.mpegurl')
+        ts = replace(hls, selection=replace(live, live_format='ts'))
+        for descriptor, kwargs in (
+                (hls, {'timeshift': True, 'kodi_major': 21}), (hls, {'timeshift': True}),
+                (hls, {}), (hls, {'kodi_major': '21'}),
+                (replace(hls, source_pinned=False), {'kodi_major': 21}),
+                (replace(hls, mime='video/mp2t'), {'kodi_major': 21}),
+                (ts, {'timeshift': True}), (ts, {'kodi_major': 21}),
+                (self.descriptor, {'timeshift': True}), (self.descriptor, {'kodi_major': 21})):
+            with self.subTest(kwargs=kwargs, kind=descriptor.selection.kind, mime=descriptor.mime):
+                admit = Mock()
+                self.assertFalse(self.native.handoff(descriptor, admit=admit, **kwargs))
+                admit.assert_not_called()
+        self.list_item.assert_not_called()
+        self.play.assert_not_called()
+
     def test_recordings_root_is_used_only_for_explicit_direct_file_preference(self):
         root = '/mnt/fixture-recordings'
         for method, value, expected in (('', root, ''), ('streaming', root, ''),

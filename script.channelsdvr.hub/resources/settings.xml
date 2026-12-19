@@ -235,7 +235,7 @@
     </category>
     <category id="playback" label="30700">
       <group id="1">
-        <setting id="live_stream_format" type="string" label="30787">
+        <setting id="live_stream_format" type="string" label="30787" help="30808">
           <level>0</level>
           <default>ts</default>
           <constraints>

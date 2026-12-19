@@ -25,6 +25,7 @@ SETTINGS_GROUPS = {
         ('connection.health', 'dvr_health'), ('connection.diagnostics', 'connection_diagnostics'),
         CONNECTION[5], ('pass.draft', 'pass_studio_trial'), ('developer.menu', 'developer'),
         ('playback.timeshift_setup', 'timeshift_setup'),
+        ('playback.adaptive_setup', 'adaptive_setup'),
     )),
 }
 SETTINGS = {code: label for code, (label, _) in SETTINGS_GROUPS.items()}

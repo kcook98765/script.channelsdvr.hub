@@ -283,7 +283,7 @@ class PlaybackMetadataClient:
             channels = self._get('/api/v1/channels', live_stage='channels')
             devices = self._get('/devices', live_stage='devices')
             evidence = live_channel_evidence(selection.identity, channels, devices)
-            scoped = selection.require_source or evidence.duplicate_id or evidence.number_needs_source
+            scoped = stream_format == 'hls' or selection.require_source or evidence.duplicate_id or evidence.number_needs_source
             require(not scoped or evidence.key.source_id != 'ANY', 'live_identity_conflict', 'channels')
             source = component(evidence.key.source_id) if scoped else 'ANY'
             playlist = self._get(f'/devices/{source}/channels.m3u?format={stream_format}&codec=copy',

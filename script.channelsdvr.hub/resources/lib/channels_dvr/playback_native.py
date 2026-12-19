@@ -13,7 +13,7 @@ from threading import Lock
 import xbmc
 import xbmcgui
 
-from .live_timeshift import FFMPEGDIRECT_ID
+from .live_inputstreams import ADAPTIVE_ID, FFMPEGDIRECT_ID
 from .playback_descriptors import LIVE_STREAM_FORMATS
 
 
@@ -42,7 +42,7 @@ class NativePlayer:
         self._retired_handoff = False
 
     def handoff(self, descriptor, *, admit=lambda: True, windowed: bool = False,
-                timeshift: bool = False) -> bool | None:
+                timeshift: bool = False, kodi_major: int | None = None) -> bool | None:
         """False if refused, True if sent, None if SDK send outcome is unknown."""
         self._owner()
         if self._closed or self._dispatch_attempted:
@@ -64,11 +64,17 @@ class NativePlayer:
                 adapter._enqueue(token, 'error')
 
         live = descriptor.selection.kind == 'live'
-        if timeshift:
-            stream_format = LIVE_STREAM_FORMATS.get(descriptor.selection.live_format)
-            if (timeshift is not True or not live or not descriptor.selection.live_timeshift
-                    or stream_format is None or descriptor.mime != stream_format.mime):
+        hls = live and descriptor.selection.live_format == 'hls'
+        if hls:
+            if (timeshift is not False or type(kodi_major) is not int or kodi_major < 19
+                    or descriptor.source_pinned is not True or descriptor.mime != LIVE_STREAM_FORMATS['hls'].mime):
                 return False
+        elif kodi_major is not None:
+            return False
+        if timeshift and (timeshift is not True or not live or descriptor.selection.live_format != 'ts'
+                          or descriptor.selection.live_timeshift is not True
+                          or descriptor.mime != LIVE_STREAM_FORMATS['ts'].mime):
+            return False
         label = descriptor.resolved_label if live else descriptor.selection.title
         if type(label) is not str or not label:
             return False
@@ -83,7 +89,11 @@ class NativePlayer:
             return False
         item.setProperty('StartOffset', str(offset))
         item.setProperty(_ATTEMPT_PROPERTY, token)
-        if timeshift:
+        if hls:
+            item.setProperty('inputstream', ADAPTIVE_ID)
+            if kodi_major in (19, 20):
+                item.setProperty(ADAPTIVE_ID + '.manifest_type', 'hls')
+        elif timeshift:
             item.setProperty('inputstream', FFMPEGDIRECT_ID)
             item.setProperty(FFMPEGDIRECT_ID + '.is_realtime_stream', 'true')
             item.setProperty(FFMPEGDIRECT_ID + '.stream_mode', 'timeshift')

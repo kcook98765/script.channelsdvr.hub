@@ -366,18 +366,16 @@ class MetadataTransport(unittest.TestCase):
         self.assertFalse(descriptor.source_pinned)
         self.assertEqual(fixture.paths, fixture.metadata_paths + [fixture.any_export, '/status'])
 
-    def test_hls_requests_advertised_master_in_the_same_scope(self):
-        for scoped in (False, True):
-            with self.subTest(scoped=scoped):
+    def test_hls_always_requests_the_exact_source_export(self):
+        for require_source in (False, True):
+            with self.subTest(require_source=require_source):
                 fixture = LivePlaylistFixture(stream_format='hls')
-                descriptor = fixture.prepare(require_source=scoped)
-                expected_scope = SOURCE_B if scoped else 'ANY'
-                self.assertEqual(descriptor.url, fixture.media(expected_scope))
+                descriptor = fixture.prepare(require_source=require_source)
+                self.assertEqual(descriptor.url, fixture.media(SOURCE_B))
                 self.assertEqual(descriptor.mime, 'application/vnd.apple.mpegurl')
-                self.assertEqual(descriptor.live_scope.advertised_source, expected_scope)
-                self.assertIs(descriptor.source_pinned, scoped)
-                export = f'/devices/{expected_scope}/channels.m3u?format=hls&codec=copy'
-                self.assertEqual(fixture.paths, fixture.metadata_paths + [export, '/status'])
+                self.assertEqual(descriptor.live_scope.advertised_source, SOURCE_B)
+                self.assertIs(descriptor.source_pinned, True)
+                self.assertEqual(fixture.paths, fixture.metadata_paths + [fixture.scoped_export, '/status'])
 
     def test_hls_exact_source_accepts_proven_number_alias_and_relative_advertisement(self):
         source = 'M3U-Custom'
@@ -424,13 +422,15 @@ class MetadataTransport(unittest.TestCase):
                 exact + b'&token=private',
                 exact + b'#private',
                 exact.replace(ORIGIN.encode(), b'http://elsewhere.invalid:8089'),
-                exact.replace(b':8089', b':8090')):
+                exact.replace(b':8089', b':8090'),
+                fixture.media('ANY').encode(),
+                fixture.media(SOURCE_A).encode()):
             with self.subTest(url=url):
                 fixture.requests.clear()
                 fixture.scoped_body = body.replace(exact, url)
                 self.assertNotEqual(body, fixture.scoped_body)
                 with self.assertRaises(PlaybackError) as caught:
-                    fixture.prepare()
+                    fixture.prepare(require_source=False)
                 self.assertEqual((caught.exception.code, caught.exception.stage), ('live_route_missing', 'playlist'))
                 self.assertEqual(fixture.paths, fixture.metadata_paths + [fixture.scoped_export])
         for extra, code in ((fixture.playlist('ANY'), 'live_route_missing'),

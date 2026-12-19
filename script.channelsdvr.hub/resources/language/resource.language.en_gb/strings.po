@@ -4472,11 +4472,11 @@ msgid "HLS"
 msgstr ""
 
 msgctxt "#30790"
-msgid "Local live timeshift"
+msgid "Local live timeshift (MPEG-TS only)"
 msgstr ""
 
 msgctxt "#30791"
-msgid "Use FFmpeg Direct to pause and seek within a temporary buffer on this device. Requires the optional Kodi add-on."
+msgid "Use FFmpeg Direct for a local buffer on MPEG-TS. Open its own Timeshift settings for duration and storage. HLS uses InputStream Adaptive."
 msgstr ""
 
 msgctxt "#30792"
@@ -4541,6 +4541,66 @@ msgstr ""
 
 msgctxt "#30807"
 msgid "Standard Kodi playback for this Watch"
+msgstr ""
+
+msgctxt "#30808"
+msgid "MPEG-TS uses standard Kodi playback by default. HLS uses InputStream Adaptive and starts near live. HLS rewind depends on what the DVR export exposes."
+msgstr ""
+
+msgctxt "#30809"
+msgid "Set up InputStream Adaptive…"
+msgstr ""
+
+msgctxt "#30810"
+msgid "Open InputStream Adaptive settings"
+msgstr ""
+
+msgctxt "#30811"
+msgid "Enable InputStream Adaptive in Kodi…"
+msgstr ""
+
+msgctxt "#30812"
+msgid "Install InputStream Adaptive in Kodi…"
+msgstr ""
+
+msgctxt "#30813"
+msgid "InputStream Adaptive is enabled in Kodi."
+msgstr ""
+
+msgctxt "#30814"
+msgid "InputStream Adaptive is disabled in Kodi."
+msgstr ""
+
+msgctxt "#30815"
+msgid "InputStream Adaptive is unavailable in Kodi."
+msgstr ""
+
+msgctxt "#30816"
+msgid "Kodi could not verify InputStream Adaptive. Check Kodi’s Add-ons."
+msgstr ""
+
+msgctxt "#30817"
+msgid "InputStream Adaptive availability or Kodi version changed."
+msgstr ""
+
+msgctxt "#30818"
+msgid "InputStream Adaptive availability or Kodi version changed. Choose Watch again to review playback."
+msgstr ""
+
+msgctxt "#30819"
+msgid "Standard HLS (InputStream Adaptive)"
+msgstr ""
+
+msgctxt "#30820"
+msgid "Standard HLS (InputStream Adaptive). Local timeshift applies to MPEG-TS only."
+msgstr ""
+
+msgctxt "#30821"
+msgid "Hub could not verify the Kodi version for InputStream Adaptive."
+msgstr ""
+
+msgctxt "#30822"
+msgid "Open Hub Settings → Maintenance → Set up InputStream Adaptive, or select Original (MPEG-TS) in the add-on’s Playback settings."
 msgstr ""
 
 msgctxt "#30956"

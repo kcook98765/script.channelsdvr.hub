@@ -27,7 +27,7 @@ TESTS = (
     'test_navigation.NavigationTests.test_direct_file_fallback_notifies_once_without_losing_fullscreen_return_focus',
     'test_navigation.NavigationTests.test_fullscreen_live_return_restores_watch_pane_on_same_airing',
     'test_navigation.NavigationTests.test_grouped_guide_watch_rechecks_scoped_export_before_one_native_send',
-    'test_navigation.NavigationTests.test_ffmpegdirect_setup_requires_an_explicit_current_choice',
+    'test_navigation.NavigationTests.test_live_inputstream_setup_requires_an_explicit_current_choice',
     'test_navigation.NavigationTests.test_dvr_toolbar_create_opens_studio_then_reviews_exact_worker_plan',
     'test_navigation.NavigationTests.test_grouped_guide_actions_and_search_reveal_return_to_exact_bookmark',
     'test_navigation.NavigationTests.test_grouped_guide_keeps_previous_rows_during_partial_refresh',

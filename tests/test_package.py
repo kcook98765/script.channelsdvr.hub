@@ -494,8 +494,8 @@ class PackageTests(unittest.TestCase):
         self.assertEqual(timeshift.get('type'), 'boolean')
         self.assertEqual(timeshift.findtext('default'), 'false')
         self.assertEqual(timeshift.find('control').get('type'), 'toggle')
-        self.assertNotIn('inputstream.ffmpegdirect', [
-            dep.get('addon') for dep in ET.parse(ADDON / 'addon.xml').findall('./requires/import')])
+        dependencies = {dep.get('addon') for dep in ET.parse(ADDON / 'addon.xml').findall('./requires/import')}
+        self.assertTrue(dependencies.isdisjoint({'inputstream.ffmpegdirect', 'inputstream.adaptive'}))
         method = settings['recording_playback_method']
         self.assertEqual(method.get('type'), 'string')
         self.assertEqual(method.findtext('default'), 'streaming')
@@ -685,8 +685,8 @@ class PackageTests(unittest.TestCase):
                 # Full-HD gallery captures are bounded separately; no broader asset exception.
                 screenshots = {ADDON / 'resources/screenshots' / (name + '.png')
                                for name in ('guide', 'dashboard', 'theme-preview', 'passes')}
-                # The English catalog includes the localized diagnostic reasons and observations.
-                special = {ADDON / 'resources/language/resource.language.en_gb/strings.po': 95 * 1024,
+                # The English catalog includes diagnostics and the live inputstream setup prompts.
+                special = {ADDON / 'resources/language/resource.language.en_gb/strings.po': 96 * 1024,
                            LIB / 'kodi_ui.py': 50 * 1024,
                            **dict.fromkeys(screenshots, 256 * 1024),
                            **dict.fromkeys(THEME_STILLS, 80 * 1024)}

@@ -386,6 +386,7 @@ def live_playlist_url(origin, evidence, playlist, *, scoped=False, stream_format
     key, number = evidence.key, evidence.number
     require(type(stream_format) is str and stream_format in LIVE_STREAM_FORMATS)
     stream = LIVE_STREAM_FORMATS[stream_format]
+    require(stream_format != 'hls' or scoped, 'live_route_missing', 'playlist')
     require(scoped or not evidence.number_needs_source, 'live_identity_conflict', 'devices')
     require(not scoped or key.source_id != 'ANY', 'live_identity_conflict', 'channels')
 

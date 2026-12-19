@@ -139,25 +139,30 @@ return to Dashboard and stale statistics with automatic refresh disabled still w
   actions → Watch** starts the live playback flow and opens the confirmation
   with **No** selected by default.
 - In **Playback → Live TV stream format**, choose **Original (MPEG-TS)** (the
-  default) or **HLS** for Watch. The choice is saved locally in Kodi and shown
-  in the Watch confirmation. Both formats use the DVR's advertised playlist
-  for the eligible source scope and request `codec=copy` for original video.
-  Hub sends one confirmed request in the chosen format and source scope.
-  If that route fails, choose Watch again to start a new attempt.
-- **Playback → Local live timeshift** is off by default. To try it, open
+  default) or **HLS**. Both formats use the DVR’s advertised playlist
+  and request `codec=copy` for original video. HLS uses the selected source’s
+  exact export and plays through **InputStream Adaptive**. If it is unavailable
+  or disabled, open **Hub Settings → Maintenance → Set up InputStream Adaptive…**
+  or choose **Original (MPEG-TS)** in Playback settings. Watch shows the
+  effective format and player before starting a stream.
+- HLS starts near live and can seek within the history the DVR export makes
+  available. Channels documents server-side buffering for Stream mode in
+  its own apps. Third-party exports have no specified rewind duration.
+  [Channels streaming documentation](https://getchannels.com/docs/apps/usage/streaming/) · [Channels export documentation](https://getchannels.com/docs/channels-dvr-server/how-to/export-channels/)
+- **Playback → Local live timeshift (MPEG-TS only)** is off by default. To try it, open
   **Hub Settings → Maintenance → Set up FFmpeg Direct…**. Choose Kodi’s
   install, enable, or settings action as offered, then turn on the Hub
-  preference in add-on settings. On the next Watch, the confirmation shows
-  the playback mode alongside the channel, source scope and format. If Kodi
-  reports FFmpeg Direct unavailable, you can explicitly continue with standard
-  playback for that Watch, then confirm the channel as usual. If availability
-  changes during review, start a new Watch.
+  preference in add-on settings. If you select HLS, Watch explains that it
+  will use Adaptive and the local buffer applies only to MPEG-TS. If FFmpeg
+  Direct is unavailable for MPEG-TS, you can explicitly choose standard Kodi
+  playback for that Watch, then confirm the channel as usual.
 - FFmpeg Direct writes a rolling buffer to a writable local directory on this
-  device. The buffer starts when you tune. Use Kodi’s player controls to pause,
-  resume and seek within the portion retained. Each tune starts a new buffer.
-  FFmpeg Direct’s own **Timeshift** settings set the path and duration. Omega
-  defaults to a one-hour limit and offers 15-minute increments. For sizing
-  and the candidate’s test status, see [the timeshift test plan](FOUR-KODI-LANES.md#local-live-timeshift).
+  device. Each tune starts a new buffer. Use Kodi’s controls to pause, resume
+  and seek within the retained portion. Open FFmpeg Direct’s own **Timeshift**
+  settings to choose a duration such as 15, 30 or 60 minutes and a dedicated
+  buffer directory. FFmpeg Direct deletes nonhidden `.idx` and `.seg` files
+  there. Pausing can retain older files past the configured duration. Disk use
+  grows with stream bitrate and retained time. [Buffer sizing and test evidence](FOUR-KODI-LANES.md#local-live-timeshift)
 - On an eligible DVR recording, **More → Resume from Channels position**
   tries the saved position reported by Channels. Choose **Play** to start from
   the beginning. If there is no usable position, Resume does not start playback.

@@ -1743,38 +1743,66 @@ class NavigationTests(unittest.TestCase):
         from channels_dvr.playback_worker import PlaybackWorker
         from test_native_playback import LivePlaylistFixture
 
-        for stream_format, answer, state, gap, mutation, inputstream in (
-                ('ts', False, 'cancelled', False, None, None),
-                ('ts', True, 'handoff', False, None, None),
-                ('ts', True, 'live_route_missing', False, 'source', None),
-                ('ts', True, 'handoff', True, None, None),
-                ('ts', True, 'live_identity_conflict', True, 'identity', None),
-                ('hls', True, 'handoff', True, None, None),
-                ('hls', True, 'live_route_missing', False, 'format', None),
-                ('hls', True, 'cancelled', False, 'setting_in_review', None),
-                ('hls', True, 'selection_changed', False, 'setting_in_recheck', None),
-                ('ts', True, 'handoff', True, None, 'enabled'),
-                ('hls', True, 'handoff', True, None, 'enabled'),
-                ('ts', True, 'handoff', True, None, 'missing'),
-                ('hls', True, 'handoff', True, None, 'disabled'),
-                ('ts', False, 'cancelled', False, 'decline_fallback', 'missing'),
-                ('hls', True, 'timeshift_changed', False, 'availability_in_fallback', 'disabled'),
-                ('ts', True, 'timeshift_changed', False, 'availability_in_review', 'enabled'),
-                ('hls', True, 'handoff_refused', False, 'availability_in_item', 'enabled'),
-                ('hls', True, 'handoff_unknown', True, 'sdk_error', 'enabled'),
-                ('ts', True, 'cancelled', False, 'timeshift_in_review', 'enabled'),
-                ('hls', True, 'selection_changed', False, 'timeshift_in_recheck', 'enabled')):
+        for stream_format, answer, state, gap, mutation, inputstream, kodi_major in (
+                ('ts', False, 'cancelled', False, None, None, None),
+                ('ts', True, 'handoff', False, None, None, None),
+                ('ts', True, 'live_route_missing', False, 'source', None, None),
+                ('ts', True, 'handoff', True, None, None, None),
+                ('ts', True, 'live_identity_conflict', True, 'identity', None, None),
+                ('ts', True, 'handoff', True, None, 'enabled', None),
+                ('ts', True, 'handoff', True, None, 'missing', None),
+                ('ts', False, 'cancelled', False, 'decline_fallback', 'missing', None),
+                ('ts', True, 'timeshift_changed', False, 'availability_in_fallback', 'disabled', None),
+                ('ts', True, 'timeshift_changed', False, 'availability_in_review', 'enabled', None),
+                ('ts', True, 'cancelled', False, 'timeshift_in_review', 'enabled', None),
+                ('hls', True, 'handoff', True, None, None, 19),
+                ('hls', True, 'handoff', False, None, None, 20),
+                ('hls', True, 'handoff', False, None, None, 21),
+                ('hls', True, 'handoff', False, None, 'enabled', 22),
+                ('hls', True, 'adaptive_unavailable', False, 'adaptive_missing', None, 21),
+                ('hls', True, 'adaptive_unavailable', False, 'adaptive_disabled', 'enabled', 21),
+                ('hls', True, 'adaptive_unavailable', False, 'adaptive_unknown', None, 21),
+                ('hls', True, 'adaptive_unavailable', False, 'adaptive_version_unknown', None, '21'),
+                ('hls', True, 'live_route_missing', False, 'format', None, 21),
+                ('hls', True, 'cancelled', False, 'setting_in_review', None, 21),
+                ('hls', True, 'selection_changed', False, 'setting_in_recheck', None, 21),
+                ('hls', True, 'adaptive_changed', False, 'availability_in_review', None, 21),
+                ('hls', True, 'handoff_refused', False, 'availability_in_item', 'enabled', 21),
+                ('hls', True, 'handoff_refused', False, 'version_in_item', None, 21),
+                ('hls', True, 'handoff_unknown', True, 'sdk_error', 'enabled', 21),
+                ('hls', True, 'selection_changed', False, 'timeshift_in_recheck', 'enabled', 21)):
             with self.subTest(stream_format=stream_format, state=state, gap=gap, mutation=mutation,
-                              inputstream=inputstream):
+                              inputstream=inputstream, kodi_major=kodi_major):
+                hls = stream_format == 'hls'
                 prefs = {'server_origin': '192.0.2.10'}
-                if stream_format == 'hls':
-                    prefs['live_stream_format'] = stream_format  # TS cases exercise migration from no saved choice.
+                if hls:
+                    prefs['live_stream_format'] = stream_format  # TS cases exercise the default.
                 if inputstream is not None:
                     prefs['live_timeshift'] = True
                 self.w, publish, _ = self.source_filter_window(prefs, group_numbers=True)
                 w = self.w
                 self.addCleanup(w.shutdown)
-                w._ffmpegdirect_status = Mock(return_value=inputstream)
+                addon_id = 'inputstream.adaptive' if hls else 'inputstream.ffmpegdirect'
+                addon = {'status': 'enabled' if hls else inputstream, 'major': kodi_major}
+                if mutation in ('adaptive_missing', 'adaptive_disabled', 'adaptive_unknown'):
+                    addon['status'] = mutation.partition('_')[2]
+
+                def query_addon(request):
+                    query = json.loads(request)
+                    if query['method'] == 'Application.GetProperties':
+                        self.assertTrue(hls)
+                        self.assertEqual(query['params'], {'properties': ['version']})
+                        return json.dumps({'id': query['id'], 'result': {'version': {'major': addon['major']}}})
+                    self.assertEqual(query['method'], 'Addons.GetAddonDetails')
+                    self.assertEqual(query['params'], {'addonid': addon_id, 'properties': ['enabled']})
+                    if addon['status'] == 'missing':
+                        return json.dumps({'id': query['id'], 'error': {'code': -32602}})
+                    if addon['status'] == 'unknown':
+                        return 'private malformed SDK response'
+                    return json.dumps({'id': query['id'], 'result': {'addon': {
+                        'addonid': addon_id, 'enabled': addon['status'] == 'enabled'}}})
+
+                rpc, builtin = Mock(side_effect=query_addon), Mock()
                 config = w._development_config
                 fixture = LivePlaylistFixture(number_only=not gap, stream_format=stream_format)
                 channels = tuple(Channel(ChannelKey(config.namespace, source, fixture.ids[source]),
@@ -1814,8 +1842,12 @@ class NavigationTests(unittest.TestCase):
                     send.side_effect = RuntimeError('private fixture SDK failure')
                 if mutation == 'availability_in_item':
                     def prepare_item(_):
-                        w._ffmpegdirect_status.return_value = 'disabled'
+                        addon['status'] = 'disabled'
                     item.setContentLookup.side_effect = prepare_item
+                if mutation == 'version_in_item':
+                    def change_version(_):
+                        addon['major'] = 22
+                    item.setContentLookup.side_effect = change_version
 
                 class Player:
                     def play(self, *args, **kwargs):
@@ -1855,7 +1887,7 @@ class NavigationTests(unittest.TestCase):
                 prepared = fixture.metadata_paths + [fixture.scoped_export, '/status']
                 rechecked_url = fixture.media(SOURCE_B).replace(f'format={stream_format}&codec=copy',
                                                                f'codec=copy&format={stream_format}')
-                format_label = 'HLS' if stream_format == 'hls' else 'Original (MPEG-TS)'
+                format_label = 'HLS' if hls else 'Original (MPEG-TS)'
 
                 def review(_, body, *, defaultbutton):
                     self.assertEqual(defaultbutton, self.gui.DLG_YESNO_NO_BTN)
@@ -1863,10 +1895,15 @@ class NavigationTests(unittest.TestCase):
                     self.assertIn(format_label, body)
                     self.assertEqual(fixture.paths, prepared)
                     send.assert_not_called()
-                    if inputstream == 'enabled':
+                    if hls:
+                        expected_mode = 'adaptive_mode_ts_preference' if inputstream else 'adaptive_mode'
+                        self.assertIn(w.t(expected_mode), body)
+                    elif inputstream == 'enabled':
                         self.assertIn(w.t('timeshift_local'), body)
                     elif inputstream is not None:
                         self.assertIn(w.t('timeshift_fallback_mode'), body)
+                    else:
+                        self.assertIn(w.t('timeshift_standard'), body)
                     if mutation == 'source':
                         fixture.scoped_body = fixture.playlist(SOURCE_A)
                     elif mutation == 'format':
@@ -1878,7 +1915,7 @@ class NavigationTests(unittest.TestCase):
                     elif mutation == 'timeshift_in_review':
                         prefs['live_timeshift'] = False
                     elif mutation == 'availability_in_review':
-                        w._ffmpegdirect_status.return_value = 'disabled'
+                        addon['status'] = 'disabled'
                     else:
                         fixture.scoped_body = fixture.scoped_body.replace(fixture.media(SOURCE_B).encode(),
                                                                         rechecked_url.encode())
@@ -1890,39 +1927,49 @@ class NavigationTests(unittest.TestCase):
                     self.assertEqual(preselect, 0)
                     send.assert_not_called()
                     if mutation == 'availability_in_fallback':
-                        w._ffmpegdirect_status.return_value = 'enabled'
+                        addon['status'] = 'enabled'
                     return 0 if mutation == 'decline_fallback' else 1
 
                 self.dialog.yesno.reset_mock()
                 self.dialog.yesno.side_effect = review
                 self.dialog.select.reset_mock()
                 self.dialog.select.side_effect = choose_fallback
+                self.dialog.ok.reset_mock()
                 self.click(CONTENT)
                 self.assertEqual(w.getFocusId(), GUIDE_WATCH)
                 reader.assert_not_called()
                 self.assertTrue(w._playback_ui.selection(rebind=False).require_source)
                 w._addon.setSettingBool.reset_mock()
                 w._addon.setSettingString.reset_mock()
-                self.click(GUIDE_WATCH)
-                deadline = monotonic() + 2
-                while w._playback_ui.state in ('preparing', 'rechecking_live') and monotonic() < deadline:
+                with patch.object(self.adapter.xbmc, 'executeJSONRPC', rpc, create=True), \
+                        patch.object(self.adapter.xbmc, 'executebuiltin', builtin, create=True):
+                    self.click(GUIDE_WATCH)
+                    deadline = monotonic() + 2
+                    while w._playback_ui.state in ('preparing', 'rechecking_live') and monotonic() < deadline:
+                        w.process_pending()
+                        sleep(0.001)
                     w.process_pending()
-                    sleep(0.001)
                 self.assertEqual(w._playback_ui.state, state)
-                self.assertEqual(self.dialog.select.call_count, int(inputstream in ('missing', 'disabled')))
-                self.assertEqual(self.dialog.yesno.call_count, int(mutation not in (
-                    'decline_fallback', 'availability_in_fallback')))
-                rechecks = answer and mutation not in ('setting_in_review', 'timeshift_in_review',
-                                                       'availability_in_review', 'availability_in_fallback')
+                self.assertEqual(self.dialog.select.call_count, int(not hls and inputstream in ('missing', 'disabled')))
+                confirmation = state != 'adaptive_unavailable' and mutation not in (
+                    'decline_fallback', 'availability_in_fallback')
+                self.assertEqual(self.dialog.yesno.call_count, int(confirmation))
+                rechecks = confirmation and answer and mutation not in (
+                    'setting_in_review', 'timeshift_in_review', 'availability_in_review')
                 self.assertEqual(reader.call_count, 2 if rechecks else 1)
-                w.process_pending()
                 w._addon.setSettingBool.assert_not_called()
                 w._addon.setSettingString.assert_not_called()
-                if inputstream is None:
-                    w._ffmpegdirect_status.assert_not_called()
-                if mutation in ('availability_in_review', 'availability_in_fallback', 'availability_in_item'):
+                builtin.assert_not_called()
+                if not hls and inputstream is None:
+                    rpc.assert_not_called()
+                if state == 'adaptive_unavailable':
+                    self.assertIn(w.t(mutation), self.dialog.ok.call_args.args[1])
+                    self.assertIn(w.t('adaptive_watch_help'), self.dialog.ok.call_args.args[1])
+                    self.assertNotIn('private malformed', str(self.dialog.ok.mock_calls))
+                if mutation in ('availability_in_review', 'availability_in_fallback',
+                                'availability_in_item', 'version_in_item'):
                     diagnostic = w._playback_ui.diagnostic_text()
-                    self.assertIn(w.t('timeshift_changed'), diagnostic)
+                    self.assertIn(w.t('adaptive_changed' if hls else 'timeshift_changed'), diagnostic)
                     self.assertNotIn(rechecked_url, diagnostic)
                 if state == 'handoff':
                     self.assertEqual(fixture.paths, prepared * 2)
@@ -1934,7 +1981,11 @@ class NavigationTests(unittest.TestCase):
                     props = dict(call.args for call in item.setProperty.call_args_list)
                     expected = {'StartOffset': '0',
                                 'ChannelsDvrHub.PlaybackAttempt': w._playback_ui.player._descriptor.attempt}
-                    if inputstream == 'enabled':
+                    if hls:
+                        expected['inputstream'] = addon_id
+                        if kodi_major in (19, 20):
+                            expected['inputstream.adaptive.manifest_type'] = 'hls'
+                    elif inputstream == 'enabled':
                         expected.update({'inputstream': 'inputstream.ffmpegdirect',
                                          'inputstream.ffmpegdirect.is_realtime_stream': 'true',
                                          'inputstream.ffmpegdirect.stream_mode': 'timeshift'})
@@ -1966,7 +2017,7 @@ class NavigationTests(unittest.TestCase):
                     self.assertEqual(fixture.paths[:len(prepared)], prepared)
                     self.assertNotIn(fixture.scoped_export.replace('format=hls', 'format=ts'), fixture.paths)
                     send.assert_not_called()
-                elif mutation == 'availability_in_item':
+                elif mutation in ('availability_in_item', 'version_in_item'):
                     self.assertEqual(fixture.paths, prepared * 2)
                     send.assert_not_called()
                 elif mutation == 'sdk_error':
@@ -2676,9 +2727,7 @@ class NavigationTests(unittest.TestCase):
         self.assertEqual((w._route, w.getFocusId()), (Route('Dashboard'), 205))
         self.assertTrue(all(icon.properties['setVisible'] == (False,) for icon in w._settings_icons.values()))
 
-    def test_ffmpegdirect_setup_requires_an_explicit_current_choice(self):
-        addon_id = 'inputstream.ffmpegdirect'
-
+    def test_live_inputstream_setup_requires_an_explicit_current_choice(self):
         def report(status):
             if status == 'missing':
                 return json.dumps({'id': 1, 'error': {'code': -32602}})
@@ -2689,38 +2738,40 @@ class NavigationTests(unittest.TestCase):
 
         w = self.w
         self.settings_group('maintenance')
-        setup_tile = self.hits('row')[('playback.timeshift_setup',)]
-        for status, choice, after, expected in (
-            ('enabled', 1, 'enabled', 'Addon.OpenSettings'),
-            ('disabled', 1, 'disabled', 'EnableAddon'),
-            ('missing', 1, 'missing', 'InstallAddon'),
-            ('disabled', 0, None, None),
-            ('missing', -1, None, None),
-            ('unknown', 1, None, None),
-            ('missing', 1, 'disabled', None),
-        ):
-            with self.subTest(status=status, choice=choice, after=after):
-                self.dialog.select.reset_mock()
-                self.dialog.ok.reset_mock()
-                self.dialog.select.return_value = choice
-                rpc = Mock(side_effect=[report(status), report(after)])
-                builtin = Mock()
-                with patch.object(self.adapter.xbmc, 'executeJSONRPC', rpc, create=True), \
-                        patch.object(self.adapter.xbmc, 'executebuiltin', builtin, create=True):
-                    self.click(setup_tile)
-                self.assertEqual(rpc.call_count, 1 if after is None else 2)
-                for invocation in rpc.call_args_list:
-                    query = json.loads(invocation.args[0])
-                    self.assertEqual(query['method'], 'Addons.GetAddonDetails')
-                    self.assertEqual(query['params'], {'addonid': addon_id, 'properties': ['enabled']})
-                if expected:
-                    builtin.assert_called_once_with(f'{expected}({addon_id})', True)
-                else:
-                    builtin.assert_not_called()
-                self.assertNotIn('private malformed', str(self.dialog.ok.mock_calls))
-                w._addon.setSettingBool.assert_not_called()
-                w._addon.setSettingString.assert_not_called()
-                self.assertEqual(w.getFocusId(), CONTENT)
+        for addon_id, command in (('inputstream.ffmpegdirect', 'playback.timeshift_setup'),
+                                  ('inputstream.adaptive', 'playback.adaptive_setup')):
+            setup_tile = self.hits('row')[(command,)]
+            for status, choice, after, expected in (
+                ('enabled', 1, 'enabled', 'Addon.OpenSettings'),
+                ('disabled', 1, 'disabled', 'EnableAddon'),
+                ('missing', 1, 'missing', 'InstallAddon'),
+                ('disabled', 0, None, None),
+                ('missing', -1, None, None),
+                ('unknown', 1, None, None),
+                ('missing', 1, 'disabled', None),
+            ):
+                with self.subTest(addon_id=addon_id, status=status, choice=choice, after=after):
+                    self.dialog.select.reset_mock()
+                    self.dialog.ok.reset_mock()
+                    self.dialog.select.return_value = choice
+                    rpc = Mock(side_effect=[report(status), report(after)])
+                    builtin = Mock()
+                    with patch.object(self.adapter.xbmc, 'executeJSONRPC', rpc, create=True), \
+                            patch.object(self.adapter.xbmc, 'executebuiltin', builtin, create=True):
+                        self.click(setup_tile)
+                    self.assertEqual(rpc.call_count, 1 if after is None else 2)
+                    for invocation in rpc.call_args_list:
+                        query = json.loads(invocation.args[0])
+                        self.assertEqual(query['method'], 'Addons.GetAddonDetails')
+                        self.assertEqual(query['params'], {'addonid': addon_id, 'properties': ['enabled']})
+                    if expected:
+                        builtin.assert_called_once_with(f'{expected}({addon_id})', True)
+                    else:
+                        builtin.assert_not_called()
+                    self.assertNotIn('private malformed', str(self.dialog.ok.mock_calls))
+                    w._addon.setSettingBool.assert_not_called()
+                    w._addon.setSettingString.assert_not_called()
+                    self.assertEqual(w.getFocusId(), CONTENT)
 
     def test_layouts_startup_and_developer_gate_are_owned_by_settings(self):
         from channels_dvr import list_layout_picker

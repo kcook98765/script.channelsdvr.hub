@@ -59,7 +59,7 @@ from .ui_recordings import progress_notice
 from .sync_status import recordings_line, status_tick
 from .artwork_ui import ArtworkUI, show_media_details
 from .playback_ui import PlaybackUI
-from . import live_timeshift
+from . import live_inputstreams
 from .dashboard_ui import DashboardUI
 from .time_display import DEFAULT as DEFAULT_TIME, TimeDisplay
 from .hub_theme import DEFAULT as DEFAULT_THEME, select_theme
@@ -367,14 +367,18 @@ class ChannelsWindow(xbmcgui.WindowXML):
             return self._addon.getSettingBool(key)
         return self._addon.getSettingString(key)
 
-    def _ffmpegdirect_status(self):
+    def _inputstream_status(self, addon_id):
         self._dispatcher.assert_owner()
-        return live_timeshift.availability(getattr(xbmc, 'executeJSONRPC', None))
+        return live_inputstreams.availability(getattr(xbmc, 'executeJSONRPC', None), addon_id)
 
-    def _setup_ffmpegdirect(self, gui):
+    def _kodi_major(self):
+        self._dispatcher.assert_owner()
+        return live_inputstreams.kodi_major(getattr(xbmc, 'executeJSONRPC', None))
+
+    def _setup_inputstream(self, gui, addon_id):
         self._dispatcher.assert_owner()
         route, layout = self._route, self._chrome.layout
-        live_timeshift.setup(dialog_for(self, gui), self._ffmpegdirect_status, self.strings,
+        live_inputstreams.setup(addon_id, dialog_for(self, gui), lambda: self._inputstream_status(addon_id), self.strings,
             current=lambda: self._route is route and self._chrome.layout is layout and self._owns_playback_foreground(),
             execute=lambda builtin: modal_call(self, xbmc.executebuiltin, builtin, True))
 
