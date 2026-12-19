@@ -18,6 +18,7 @@ ICONS = {
     'sources.inspect': 'sources', 'connection.storage': 'disk',
     'connection.diagnostics': 'diagnostics', 'kodi.favourites': 'star', 'connection.health': 'health',
     'pass.draft': 'pass', 'dvr.status': 'pass', 'recording.status': 'status', 'developer.menu': 'diagnostics',
+    'playback.timeshift_setup': 'sliders',
 }
 
 TITLES = {

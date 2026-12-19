@@ -50,6 +50,9 @@ _LIVE_HANDOFF = {
 class _LiveDiagnostic:
     session: object = field(repr=False)
     stream_format: str
+    mode: str
+    inputstream: str | None = None
+    inputstream_changed: bool = False
     rechecking: bool = False
     verified: bool = False
     error: PlaybackError | None = None
@@ -69,6 +72,7 @@ class _LiveConsent:
     source_pinned: bool
     display_label: str = field(repr=False)
     provider_scope: LiveProviderScope = field(repr=False)
+    inputstream: str | None
 
 
 class PlaybackUI:
@@ -175,7 +179,7 @@ class PlaybackUI:
             return PlaybackSelection('live', key, self._epoch,
                 display_text(channel.number + ' ' + channel.name, 512, w.strings) or w.t('untitled'),
                 require_source=exact_gap or len(w.guide.members(key)) > 1,
-                live_format=self._live_format())
+                live_format=self._live_format(), live_timeshift=self._preference('live_timeshift'))
         if w.view == 'Recordings':
             partial = data.state is DataState.PARTIAL
             if (data.state not in (DataState.READY, DataState.PARTIAL)
@@ -238,7 +242,8 @@ class PlaybackUI:
         self._detach_player()  # new attempt cannot sample or publish the old one
         self._error_stage = None
         selection = self.selection()
-        self._live_diagnostic = (_LiveDiagnostic(self.window._live_session, selection.live_format)
+        self._live_diagnostic = (_LiveDiagnostic(self.window._live_session, selection.live_format,
+                                 'timeshift_local' if selection.live_timeshift else 'timeshift_standard')
                                  if selection is not None and selection.kind == 'live' else None)
         if selection is None or (resume and (selection.kind != 'recording' or selection.partial)):
             self.state = 'selection_unavailable'
@@ -305,8 +310,15 @@ class PlaybackUI:
                 and consent.selection == pending[0] and consent.attempt == pending[1]
                 and consent.context is pending[2] and self._current(pending))
 
+    def _same_inputstream(self, expected, live):
+        if expected is None:  # Standard playback preference. No add-on lookup.
+            return True
+        live.inputstream = self.window._ffmpegdirect_status()
+        live.inputstream_changed = live.inputstream != expected
+        return not live.inputstream_changed
+
     def _review_live(self, gui, pending: tuple[PlaybackSelection, str, tuple], descriptor,
-                     display_label: str, provider_scope: LiveProviderScope):
+                     display_label: str, provider_scope: LiveProviderScope, live: _LiveDiagnostic):
         """The first metadata result authorizes review. Playback requires a fresh result."""
         assert pending is not None
         w = self.window
@@ -340,8 +352,24 @@ class PlaybackUI:
                 self.cancel()
                 self.state = 'selection_changed'
                 return
+            inputstream = w._ffmpegdirect_status() if pending[0].live_timeshift else None
+            live.inputstream = inputstream
+            if inputstream is not None:
+                if inputstream != 'enabled' and not self._choose_standard(gui, pending, descriptor, dialog, live):
+                    return
+                if not self._current(pending):
+                    if self._pending is pending:
+                        self.cancel()
+                        self.state = 'selection_changed'
+                    return
+                body += '\n' + w.t('timeshift_mode_line', mode=w.t(live.mode))
             confirmed = confirm(heading, body)
             current = confirmed is True and self._current(pending)
+            if current and inputstream is not None:
+                if not self._same_inputstream(inputstream, live):
+                    self._cancel_changed_inputstream(gui, pending)
+                    return
+                current = self._current(pending)
         except Exception:
             if self._pending is pending:
                 self.cancel()
@@ -361,7 +389,7 @@ class PlaybackUI:
         attempt = str(uuid4())
         consent = _LiveConsent(selection, attempt, context, self._binding,
                                 self._clock() + _LIVE_INTENT_SECONDS, descriptor.source_pinned,
-                                display_label, provider_scope)
+                                display_label, provider_scope, inputstream)
         if self._live_diagnostic is not None:
             self._live_diagnostic.rechecking = True
             self._live_diagnostic.verified = False
@@ -378,6 +406,30 @@ class PlaybackUI:
         else:
             self.cancel()
             self.state = 'recheck_failed'
+
+    def _choose_standard(self, gui, pending, descriptor, dialog, live):
+        expected = live.inputstream
+        answer = dialog.select(self.window.t('timeshift_' + expected),
+                               [self.window.t('timeshift_cancel'), self.window.t('timeshift_fallback')],
+                               preselect=0)
+        if self._pending is not pending:
+            return False
+        if (type(answer) is not int or answer != 1 or not self._current(pending)
+                or not self._fresh(descriptor)):
+            self.cancel()
+            self.state = 'cancelled'
+            return False
+        if not self._same_inputstream(expected, live):
+            self._cancel_changed_inputstream(gui, pending)
+            return False
+        live.mode = 'timeshift_fallback_mode'
+        return True
+
+    def _cancel_changed_inputstream(self, gui, pending):
+        if self._pending is pending:
+            self.cancel()
+            self.state = 'timeshift_changed'
+            gui.Dialog().ok(self.window.t('playback'), self.window.t('timeshift_retry_watch'))
 
     def poll(self, gui):
         w = self.window
@@ -458,7 +510,7 @@ class PlaybackUI:
                 if consent is None:
                     if live is not None:
                         live.verified = True
-                    self._review_live(gui, pending, descriptor, label, provider)
+                    self._review_live(gui, pending, descriptor, label, provider, live)
                     return
                 if (not self._consent_matches(consent, pending) or label != consent.display_label
                         or provider != consent.provider_scope or descriptor.source_pinned != consent.source_pinned):
@@ -485,14 +537,16 @@ class PlaybackUI:
                     descriptor = replace(descriptor, art=(('thumb', reference),))
                 self.player = factory(w._dispatcher.assert_owner)
                 def admit():
-                    return (self._context_current(selection, pending[2])
+                    return ((consent is None or self._same_inputstream(consent.inputstream, live))
+                        and self._context_current(selection, pending[2])
                         and self._fresh(descriptor)
                         and (selection.kind != 'live' or (type(consent) is _LiveConsent
                              and consent.binding is self._binding and self._clock() < consent.expires_at))
                         and w._dispatcher.commit_playback(lease))
                 windowed = self._preference('playback_start_windowed')
                 focus = w._chrome.capture(w._chrome.focus()) if not windowed else None
-                outcome = self.player.handoff(descriptor, admit=admit, windowed=windowed)
+                mode = {'timeshift': True} if consent is not None and consent.inputstream == 'enabled' else {}
+                outcome = self.player.handoff(descriptor, admit=admit, windowed=windowed, **mode)
                 if outcome is True and focus is not None and focus.command == 'playback.play':
                     # WindowXML reinitializes after Kodi returns from fullscreen.
                     # Keep only the exact published action, for presentation on return.
@@ -511,7 +565,8 @@ class PlaybackUI:
                 live.handoff = _LIVE_HANDOFF.get(self.state)
             if (selection.kind == 'live' and self.state in ('handoff_failed', 'handoff_unknown', 'handoff_refused')
                     and not w._closed and w._owns_playback_foreground()):
-                gui.Dialog().ok(w.t('playback'), w.t('live_handoff_failed'))
+                gui.Dialog().ok(w.t('playback'), w.t('timeshift_retry_watch' if live.inputstream_changed
+                                                   else 'live_handoff_failed'))
             if (self.state == 'handoff' and selection.kind == 'recording'
                     and result.direct_fallback is True):
                 try:
@@ -563,11 +618,17 @@ class PlaybackUI:
                 preflight = w.t('live_checking_after' if live.rechecking else 'live_checking_before')
             else:
                 preflight = w.t('live_check_incomplete')
-            return w.t('live_diagnostic', preflight=preflight,
+            diagnostic = w.t('live_diagnostic', preflight=preflight,
                        format=w.t(LIVE_STREAM_FORMATS[live.stream_format].label),
                        handoff=w.t(live.handoff or 'live_handoff_not_attempted'),
                        av=w.t('live_observed' if live.av_started else 'live_not_observed'),
                        terminal=w.t(live.terminal or 'live_not_observed'))
+            diagnostic += '\n' + w.t('timeshift_mode_line', mode=w.t(live.mode))
+            if live.inputstream is not None:
+                diagnostic += '\n' + w.t('timeshift_' + live.inputstream)
+            if live.inputstream_changed:
+                diagnostic += '\n' + w.t('timeshift_changed')
+            return diagnostic
         # An explicit diagnostic checkpoint, not a poll loop or a control gate.
         sample = (self.player.recording_readback() if self.player is not None and self._pending is None
                   else None)

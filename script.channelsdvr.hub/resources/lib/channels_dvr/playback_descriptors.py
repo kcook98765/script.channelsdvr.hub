@@ -95,6 +95,7 @@ class PlaybackSelection:
     expected_build: str | None = None
     require_source: bool = False
     live_format: str = DEFAULT_LIVE_FORMAT
+    live_timeshift: bool = False
 
 
 @dataclass(frozen=True)

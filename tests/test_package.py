@@ -474,7 +474,8 @@ class PackageTests(unittest.TestCase):
         self.assertEqual(category.get('label'), str(IDS['playback']))
         settings = {s.get('id'): s for s in category.findall('./group/setting')}
         self.assertEqual(set(settings), {'playback_start_windowed', 'recording_playback_method',
-                                         'recordings_root', 'recordings_setup', 'live_stream_format'})
+                                         'recordings_root', 'recordings_setup', 'live_stream_format',
+                                         'live_timeshift'})
         for setting in settings.values():
             self.assertEqual(setting.get('label'), str(IDS[setting.get('id')]))
             self.assertEqual(setting.findtext('level'), '0')
@@ -489,6 +490,12 @@ class PackageTests(unittest.TestCase):
         self.assertEqual([(n.get('label'), n.text)
                           for n in live_format.findall('constraints/options/option')],
                          [(str(IDS['live_format_ts']), 'ts'), (str(IDS['live_format_hls']), 'hls')])
+        timeshift = settings['live_timeshift']
+        self.assertEqual(timeshift.get('type'), 'boolean')
+        self.assertEqual(timeshift.findtext('default'), 'false')
+        self.assertEqual(timeshift.find('control').get('type'), 'toggle')
+        self.assertNotIn('inputstream.ffmpegdirect', [
+            dep.get('addon') for dep in ET.parse(ADDON / 'addon.xml').findall('./requires/import')])
         method = settings['recording_playback_method']
         self.assertEqual(method.get('type'), 'string')
         self.assertEqual(method.findtext('default'), 'streaming')
@@ -672,15 +679,15 @@ class PackageTests(unittest.TestCase):
                                              "self._chrome.capture_action",
                                              "self._dispatcher.note_raw_activation"})
                 self.assertIn("self._dispatcher.post", calls)
-        self.assertLess((LIB / "kodi_ui.py").stat().st_size, 49 * 1024)
+        self.assertLess((LIB / "kodi_ui.py").stat().st_size, 50 * 1024)
         for file in ADDON.rglob('*'):
             if file.is_file():
                 # Full-HD gallery captures are bounded separately; no broader asset exception.
                 screenshots = {ADDON / 'resources/screenshots' / (name + '.png')
                                for name in ('guide', 'dashboard', 'theme-preview', 'passes')}
                 # The English catalog includes the localized diagnostic reasons and observations.
-                special = {ADDON / 'resources/language/resource.language.en_gb/strings.po': 93 * 1024,
-                           LIB / 'kodi_ui.py': 49 * 1024,
+                special = {ADDON / 'resources/language/resource.language.en_gb/strings.po': 95 * 1024,
+                           LIB / 'kodi_ui.py': 50 * 1024,
                            **dict.fromkeys(screenshots, 256 * 1024),
                            **dict.fromkeys(THEME_STILLS, 80 * 1024)}
                 limit = special.get(file, 49152)

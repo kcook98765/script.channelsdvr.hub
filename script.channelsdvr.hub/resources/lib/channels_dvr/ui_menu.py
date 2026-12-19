@@ -24,6 +24,7 @@ SETTINGS_GROUPS = {
         CONNECTION[2], ('dvr.status', 'dvr_series_status'), ('recording.status', 'recording_status'),
         ('connection.health', 'dvr_health'), ('connection.diagnostics', 'connection_diagnostics'),
         CONNECTION[5], ('pass.draft', 'pass_studio_trial'), ('developer.menu', 'developer'),
+        ('playback.timeshift_setup', 'timeshift_setup'),
     )),
 }
 SETTINGS = {code: label for code, (label, _) in SETTINGS_GROUPS.items()}

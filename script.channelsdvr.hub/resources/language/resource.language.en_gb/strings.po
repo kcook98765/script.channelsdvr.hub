@@ -4471,6 +4471,78 @@ msgctxt "#30789"
 msgid "HLS"
 msgstr ""
 
+msgctxt "#30790"
+msgid "Local live timeshift"
+msgstr ""
+
+msgctxt "#30791"
+msgid "Use FFmpeg Direct to pause and seek within a temporary buffer on this device. Requires the optional Kodi add-on."
+msgstr ""
+
+msgctxt "#30792"
+msgid "Set up FFmpeg Direct…"
+msgstr ""
+
+msgctxt "#30793"
+msgid "Open FFmpeg Direct settings"
+msgstr ""
+
+msgctxt "#30794"
+msgid "Enable FFmpeg Direct in Kodi…"
+msgstr ""
+
+msgctxt "#30795"
+msgid "Install FFmpeg Direct in Kodi…"
+msgstr ""
+
+msgctxt "#30796"
+msgid "Cancel"
+msgstr ""
+
+msgctxt "#30797"
+msgid "FFmpeg Direct is enabled in Kodi."
+msgstr ""
+
+msgctxt "#30798"
+msgid "FFmpeg Direct is disabled in Kodi."
+msgstr ""
+
+msgctxt "#30799"
+msgid "FFmpeg Direct is unavailable in Kodi."
+msgstr ""
+
+msgctxt "#30800"
+msgid "Kodi could not verify FFmpeg Direct. Check Kodi’s Add-ons."
+msgstr ""
+
+msgctxt "#30801"
+msgid "FFmpeg Direct availability changed."
+msgstr ""
+
+msgctxt "#30802"
+msgid "FFmpeg Direct availability changed. Choose Watch again to review playback."
+msgstr ""
+
+msgctxt "#30803"
+msgid "Continue with standard playback for this Watch"
+msgstr ""
+
+msgctxt "#30804"
+msgid "Standard Kodi playback"
+msgstr ""
+
+msgctxt "#30805"
+msgid "Local timeshift (FFmpeg Direct)"
+msgstr ""
+
+msgctxt "#30806"
+msgid "Live TV playback mode · {mode}"
+msgstr ""
+
+msgctxt "#30807"
+msgid "Standard Kodi playback for this Watch"
+msgstr ""
+
 msgctxt "#30956"
 msgid "DVR did not provide source inventory"
 msgstr ""

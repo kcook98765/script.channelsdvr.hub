@@ -51,7 +51,7 @@ from .kodi_favourites import add_shortcut
 from .ui_navigation import execute_command
 from .ui_routes import Route, SearchOrigin, SearchReturn, VIEW_KEYS, enter, launch_view, presentation_scope
 from .ui_hits import Hit
-from .ui_modal import ModalGui, dialog_for, modal_input
+from .ui_modal import ModalGui, dialog_for, modal_call, modal_input
 from . import dvr_list_ui, library_list_ui, list_layouts, settings_grid
 from .ui_search import SearchUI
 from .ui_status import STATUS_KEYS
@@ -59,6 +59,7 @@ from .ui_recordings import progress_notice
 from .sync_status import recordings_line, status_tick
 from .artwork_ui import ArtworkUI, show_media_details
 from .playback_ui import PlaybackUI
+from . import live_timeshift
 from .dashboard_ui import DashboardUI
 from .time_display import DEFAULT as DEFAULT_TIME, TimeDisplay
 from .hub_theme import DEFAULT as DEFAULT_THEME, select_theme
@@ -354,7 +355,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
 
     def get_setting(self, key: str) -> str | bool:
         toggles = ('development_metadata_enabled', 'ShowDeveloperTools',
-                   'playback_start_windowed', 'guide_local_library_match', 'hub_header_clock', 'hub_header_temperature', 'guide_match_sources', 'show_sync_progress', *WRITE_KEYS)
+                   'playback_start_windowed', 'live_timeshift', 'guide_local_library_match', 'hub_header_clock', 'hub_header_temperature', 'guide_match_sources', 'show_sync_progress', *WRITE_KEYS)
         if key not in (*toggles, 'server_origin', 'server_expected_version', 'recording_playback_method', 'live_stream_format',
                        'recordings_root', 'dashboard_refresh_minutes', 'guide_refresh_hours', 'guide_cache_days',
                        'guide_response_limit', 'guide_channel_order',
@@ -365,6 +366,17 @@ class ChannelsWindow(xbmcgui.WindowXML):
         if key in toggles:
             return self._addon.getSettingBool(key)
         return self._addon.getSettingString(key)
+
+    def _ffmpegdirect_status(self):
+        self._dispatcher.assert_owner()
+        return live_timeshift.availability(getattr(xbmc, 'executeJSONRPC', None))
+
+    def _setup_ffmpegdirect(self, gui):
+        self._dispatcher.assert_owner()
+        route, layout = self._route, self._chrome.layout
+        live_timeshift.setup(dialog_for(self, gui), self._ffmpegdirect_status, self.strings,
+            current=lambda: self._route is route and self._chrome.layout is layout and self._owns_playback_foreground(),
+            execute=lambda builtin: modal_call(self, xbmc.executebuiltin, builtin, True))
 
     def _refresh_dvr_permissions(self):
         self._dispatcher.assert_owner()

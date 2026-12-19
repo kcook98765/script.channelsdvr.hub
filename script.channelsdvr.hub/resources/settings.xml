@@ -246,6 +246,11 @@
           </constraints>
           <control type="spinner" format="string"/>
         </setting>
+        <setting id="live_timeshift" type="boolean" label="30790" help="30791">
+          <level>0</level>
+          <default>false</default>
+          <control type="toggle"/>
+        </setting>
         <setting id="recording_playback_method" type="string" label="30718" help="30719">
           <level>0</level>
           <default>streaming</default>

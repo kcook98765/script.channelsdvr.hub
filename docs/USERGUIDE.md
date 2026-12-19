@@ -144,6 +144,20 @@ return to Dashboard and stale statistics with automatic refresh disabled still w
   for the eligible source scope and request `codec=copy` for original video.
   Hub sends one confirmed request in the chosen format and source scope.
   If that route fails, choose Watch again to start a new attempt.
+- **Playback → Local live timeshift** is off by default. To try it, open
+  **Hub Settings → Maintenance → Set up FFmpeg Direct…**. Choose Kodi’s
+  install, enable, or settings action as offered, then turn on the Hub
+  preference in add-on settings. On the next Watch, the confirmation shows
+  the playback mode alongside the channel, source scope and format. If Kodi
+  reports FFmpeg Direct unavailable, you can explicitly continue with standard
+  playback for that Watch, then confirm the channel as usual. If availability
+  changes during review, start a new Watch.
+- FFmpeg Direct writes a rolling buffer to a writable local directory on this
+  device. The buffer starts when you tune. Use Kodi’s player controls to pause,
+  resume and seek within the portion retained. Each tune starts a new buffer.
+  FFmpeg Direct’s own **Timeshift** settings set the path and duration. Omega
+  defaults to a one-hour limit and offers 15-minute increments. For sizing
+  and the candidate’s test status, see [the timeshift test plan](FOUR-KODI-LANES.md#local-live-timeshift).
 - On an eligible DVR recording, **More → Resume from Channels position**
   tries the saved position reported by Channels. Choose **Play** to start from
   the beginning. If there is no usable position, Resume does not start playback.

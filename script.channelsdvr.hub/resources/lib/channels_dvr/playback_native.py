@@ -13,6 +13,9 @@ from threading import Lock
 import xbmc
 import xbmcgui
 
+from .live_timeshift import FFMPEGDIRECT_ID
+from .playback_descriptors import LIVE_STREAM_FORMATS
+
 
 _ATTEMPT_PROPERTY = 'ChannelsDvrHub.PlaybackAttempt'
 
@@ -38,7 +41,8 @@ class NativePlayer:
         self._observed_handoff = False
         self._retired_handoff = False
 
-    def handoff(self, descriptor, *, admit=lambda: True, windowed: bool = False) -> bool | None:
+    def handoff(self, descriptor, *, admit=lambda: True, windowed: bool = False,
+                timeshift: bool = False) -> bool | None:
         """False if refused, True if sent, None if SDK send outcome is unknown."""
         self._owner()
         if self._closed or self._dispatch_attempted:
@@ -60,6 +64,11 @@ class NativePlayer:
                 adapter._enqueue(token, 'error')
 
         live = descriptor.selection.kind == 'live'
+        if timeshift:
+            stream_format = LIVE_STREAM_FORMATS.get(descriptor.selection.live_format)
+            if (timeshift is not True or not live or not descriptor.selection.live_timeshift
+                    or stream_format is None or descriptor.mime != stream_format.mime):
+                return False
         label = descriptor.resolved_label if live else descriptor.selection.title
         if type(label) is not str or not label:
             return False
@@ -74,6 +83,10 @@ class NativePlayer:
             return False
         item.setProperty('StartOffset', str(offset))
         item.setProperty(_ATTEMPT_PROPERTY, token)
+        if timeshift:
+            item.setProperty('inputstream', FFMPEGDIRECT_ID)
+            item.setProperty(FFMPEGDIRECT_ID + '.is_realtime_stream', 'true')
+            item.setProperty(FFMPEGDIRECT_ID + '.stream_mode', 'timeshift')
         if descriptor.art and not live:
             item.setArt(dict(descriptor.art))
         player = Observer()
