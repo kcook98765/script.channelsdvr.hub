@@ -94,6 +94,9 @@ def serve():
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
     home = Path.home()
+    retry = (home / 'retry-fixture').exists()
+    if retry:
+        from guide_fill_retry import retry_route
     if home != Path('/home/kodi') or (home / 'fixture-origin').read_text() != ORIGIN:
         raise RuntimeError('Use the disposable loopback fixture profile.')
 
@@ -128,7 +131,9 @@ def serve():
             # Anchor to the current half-hour. The driver rejects a replay
             # started too close to rollover.
             initial = int(time()) // SLOT * SLOT
-            if (home / 'repair-fixture').exists():
+            if retry:
+                status, value = retry_route(self.path, initial, repair_route)
+            elif (home / 'repair-fixture').exists():
                 status, value = repair_route(self.path, initial, (home / 'allow-idle-fault').exists())
             else:
                 status, value = fixture_route(self.path, initial, not (home / 'positive').exists())

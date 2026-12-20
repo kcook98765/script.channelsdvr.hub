@@ -3,17 +3,20 @@ set -euo pipefail
 umask 077
 
 if [[ $# -lt 1 || $# -gt 3 ]]; then
-    echo "Usage: bash $0 RELEASE_049_NATIVE_GUIDE_HARNESS [--repair] [--dry-run]" >&2
+    echo "Usage: bash $0 RELEASE_049_NATIVE_GUIDE_HARNESS [--repair|--retry] [--dry-run]" >&2
     exit 2
 fi
 source=$(cd "$(dirname "$0")/.." && pwd)
 harness=$(realpath "$1")
 shift
-repair=false
+mode=watch
 dry_run=false
 for option in "$@"; do
     case $option in
-        --repair) repair=true ;;
+        --repair|--retry)
+            test "$mode" = watch
+            mode=${option#--}
+            ;;
         --dry-run) dry_run=true ;;
         *) exit 2 ;;
     esac
@@ -30,8 +33,17 @@ done
 cp "$source/tools/test_kodi_guide_fill.py" "$run/fixture/server.py"
 cp "$source/tools/test_kodi_guide_fill.py" "$run/fixture/guide_fill.py"
 cp "$source/tests/guide_fill_fixture.py" "$source/tests/guide_parity_fixture.py" "$run/fixture/"
-python3 -B - "$source" "$run" "$repair" <<'PY'
+boot=boot.sh
+limit=180s
+if [[ $mode == retry ]]; then
+    boot=retry_boot.sh
+    limit=330s
+    cp "$source/tools/kodi_guide_fill_retry_boot.sh" "$run/fixture/$boot"
+    cp "$source/tools/test_kodi_guide_fill_retry.py" "$run/fixture/guide_fill_retry.py"
+fi
+python3 -B - "$source" "$run" "$mode" <<'PY'
 from io import BytesIO
+from hashlib import sha256
 import os
 from pathlib import Path
 import runpy
@@ -40,31 +52,41 @@ from xml.etree import ElementTree as ET
 from zipfile import ZipFile
 
 source, run = map(Path, sys.argv[1:3])
-repair = sys.argv[3] == 'true'
+mode = sys.argv[3]
 sys.path.insert(0, str(run / 'fixture'))
 from prepare import ADDON, prepare
 
-install = source
-if repair:
-    if os.geteuid() == 0:
-        os.environ.update(GIT_CONFIG_COUNT='1', GIT_CONFIG_KEY_0='safe.directory', GIT_CONFIG_VALUE_0=str(source))
-    packager = runpy.run_path(str(source / 'tools/package.py'))
-    _, files, _ = packager['read_runtime']()
-    install = run / 'extracted-package'
-    with ZipFile(BytesIO(packager['archive'](files))) as package:
-        assert package.testzip() is None
-        package.extractall(install)
-prepare(install, run / 'home', 'omega', 'guide-parity')
-path = run / 'home/.kodi/userdata/addon_data' / ADDON / 'settings.xml'
+if os.geteuid() == 0:
+    os.environ.update(GIT_CONFIG_COUNT='1', GIT_CONFIG_KEY_0='safe.directory', GIT_CONFIG_VALUE_0=str(source))
+packager = runpy.run_path(str(source / 'tools/package.py'))
+_, files, commit = packager['read_runtime']()
+git = packager['git']
+baseline = 'd4f07bb6e946ada47cbfcc5f5b00b6df77ca0da6'
+assert git('rev-parse', f'{commit}:{ADDON}') == git('rev-parse', f'{baseline}:{ADDON}'), 'Unexpected runtime tree'
+payload = packager['archive'](files)
+install = run / 'extracted-package'
+with ZipFile(BytesIO(payload)) as package:
+    assert package.testzip() is None
+    package.extractall(install)
+(run / 'runtime-package.zip').write_bytes(payload)
+(run / 'runtime.txt').write_text(f'checkout={commit}\nruntime={baseline}\n'
+                                 f'archive_sha256={sha256(payload).hexdigest()}\nmode={mode}\n')
+
+home = run / 'home'
+prepare(install, home, 'omega', 'guide-parity')
+path = home / '.kodi/userdata/addon_data' / ADDON / 'settings.xml'
 tree = ET.parse(path)
 ET.SubElement(tree.getroot(), 'setting', id='guide_refresh_hours').text = '0'
-if repair:
+if mode in ('repair', 'retry'):
     ET.SubElement(tree.getroot(), 'setting', id='guide_cache_days').text = '2'
     ET.SubElement(tree.getroot(), 'setting', id='show_sync_progress').text = 'true'
-    (run / 'home/repair-fixture').touch()
+    (home / f'{mode}-fixture').touch()
+if mode == 'retry':
+    from guide_fill_retry import shorten_disposable_sweep
+    shorten_disposable_sweep(home / '.kodi/addons' / ADDON)
 tree.write(path, encoding='utf-8')
 PY
-if [[ $repair == false ]]; then
+if [[ $mode == watch ]]; then
     ffmpeg -hide_banner -loglevel error -nostdin \
     -f lavfi -i 'testsrc2=size=320x180:rate=25' -f lavfi -i 'sine=frequency=440:sample_rate=48000' \
     -t 20 -c:v libx264 -threads 1 -preset ultrafast -pix_fmt yuv420p -c:a aac -f mpegts "$run/media/watch.ts"
@@ -90,5 +112,5 @@ docker run --rm --init --pull=never --network none --read-only \
     --mount "type=bind,source=$run/home,target=/home/kodi" \
     --mount "type=bind,source=$run/media,target=/media-fixture,readonly" \
     --mount "type=bind,source=$run/fixture,target=/fixture,readonly" \
-    --entrypoint /usr/bin/timeout "$image" --kill-after=8s 180s \
-    /bin/bash /fixture/boot.sh omega guide-fill guide_fill 2>&1 | tee "$run/result.log"
+    --entrypoint /usr/bin/timeout "$image" --kill-after=8s "$limit" \
+    /bin/bash "/fixture/$boot" omega guide-fill guide_fill 2>&1 | tee "$run/result.log"
