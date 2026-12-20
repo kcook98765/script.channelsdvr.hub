@@ -51,6 +51,8 @@
 !/tools/test_kodi_navigation.py
 !/tools/test_kodi_guide_parity.py
 !/tools/test_kodi_guide_fill.py
+!/tools/test_kodi_guide_fill_fixture.py
+!/tools/guide_fill_rpc.py
 !/tools/test_kodi_guide_fill_retry.py
 !/tools/kodi_guide_fill_retry_boot.sh
 !/tools/run_kodi_guide_fill_fixture.sh

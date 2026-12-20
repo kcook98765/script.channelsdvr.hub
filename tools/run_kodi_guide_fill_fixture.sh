@@ -40,6 +40,7 @@ SUMS
 ) || { echo 'Unexpected stock Kodi harness files.' >&2; exit 1; }
 cp "$source/tools/test_kodi_guide_fill.py" "$run/fixture/server.py"
 cp "$source/tools/test_kodi_guide_fill.py" "$run/fixture/guide_fill.py"
+cp "$source/tools/guide_fill_rpc.py" "$run/fixture/"
 cp "$source/tests/guide_fill_fixture.py" "$source/tests/guide_parity_fixture.py" "$run/fixture/"
 boot=boot.sh
 limit=180s
