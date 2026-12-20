@@ -67,6 +67,10 @@ def read_page(config, source, start, check, *, delivery=None):
     cache = GuideDiskCache(source.profile, source.days, storage_mode=source.storage_mode)
     observed = [] if delivery is not None else None
     rows = cache.page(scope, start, stop, source.now, check, include_art=True, delivery=observed)
+    if rows is None and start % SLOT == 0:
+        stop = min(stop, start + COMPACT_SLOTS * SLOT)
+        rows = cache.page(scope, start, stop, source.now, check, include_art=True,
+                          delivery=observed, fill_slots=True)
     if rows is None:
         return None
     events=[]

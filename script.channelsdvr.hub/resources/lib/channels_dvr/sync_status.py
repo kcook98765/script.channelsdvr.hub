@@ -27,7 +27,23 @@ def guide_line(w):
     if label:
         return label
     warmer = getattr(w._guide_runtime, '_disk_cache', None)
+    progress = getattr(warmer, 'fill_progress', None)
+    if progress is not None and (progress.checked < progress.total or progress.pending):
+        return w.t('guide_fill_progress', checked=progress.checked, total=progress.total, pending=progress.pending)
     return w.t('sync_guide_cache') if getattr(warmer, 'active', False) else ''
+
+
+def guide_fill_warning(w):
+    if w._development_blocked is not None:
+        return ''
+    warmer = getattr(w._guide_runtime, '_disk_cache', None)
+    status = getattr(warmer, 'status', None)
+    if status in ('unavailable', 'storage_paused'):
+        return w.t('guide_fill_' + status)
+    progress = getattr(warmer, 'fill_progress', None)
+    if progress is not None and (progress.failed or progress.pending):
+        return w.t('guide_fill_gaps')
+    return ''
 
 
 def recordings_line(w, data):

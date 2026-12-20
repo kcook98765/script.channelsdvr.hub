@@ -2,12 +2,22 @@
 set -euo pipefail
 umask 077
 
-if [[ $# -lt 1 || $# -gt 2 || ${2-} != "" && ${2-} != --dry-run ]]; then
-    echo "Usage: bash $0 RELEASE_049_NATIVE_GUIDE_HARNESS [--dry-run]" >&2
+if [[ $# -lt 1 || $# -gt 3 ]]; then
+    echo "Usage: bash $0 RELEASE_049_NATIVE_GUIDE_HARNESS [--repair] [--dry-run]" >&2
     exit 2
 fi
 source=$(cd "$(dirname "$0")/.." && pwd)
 harness=$(realpath "$1")
+shift
+repair=false
+dry_run=false
+for option in "$@"; do
+    case $option in
+        --repair) repair=true ;;
+        --dry-run) dry_run=true ;;
+        *) exit 2 ;;
+    esac
+done
 image=sha256:cc7dabe7d25a1559f254d55adc420afd874713d44ae06311e041a4c07d5792f1
 results="$source/.local/guide-fill"
 mkdir -p "$results"
@@ -20,26 +30,47 @@ done
 cp "$source/tools/test_kodi_guide_fill.py" "$run/fixture/server.py"
 cp "$source/tools/test_kodi_guide_fill.py" "$run/fixture/guide_fill.py"
 cp "$source/tests/guide_fill_fixture.py" "$source/tests/guide_parity_fixture.py" "$run/fixture/"
-python3 -B - "$source" "$run" <<'PY'
+python3 -B - "$source" "$run" "$repair" <<'PY'
+from io import BytesIO
+import os
 from pathlib import Path
+import runpy
 import sys
 from xml.etree import ElementTree as ET
+from zipfile import ZipFile
 
-source, run = map(Path, sys.argv[1:])
+source, run = map(Path, sys.argv[1:3])
+repair = sys.argv[3] == 'true'
 sys.path.insert(0, str(run / 'fixture'))
 from prepare import ADDON, prepare
 
-prepare(source, run / 'home', 'omega', 'guide-parity')
+install = source
+if repair:
+    if os.geteuid() == 0:
+        os.environ.update(GIT_CONFIG_COUNT='1', GIT_CONFIG_KEY_0='safe.directory', GIT_CONFIG_VALUE_0=str(source))
+    packager = runpy.run_path(str(source / 'tools/package.py'))
+    _, files, _ = packager['read_runtime']()
+    install = run / 'extracted-package'
+    with ZipFile(BytesIO(packager['archive'](files))) as package:
+        assert package.testzip() is None
+        package.extractall(install)
+prepare(install, run / 'home', 'omega', 'guide-parity')
 path = run / 'home/.kodi/userdata/addon_data' / ADDON / 'settings.xml'
 tree = ET.parse(path)
 ET.SubElement(tree.getroot(), 'setting', id='guide_refresh_hours').text = '0'
+if repair:
+    ET.SubElement(tree.getroot(), 'setting', id='guide_cache_days').text = '2'
+    ET.SubElement(tree.getroot(), 'setting', id='show_sync_progress').text = 'true'
+    (run / 'home/repair-fixture').touch()
 tree.write(path, encoding='utf-8')
 PY
-ffmpeg -hide_banner -loglevel error -nostdin \
+if [[ $repair == false ]]; then
+    ffmpeg -hide_banner -loglevel error -nostdin \
     -f lavfi -i 'testsrc2=size=320x180:rate=25' -f lavfi -i 'sine=frequency=440:sample_rate=48000' \
     -t 20 -c:v libx264 -threads 1 -preset ultrafast -pix_fmt yuv420p -c:a aac -f mpegts "$run/media/watch.ts"
-if [[ ${2-} == --dry-run ]]; then
-    echo 'Staged the add-on, loopback fixture, generated media and a fresh profile.'
+fi
+if [[ $dry_run == true ]]; then
+    echo 'Staged the add-on and loopback fixture in a fresh profile.'
     exit 0
 fi
 

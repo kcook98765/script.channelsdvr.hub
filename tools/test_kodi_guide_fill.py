@@ -48,6 +48,34 @@ def fixture_route(target, opening, incomplete):
     return 200, value() if callable(value) else value
 
 
+def repair_route(target, opening, idle):
+    section = urlsplit(target)
+    if section.path == '/api/v1/channels':
+        return 200, [dict(source_id=SOURCE, id=str(number), number=str(number),
+                          name=f'Fixture channel {number}', station_id=f'fixture-{number}') for number in (1, 2)]
+    if section.path != '/devices/ANY/guide':
+        return fixture_route(target, opening, True)
+    query = parse_qs(section.query)
+    try:
+        start = int(query['time'][0])
+        duration = int(query['duration'][0])
+    except (KeyError, IndexError, ValueError):
+        return 400, None
+    if duration != SLOT or query.get('raw') != ['false']:
+        return 400, None
+    offset = (start-opening)//SLOT
+    rows = guide_rows(start, duration, opening, incomplete=False)
+    if offset == 0:
+        return 200, [*rows, None]
+    if idle and offset == 1:
+        return 503, None
+    if offset == 2:
+        return 200, []
+    if offset == 3:
+        return 200, [dict(row, Airings=[]) for row in rows]
+    return 200, rows
+
+
 def serve():
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -67,7 +95,10 @@ def serve():
             # Anchor to the current half-hour. The driver rejects a replay
             # started too close to rollover.
             initial = int(time()) // SLOT * SLOT
-            status, value = fixture_route(self.path, initial, not (home / 'positive').exists())
+            if (home / 'repair-fixture').exists():
+                status, value = repair_route(self.path, initial, (home / 'allow-idle-fault').exists())
+            else:
+                status, value = fixture_route(self.path, initial, not (home / 'positive').exists())
             self.send_body(status, 'application/json', json.dumps(value).encode())
 
         def send_body(self, status, content_type, body):
@@ -87,6 +118,9 @@ def serve():
 
 def drive(lane):
     from ui import expect_focus, fixture, flag, focused_label, key, label, launch, rpc, wait, window
+
+    if Path('/home/kodi/repair-fixture').exists():
+        return drive_repair(lane)
 
     def open_pane(hub):
         for _ in range(4):
@@ -170,6 +204,30 @@ def video_player(rpc):
             position = rpc('Player.GetProperties', playerid=ident, properties=['time'])['time']
             if item.get('file') == ORIGIN + MEDIA and (position['seconds'] or position['milliseconds'] > 300):
                 return ident
+
+
+def drive_repair(lane):
+    from contextlib import closing
+    import sqlite3
+    from ui import fixture, label, launch, rpc, wait
+
+    fixture(lane)
+    now = int(time())
+    assert SLOT-now%SLOT > 120, 'Run away from the half-hour boundary'
+    launch('Guide')
+    wait(lambda: label(114).startswith('Incomplete Guide preview'), 'Cold preview remains visible')
+    home = Path('/home/kodi')
+    (home / 'allow-idle-fault').touch()
+    wait(lambda: '2/96 checked' in label(114), 'Progress visible between idle Guide reads', 45)
+    wait(lambda: '4/96 checked' in label(114), 'A later slot is still attempted after transport failure', 50)
+    store = home / '.kodi/userdata/addon_data/script.channelsdvr.hub/guide-preview-v1.sqlite3'
+    with closing(sqlite3.connect(store.as_uri() + '?mode=ro', uri=True)) as db:
+        rows = db.execute('SELECT start,outcome FROM guide_fill_attempts ORDER BY start LIMIT 4').fetchall()
+    first = now-now%SLOT
+    assert rows == [(first, 'partial'), (first+SLOT, 'transport'),
+                    (first+2*SLOT, 'known_empty'), (first+3*SLOT, 'row_gap')]
+    assert not rpc('Player.GetActivePlayers')
+    print('Packaged Hub checked four independent slots and kept progress visible after a failed read.', flush=True)
 
 
 if __name__ == '__main__':

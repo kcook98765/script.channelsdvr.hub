@@ -146,7 +146,7 @@ def _layout_guide(w, active):
 
 def paint_guide_notice(w, data):
     from .guide_response_ui import short_notice
-    from .sync_status import enabled, guide_line
+    from .sync_status import enabled, guide_fill_warning, guide_line
     failure = getattr(w._guide_runtime, 'guide_size', None)
     if failure is not None and not data.loading and w._development_blocked is None:
         w._label(114, short_notice(w, failure))
@@ -167,7 +167,7 @@ def paint_guide_notice(w, data):
                 key = 'live_loading'
     progress = guide_line(w) if show else ''
     status = w.t(key) if key and (not progress or key not in ('live_loading', 'preparing_guide')) else ''
-    w._label(114, ' | '.join(filter(None, (status, progress))))
+    w._label(114, ' | '.join(filter(None, (status, guide_fill_warning(w), progress))))
 
 
 def paint_clock(w, *, visible=None):

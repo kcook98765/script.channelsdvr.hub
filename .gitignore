@@ -13,6 +13,7 @@
 !/tests/guide_parity_fixture.py
 !/tests/guide_fill_fixture.py
 !/tests/test_guide_fill.py
+!/tests/test_guide_slot_fill.py
 !/tests/test_guide_web.py
 !/tests/test_guide_channel_picker.py
 !/tests/test_search.py
@@ -51,6 +52,7 @@
 !/tools/test_kodi_guide_parity.py
 !/tools/test_kodi_guide_fill.py
 !/tools/run_kodi_guide_fill_fixture.sh
+!/tools/bench_guide_slot_fill.py
 !/tools/package.py
 !/tools/generate_artwork.py
 !/tools/import_theme_captures.py

@@ -7,17 +7,24 @@ from .guide_limits import SLOT, refresh_interval, response_preset
 from .guide_storage_budget import SETTING, storage_mode
 
 
-def archive_source(runtime, config):
+def archive_source(runtime, config, *, cold=False):
     w=runtime.window
     session=getattr(w,'_live_session',None)
-    if not runtime.standard_cache or config is None or session is None or not getattr(session,'actual_version',None):
+    if not runtime.standard_cache or config is None or session is None:
+        return None
+    version = getattr(session, 'actual_version', None)
+    channels = w.repository.channels if version is not None else ()
+    if version is None and cold and runtime.preview_display and runtime.ready:
+        preview = runtime.display.index_product.source
+        version, channels = preview.version, preview.channels
+    if version is None:
         return None
     if runtime._disk_profile is None:
         try:
             runtime._disk_profile=w._recording_ui._programme_profile()
         except (AttributeError,RuntimeError,ValueError):
             return None
-    return ArchiveSource(runtime._disk_profile,session.actual_version,w.repository.channels,
+    return ArchiveSource(runtime._disk_profile,version,channels,
                          w.utc_now(),guide_days(w.get_setting('guide_cache_days')),True,
                          storage_mode(w.get_setting(SETTING)))
 
@@ -28,14 +35,14 @@ def warm(runtime, tick):
         return
     runtime._next_disk_check=tick+1
     config=w._recording_ui._current_config() if not w._closed and w._live_session is not None else None
-    source=archive_source(runtime,config)
-    if source is None:
+    source=archive_source(runtime,config,cold=True)
+    if source is None or not source.channels:
         runtime._disk_cache.tick(tick,None,None,0,0)
         return
     if (not runtime.ready or runtime.context is not None or not w._metadata_loader.work_quiet
             or runtime._request is not None
             or w._playback_ui.live_pending
-            or w.view not in ('Guide','Dashboard') or not w._owns_input()
+            or w.view not in ('Guide','Dashboard') or not w._owns_playback_foreground()
             or w._route.parent is not None or tick-runtime._last_input<3
             or (w.view=='Guide' and w._chrome.guide_region!='grid')):
         runtime._disk_cache.cancel()
@@ -43,7 +50,7 @@ def warm(runtime, tick):
     runtime._disk_cache.tick(tick,config,source.profile,source.now,
                             refresh_interval(w.get_setting('guide_refresh_hours')),source.days,
                             guide_preset=response_preset(w.get_setting('guide_response_limit')),
-                            storage_mode=source.storage_mode)
+                            storage_mode=source.storage_mode, fill_catalog=(source.version, source.channels))
 
 
 def refresh_now_gap(runtime, tick):

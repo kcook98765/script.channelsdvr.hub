@@ -14,6 +14,7 @@ ADDON = ROOT / 'script.channelsdvr.hub'
 LIB = ADDON / 'resources' / 'lib'
 TESTS = (
     'test_guide_fill',
+    'test_guide_slot_fill',
     'test_kodi_compat',
     'test_matrix_guide_recording',
     'test_stock_guide_recording',

@@ -7,7 +7,7 @@ from unicodedata import normalize
 
 from .artwork import event_key
 from .artwork_refs import cache_poster_reference
-from .guide_limits import DAY_BATCH as BLOCK, DAY_SECONDS, SLOT
+from .guide_limits import COMPACT_SLOTS, DAY_BATCH as BLOCK, DAY_SECONDS, SLOT
 from . import guide_storage_budget as storage
 from .operation_storage import normalize_profile, sqlite3
 
@@ -220,12 +220,12 @@ class GuideDiskCache:
         check()
         # Nothing to prune must not create an empty cache on cold launch.
         with self._open() as db:
-            if db is None or not (db.execute('SELECT 1 FROM blocks WHERE start<? OR start>=? LIMIT 1',(first,last)).fetchone()
+            if db is None or not (db.execute('SELECT 1 FROM blocks WHERE start>=0 AND (start<? OR start>=?) LIMIT 1',(first,last)).fetchone()
                     or db.execute('SELECT 1 FROM airings WHERE block=? AND stop<=? LIMIT 1',(first,now)).fetchone()):
                 return
         with self._open(write=True) as db:
             check()
-            db.execute('DELETE FROM blocks WHERE start<? OR start>=?',(first,last))
+            db.execute('DELETE FROM blocks WHERE start>=0 AND (start<? OR start>=?)',(first,last))
             db.execute('DELETE FROM airings WHERE block=? AND stop<=?',(first,now))
             check()
 
@@ -253,54 +253,65 @@ class GuideDiskCache:
         first, last = cache_window(now,self.days)
         if type(block) is not int or block % BLOCK or not first <= block < last:
             raise ValueError('out-of-window guide block')
+        encoded = self.encode_rows(block, block + BLOCK, events, now, check, art=art, delivery=delivery)
+        with self._open(write=True) as db:
+            latest = db.execute('SELECT max(observed) FROM blocks WHERE start>=0').fetchone()[0]
+            if latest is not None and latest > now:
+                raise ValueError('older guide producer')
+            db.execute('DELETE FROM blocks WHERE start>=0 AND (scope<>? OR start<? OR start>=?)', (scope, first, last))
+            self.store_rows(db, block, scope, now, encoded)
+            check()
+
+    @staticmethod
+    def encode_rows(start, stop, events, now, check, *, art=None, delivery=()):
+        """Prepare bounded normalized records before opening the write transaction."""
         rows = {}
         posters = {}
         observations = []
         remaining = MAX_DELIVERY_BYTES
         for window in delivery:
             check()
-            if not block <= window.start < window.end <= block + BLOCK:
+            if not start <= window.start < window.end <= stop:
                 raise ValueError('guide delivery outside block')
             keys = sorted((key.source_id, key.channel_id, key in window.delivered, key in window.suppressed)
                           for key in window.delivered | window.suppressed)
             encoded = json.dumps(keys, separators=(',', ':'))
             if len(encoded) <= remaining:
                 remaining -= len(encoded)
-                observations.append((block, window.start, window.end, encoded))
+                observations.append((window.start, window.end, encoded))
         for i,e in enumerate(events):
             if i >= MAX_ROWS:
                 raise ValueError('guide block exceeded row budget')
             if i % 128 == 0:
                 check()
             end = e.end if e.end is not None else e.start + SLOT
-            if e.start >= block+BLOCK or end <= block:
+            if e.start >= stop or end <= start:
                 raise ValueError('guide row outside block')
             if end <= now:
                 continue
             key = (e.channel.source_id, e.channel.channel_id, e.id, e.start)
             description = e.description[:3000]
-            data = (block,*key,end,e.title,description,_fold(e.title+' '+description))
+            data = (*key,end,e.title,description,_fold(e.title+' '+description))
             if key in rows and rows[key] != data:
                 raise ValueError('conflicting guide row')
             rows.setdefault(key, data)
             ref = cache_poster_reference(art.references.get(event_key(e))) if art else ''
             if ref:
-                posters[key] = (block, *key, ref)
+                posters[key] = (*key, ref)
         check()
-        with self._open(write=True) as db:
-            if not _has_feed_position(db):
-                db.execute('ALTER TABLE airings ADD COLUMN feed_position INTEGER')
-            latest = db.execute('SELECT max(observed) FROM blocks').fetchone()[0]
-            if latest is not None and latest > now:
-                raise ValueError('older guide producer')
-            db.execute('DELETE FROM blocks WHERE scope<>? OR start<? OR start>=?', (scope, first, last))
-            db.execute('DELETE FROM blocks WHERE start=?', (block,))
-            db.execute('INSERT INTO blocks VALUES (?,?,?)', (block, now, scope))
-            db.executemany('INSERT INTO airings VALUES (?,?,?,?,?,?,?,?,?,?)',
-                           ((*row, index) for index, row in enumerate(rows.values())))
-            db.executemany('INSERT INTO airing_art VALUES (?,?,?,?,?,?)', posters.values())
-            db.executemany('INSERT INTO guide_delivery VALUES (?,?,?,?)', observations)
-            check()
+        return rows, posters, observations
+
+    @staticmethod
+    def store_rows(db, block, scope, now, encoded):
+        rows, posters, observations = encoded
+        if not _has_feed_position(db):
+            db.execute('ALTER TABLE airings ADD COLUMN feed_position INTEGER')
+        db.execute('DELETE FROM blocks WHERE start=?', (block,))
+        db.execute('INSERT INTO blocks VALUES (?,?,?)', (block, now, scope))
+        db.executemany('INSERT INTO airings VALUES (?,?,?,?,?,?,?,?,?,?)',
+                       ((block, *row, index) for index, row in enumerate(rows.values())))
+        db.executemany('INSERT INTO airing_art VALUES (?,?,?,?,?,?)', ((block, *row) for row in posters.values()))
+        db.executemany('INSERT INTO guide_delivery VALUES (?,?,?,?)', ((block, *row) for row in observations))
 
     def coverage(self, scope, now):
         _scope(scope)
@@ -333,8 +344,9 @@ class GuideDiskCache:
                             raise ValueError('guide viewport exceeded row budget')
         return tuple(sorted(out.values(), key=lambda row:(row[:2],row[3],row[2])))
 
-    def page(self, scope, start, end, now, check=lambda: None, *, include_art=False, delivery=None):
-        """Load at most two adjacent blocks, deduped, within the rolling window."""
+    def page(self, scope, start, end, now, check=lambda: None, *, include_art=False, delivery=None,
+             fill_slots=False):
+        """Load two adjacent legacy blocks or four exact fill slots at most."""
         _scope(scope)
         first,last=cache_window(now,self.days)
         if type(start) is not int or type(end) is not int or not first <= start < end <= last:
@@ -344,7 +356,10 @@ class GuideDiskCache:
             return None
         if end-start > BLOCK:
             raise ValueError('guide page too wide')
+        if fill_slots and (start % SLOT or end-start > COMPACT_SLOTS*SLOT):
+            raise ValueError('invalid half-hour page')
         out={}
+        conflicting = set()
         observations = []
         with self._open() as db:
             if db is None:
@@ -361,10 +376,18 @@ class GuideDiskCache:
                 fields += ',substr(i.poster,1,513)'
                 join = (' LEFT JOIN airing_art AS i ON i.block=a.block AND i.source=a.source'
                         ' AND i.channel=a.channel AND i.program=a.program AND i.start=a.start')
-            for b in range(start-start%BLOCK,end,BLOCK):
+            if fill_slots:
+                from .guide_fill_store import saved_slots
+                segments = tuple(segment for _, segment in saved_slots(db, scope, start, end, now))
+                if not segments:
+                    return None
+            else:
+                segments = range(start-start%BLOCK,end,BLOCK)
+            for b in segments:
                 check()
-                if not db.execute('SELECT 1 FROM blocks WHERE start=? AND scope=? AND observed BETWEEN ? AND ?',
-                                  (b,scope,max(0,now-2*DAY_SECONDS),now)).fetchone():
+                if not fill_slots and not db.execute(
+                        'SELECT 1 FROM blocks WHERE start=? AND scope=? AND observed BETWEEN ? AND ?',
+                        (b,scope,max(0,now-2*DAY_SECONDS),now)).fetchone():
                     return None
                 rows=db.execute('SELECT '+fields+' FROM airings AS a'+join+
                     ' WHERE a.block=? AND a.start<? AND a.stop>? ORDER BY '+order+' LIMIT ?', (b,end,start,MAX_ROWS+1))
@@ -373,7 +396,15 @@ class GuideDiskCache:
                         check()
                     if i>=MAX_ROWS:
                         raise ValueError('cached page block exceeded row budget')
-                    out[row[:4]]=row if not include_art or has_art else (*row, '')
+                    key = row[:4]
+                    if fill_slots:
+                        previous = out.get(key)
+                        if previous is not None and previous[4:7] != row[4:7]:
+                            conflicting.add(key)
+                            del out[key]
+                        if key in conflicting:
+                            continue
+                    out[key]=row if not include_art or has_art else (*row, '')
                 if has_delivery:
                     observations.extend(db.execute('SELECT start,stop,rows FROM guide_delivery '
                                                    'WHERE block=? AND start<? AND stop>? AND length(rows)<=? '
@@ -400,7 +431,7 @@ class GuideDiskCache:
         return rows, more
 
     def search_with_coverage(self, scope, text, now, limit=200, *, same=None,
-                             interrupted=lambda: False):
+                             interrupted=lambda: False, fill_slots=False):
         """Atomic result/coverage report from the same bounded read transaction."""
         _scope(scope)
         first,last=cache_window(now,self.days)
@@ -423,6 +454,16 @@ class GuideDiskCache:
                 'SELECT start FROM blocks WHERE scope=? AND start>=? AND start<? '
                 'AND observed BETWEEN ? AND ? ORDER BY start LIMIT ?',
                 (scope, first, last, max(0, now-2*DAY_SECONDS), now, (last-first)//BLOCK)).fetchall()
+            count = len(blocks)
+            if fill_slots:
+                from .guide_fill_store import legacy_slots, saved_slots
+                first = now-now%SLOT
+                end = browse_until(now,self.days)
+                covered = legacy_slots(db, scope, first, end, now)
+                supplement = tuple((segment,) for start, segment in saved_slots(db, scope, first, end, now)
+                                   if start not in covered)
+                blocks.extend(supplement)
+                count = len(covered)+len(supplement)
             # The global first N unique events must occur in the first N of at
             # least one block. Keep each SQLite sort and the merge bounded even
             # when a common title or synopsis matches across the whole archive.
@@ -442,4 +483,4 @@ class GuideDiskCache:
             rows = tuple(matches.values())
         if same is not None:
             rows=[row for row in rows if _fold(row[-1])==term]
-        return tuple(rows[:limit]), len(rows)>limit, len(blocks)
+        return tuple(rows[:limit]), len(rows)>limit, count

@@ -4743,6 +4743,26 @@ msgctxt "#32032"
 msgid "Saving paused · The saved Guide file is unavailable for updates."
 msgstr ""
 
+msgctxt "#32033"
+msgid "Saved Guide {checked}/{total} checked · {pending} to retry"
+msgstr ""
+
+msgctxt "#32034"
+msgid "Saved Guide has gaps"
+msgstr ""
+
+msgctxt "#32035"
+msgid "Saved Guide update unavailable"
+msgstr ""
+
+msgctxt "#32036"
+msgid "Saving paused · See Connection status"
+msgstr ""
+
+msgctxt "#32037"
+msgid "Saved half-hours checked: {count} of {total}"
+msgstr ""
+
 msgctxt "#30828"
 msgid "Adaptive · oldest segment"
 msgstr ""

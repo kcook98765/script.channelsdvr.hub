@@ -112,6 +112,9 @@ class IdleGuideCache:
         self._binding = None
         self._size_failure = None
         self._storage_report = None
+        self._fill_catalog = None
+        self.fill_progress = None
+        self._fill_owner = None
         self.status = 'off'
 
     @property
@@ -137,15 +140,22 @@ class IdleGuideCache:
             self._stop.set()
 
     def tick(self, tick, config, profile, now, interval, days=14, *, guide_preset=DEFAULT_RESPONSE_PRESET,
-             storage_mode='auto'):
+             storage_mode='auto', fill_catalog=None):
         from threading import Event, Thread
+        from uuid import uuid4
         from .guide_disk_cache import GuideDiskCache
+        from .guide_slot_fill import fill_next
         binding = config, profile, days, guide_preset, storage_mode
-        if binding != self._binding:
+        old_catalog = self._fill_catalog
+        changed_catalog = (old_catalog is None or fill_catalog is None
+                           or old_catalog[0] != fill_catalog[0] or old_catalog[1] is not fill_catalog[1])
+        if binding != self._binding or changed_catalog and (old_catalog is not None or fill_catalog is not None):
             self.cancel()
             self._binding = binding
             self._size_failure = None
             self._storage_report = None
+            self.fill_progress = None
+            self._fill_catalog = fill_catalog
             self._next = 0.0
         if config is None:
             self.cancel()
@@ -153,6 +163,9 @@ class IdleGuideCache:
             return
         if self.busy or tick < self._next:
             return
+        if self._fill_owner is None and fill_catalog is not None:
+            self._fill_owner = uuid4().hex
+        owner = self._fill_owner
         stop = self._stop = Event()
         # At most one range in flight; failures don't hot-loop.
         self._next = tick+10
@@ -171,7 +184,14 @@ class IdleGuideCache:
                 cache = GuideDiskCache(profile, days, storage_mode=storage_mode)
                 client = (self._factory(config) if self._factory else
                           _default_client(config, guide_preset=guide_preset, check=check))
-                scope, block = refresh_one(cache, config, client, now, interval=interval, check=check)
+                progress = size = None
+                if fill_catalog is None:
+                    _, block = refresh_one(cache, config, client, now, interval=interval, check=check)
+                else:
+                    version, channels = fill_catalog
+                    catalog = version, frozenset(c.key for c in channels)
+                    block, progress, size = fill_next(cache, config, catalog, client, now,
+                                                     interval, guide_preset, owner, check)
             except Exception as exc:
                 pause = exc.reason if isinstance(exc, StoragePaused) else ''
                 if not stop.is_set():
@@ -181,9 +201,10 @@ class IdleGuideCache:
                     self._next = tick+300
             else:
                 if not stop.is_set():
-                    self._size_failure = None
+                    self._size_failure = (config, guide_preset, size) if size is not None else None
+                    self.fill_progress = progress
                     self.status = 'warming' if block is not None else 'current'
-                    if block is None:
+                    if block is None and (progress is None or progress.pending == 0):
                         self._next = tick+300
             if cache is not None and not stop.is_set():
                 try:
