@@ -1,6 +1,6 @@
 # Channels DVR Hub for Kodi
 
-**0.4.8 Alpha · Unofficial Kodi Program add-on**
+**0.4.9 Alpha · Unofficial Kodi Program add-on**
 
 Channels DVR Hub connects Kodi to your existing Channels DVR. It provides a
 Dashboard, a full-screen Guide, recordings, scheduling and passes, Search,
@@ -17,10 +17,10 @@ secondary DVR where practical.
 
 | Kodi release lane | In kcook-lab-repo | Manual ZIP |
 | --- | --- | --- |
-| 19.5 Matrix | See live catalog | 0.4.6 Alpha |
-| 20.5 Nexus | See live catalog | 0.4.6 Alpha |
-| 21.3 Omega | See live catalog | 0.4.6 Alpha |
-| 22.0 Piers RC2 | See live catalog | 0.4.6 Alpha |
+| 19.5 Matrix | See live catalog | 0.4.9 Alpha |
+| 20.5 Nexus | See live catalog | 0.4.9 Alpha |
+| 21.3 Omega | See live catalog | 0.4.9 Alpha |
+| 22.0 Piers RC2 | See live catalog | 0.4.9 Alpha |
 
 ### Recommended: install from kcook-lab-repo
 
@@ -32,14 +32,21 @@ expected update does not appear, choose **Check for updates** on the
 repository's information screen. The Kodi repository supplies future updates
 once your Kodi version is listed.
 
-### Alternative: install the 0.4.6 Alpha ZIP from GitHub
+### Alternative: install the 0.4.9 Alpha ZIP from GitHub
 
-Download [script.channelsdvr.hub-0.4.6.zip](https://github.com/kcook98765/script.channelsdvr.hub/releases/download/v0.4.6-alpha/script.channelsdvr.hub-0.4.6.zip)
+Download [script.channelsdvr.hub-0.4.9.zip](https://github.com/kcook98765/script.channelsdvr.hub/releases/download/v0.4.9-alpha/script.channelsdvr.hub-0.4.9.zip)
 from the release page and leave it zipped. Do not use GitHub's automatic
 **Source code** archive. In Kodi, choose **Settings → Add-ons → Install from
 zip file**, then select the downloaded ZIP. Kodi may ask you to enable
 **Unknown sources**. Open Channels DVR Hub from **Add-ons → Program add-ons**.
 For another manual update, repeat with the newer add-on ZIP.
+
+## What's new in 0.4.9 Alpha
+
+- Refresh an empty cached Now slot from the DVR and distinguish pending, missing, and empty Guide listings.
+- Allow Watch on an explicitly selected source even when no programme is listed. Unrelated malformed channel entries no longer block checks for the intended channel.
+- Improve large-lineup tuner inventory handling and report redacted diagnostics for Guide coverage, tuner inventory, and each stage of starting playback.
+- Keep Original (MPEG-TS) with Kodi's standard player as the default. HLS can use InputStream Adaptive (when available) or Kodi's standard player. Optional local MPEG-TS timeshift uses FFmpeg Direct. Buffer and seek behavior vary by stream and device.
 
 ## What's new in 0.4.8 Alpha
 

@@ -141,6 +141,27 @@ return to Dashboard and stale statistics with automatic refresh disabled still w
 
 ### Choose a Live TV playback mode
 
+Start with **Live TV stream format → Original (MPEG-TS)** and leave
+**Local live timeshift (MPEG-TS only)** off. This is the simplest option and
+does not need an InputStream add-on or a local buffer directory.
+
+- **If a channel fails to start:** try **HLS**. If Adaptive is missing, or
+  Watch opens and closes without picture, set **HLS player → Kodi standard
+  player** and try the same channel and source again. That can fix playback
+  without making Pause or Rewind available.
+- **If pause and rewind matter more than starting quickly:** try **Original
+  (MPEG-TS)** with **Local live timeshift (MPEG-TS only)** enabled. Start with
+  15 minutes in FFmpeg Direct’s settings and check actual disk usage before
+  increasing it, particularly on streaming sticks.
+- **If you want to use the DVR's HLS history instead of a local buffer:** try
+  **HLS → InputStream Adaptive**. If it plays but there is little to rewind,
+  that export may supply little history. **Start at oldest available HLS
+  segment** changes where a tune begins, not how far back you can go.
+- **If both stream formats fail:** check the same channel and source in
+  Channels itself. If it works there, note your Kodi version, device,
+  source type, chosen format and HLS player, and Hub’s error or diagnostics
+  stage. Do not share stream URLs, credentials, or unredacted logs.
+
 | Symptom or goal | What to choose in Playback |
 | --- | --- |
 | Start with the default or return to basic playback | **Original (MPEG-TS)** with **Local live timeshift (MPEG-TS only)** off uses the Kodi standard player. |
