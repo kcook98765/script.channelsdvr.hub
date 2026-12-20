@@ -76,6 +76,20 @@ def repair_route(target, opening, idle):
     return 200, rows
 
 
+def media_range(header, size):
+    """Return inclusive bounds for a single byte range, or None for 416."""
+    match = re.fullmatch(r'bytes=([0-9]{0,20})-([0-9]{0,20})', header)
+    if not match or not size:
+        return None
+    first, last = match.groups()
+    if not first:
+        length = int(last or 0)
+        return (max(0, size - length), size - 1) if length else None
+    start = int(first)
+    end = min(int(last), size - 1) if last else size - 1
+    return (start, end) if start <= end else None
+
+
 def serve():
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -90,7 +104,26 @@ def serve():
                 self.send_body(200, 'audio/x-mpegurl', playlist.encode())
                 return
             if self.path == MEDIA:
-                self.send_body(200, 'video/mp2t', Path('/media-fixture/watch.ts').read_bytes())
+                body = Path('/media-fixture/watch.ts').read_bytes()
+                size = len(body)
+                requested = self.headers.get('Range') if self.command == 'GET' else None
+                bounds = (0, size - 1) if requested is None else media_range(requested, size)
+                status = 200 if requested is None else (206 if bounds else 416)
+                chunk = body[bounds[0]:bounds[1]+1] if bounds else b''
+                self.send_response(status)
+                self.send_header('Content-Type', 'video/mp2t')
+                self.send_header('Accept-Ranges', 'bytes')
+                self.send_header('Content-Length', str(len(chunk)))
+                if status == 206:
+                    self.send_header('Content-Range', f'bytes {bounds[0]}-{bounds[1]}/{size}')
+                elif status == 416:
+                    self.send_header('Content-Range', f'bytes */{size}')
+                self.end_headers()
+                if self.command == 'GET':
+                    try:
+                        self.wfile.write(chunk)
+                    except (BrokenPipeError, ConnectionResetError):
+                        pass
                 return
             # Anchor to the current half-hour. The driver rejects a replay
             # started too close to rollover.
@@ -100,6 +133,12 @@ def serve():
             else:
                 status, value = fixture_route(self.path, initial, not (home / 'positive').exists())
             self.send_body(status, 'application/json', json.dumps(value).encode())
+
+        def do_HEAD(self):
+            if self.path == MEDIA:
+                self.do_GET()
+            else:
+                self.send_error(404)
 
         def send_body(self, status, content_type, body):
             self.send_response(status)
@@ -168,8 +207,8 @@ def drive(lane):
     rpc('Player.Stop', playerid=player)
     wait(lambda: not rpc('Player.GetActivePlayers'), 'Fixture player stopped')
     trace = Path('fixture.log').read_text()[len(log):]
-    exports = re.findall(r'GET (\S+/channels\.m3u(?:\?\S*)?) HTTP', trace)
-    streams = re.findall(r'GET (\S+/stream\.mpg(?:\?\S*)?) HTTP', trace)
+    exports = re.findall(r'GET (\S+/channels\.m3u\?\S+) HTTP', trace)
+    streams = re.findall(r'GET (\S+/stream\.mpg) HTTP', trace)
     assert exports == [EXPORT, EXPORT] and streams and set(streams) == {MEDIA}
     print('Kodi decoded the explicitly selected source after two exact export reads.', flush=True)
 
