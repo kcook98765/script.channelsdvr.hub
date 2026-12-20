@@ -238,6 +238,9 @@ def command_label(w, code):
             return 'open' if code == 'selection.open' and w.library.selected.children else label
         if view == 'Guide' and (data.can_browse or w._guide_runtime.ready) and w.guide.channel(w.guide.selection.channel):
             return label
+        if (code == 'selection.open' and view == 'Guide' and w.guide.prepared_ready
+                and w._playback_ui.selection(rebind=False) is not None):
+            return label
         if (view == 'DVR' and data.can_browse and (not w._dvr.child or not (data.stale or data.loading))
                 and w._rows()):
             return label

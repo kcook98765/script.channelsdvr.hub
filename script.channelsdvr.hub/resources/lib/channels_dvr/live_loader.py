@@ -739,6 +739,8 @@ class MetadataLoader:
                 delivery = []
                 try:
                     check = lambda: self._check_prepare(receipt.work_generation, receipt.index_revision)
+                    archive_client = (partial(make_client, check=check)
+                                      if self._client_factory is _default_client else make_client)
                     page = read_page(intent.config, archive, intent.time_s, check, delivery=delivery)
                     if page is None and archive.cache_only:
                         if len(archive.channels) >= COMPACT_ARCHIVE_MIN_CHANNELS:
@@ -753,7 +755,7 @@ class MetadataLoader:
                                 previous = None
                             try:
                                 candidate = compact_preview(intent.config, archive, intent.time_s,
-                                            make_client(intent.config), check, previous, delivery=delivery)
+                                            archive_client(intent.config), check, previous, delivery=delivery)
                             except CompactPreviewConflict:
                                 # Don't make a fifth Guide request during this attempt.
                                 # The next viewport retry can rebuild all four fresh.
@@ -762,7 +764,7 @@ class MetadataLoader:
                             if candidate is not None:
                                 page, memo = candidate
                         else:
-                            page = fill_page(intent.config,archive,intent.time_s,make_client,check,delivery=delivery)
+                            page = fill_page(intent.config,archive,intent.time_s,archive_client,check,delivery=delivery)
                 except MetadataError as exc:
                     page = None
                     guide_size = exc.guide_size

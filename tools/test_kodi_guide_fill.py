@@ -134,8 +134,8 @@ def drive(lane):
     rpc('Player.Stop', playerid=player)
     wait(lambda: not rpc('Player.GetActivePlayers'), 'Fixture player stopped')
     trace = Path('fixture.log').read_text()[len(log):]
-    exports = re.findall(r'GET (\S+/channels\.m3u\?\S+) HTTP', trace)
-    streams = re.findall(r'GET (\S+/stream\.mpg) HTTP', trace)
+    exports = re.findall(r'GET (\S+/channels\.m3u(?:\?\S*)?) HTTP', trace)
+    streams = re.findall(r'GET (\S+/stream\.mpg(?:\?\S*)?) HTTP', trace)
     assert exports == [EXPORT, EXPORT] and streams and set(streams) == {MEDIA}
     print('Kodi decoded the explicitly selected source after two exact export reads.', flush=True)
 

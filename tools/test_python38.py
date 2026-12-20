@@ -29,6 +29,7 @@ TESTS = (
     'test_navigation.NavigationTests.test_incomplete_guide_watch_explicit_source_and_two_reads_with_review',
     'test_navigation.NavigationTests.test_incomplete_guide_watch_revokes_source_choice_on_changed_scope',
     'test_navigation.NavigationTests.test_incomplete_guide_watch_uses_single_explicit_source_filter',
+    'test_navigation.NavigationTests.test_watch_retains_selected_channel_during_a_foreground_guide_refresh',
     'test_guide_day_cache.DailyGuideTests.test_staged_preload_holds_result_for_live_watch_then_resumes',
     'test_metadata_http.MetadataHttpTests.test_cache_cancellation_closes_in_flight_guide_body_before_more_reads_or_decode',
     'test_navigation.NavigationTests.test_direct_file_fallback_notifies_once_without_losing_fullscreen_return_focus',

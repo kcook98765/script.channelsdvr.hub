@@ -269,7 +269,7 @@ class GuideRuntime:
             return
         session, config = w._live_session, w._development_config
         epoch, requested_config, anchor, focus, background = request
-        if background and w._playback_ui.live_pending:
+        if (background or w.view == 'Guide') and w._playback_ui.live_pending:
             return
         if (epoch is not self._source_epoch or session is None or config is None
                 or config != requested_config or w._development_blocked is not None
@@ -580,8 +580,8 @@ class GuideRuntime:
         result, context = self.result, self.context
         if result is None:
             return False
-        # Keep speculative coverage leased while Watch owns the selection.
-        if context is not None and context.staged_focus is not None and w._playback_ui.live_pending:
+        # Watch keeps its Guide selection until handoff or cancellation.
+        if context is not None and w.view == 'Guide' and w._playback_ui.live_pending:
             return False
         if isinstance(result, IndexedLoadResult) and result.archive is not None:
             return adopt_archive(self, result, context)

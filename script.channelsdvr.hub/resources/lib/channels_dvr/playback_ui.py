@@ -100,12 +100,18 @@ class PlaybackUI:
 
     def _config(self):
         w = self.window
+        session = w._live_session
         try:
-            if (w._closed or w.transient_demo_mode or w._live_session is None
-                    or w._development_blocked is not None or w._live_session.loading
+            if (w._closed or w.transient_demo_mode or session is None
+                    or w._development_blocked is not None
                     or w._guide_runtime._mode is not None
                     or w.get_setting('development_metadata_enabled') is not True):
                 return None
+            if session.loading:
+                context = w._guide_runtime.context
+                if (w.view != 'Guide' or context is None or context.view != 'Guide'
+                        or context.session is not session):
+                    return None
             config = w._saved_config()
         except Exception:
             return None
@@ -136,7 +142,7 @@ class PlaybackUI:
         config = self._source() if rebind else self._config()
         if config is None:
             return None
-        if w.view == 'Guide' and guide_watch.needs_channel_watch(w):
+        if w.view == 'Guide' and (w._live_session.loading or guide_watch.needs_channel_watch(w)):
             offer = guide_watch.offer(w)
             if offer is None:
                 return None
@@ -312,7 +318,13 @@ class PlaybackUI:
         w = self.window
         context = (w.view, receipt, w._dispatcher.capture_playback_input(), review, offer)
         if selection.kind == 'live':
-            w._guide_runtime.note_input()
+            runtime = w._guide_runtime
+            runtime.note_input()
+            # An in-flight archive page can stop between reads. A page already
+            # published stays leased, and committed disk data remains readable.
+            page = runtime.context
+            if w.view == 'Guide' and page is not None and page.archive is not None and runtime.result is None:
+                w._metadata_loader.cancel_index(page.receipt.ticket)
         if offer is not None and len(offer.channels) > 1:
             self._source_choice = (selection, context)
             self.state = 'choosing_live_source'

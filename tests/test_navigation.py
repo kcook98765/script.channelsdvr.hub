@@ -1940,8 +1940,14 @@ class NavigationTests(unittest.TestCase):
         w = self.w
         key = stations[1].key
         w.guide.set_source_filter((key.namespace, key.source_id))
+        runtime = w._guide_runtime
+        receipt = MetadataSubmission(1, 1, w._live_session.incarnation, object(), 0)
+        runtime.context = runtime._context(receipt)
+        runtime.context.archive = object()
+        w._metadata_loader.cancel_index = Mock()
         w.render()
         self.click(GUIDE_WATCH)
+        w._metadata_loader.cancel_index.assert_called_once_with(receipt.ticket)
         worker.submit.assert_called_once()
         selection = worker.submit.call_args.args[0]
         self.assertEqual(selection.identity, key)
@@ -1949,6 +1955,37 @@ class NavigationTests(unittest.TestCase):
         self.assertIsNone(selection.expected_live_group)
         self.dialog.select.assert_not_called()
         self.assertEqual(sent, [])
+
+    def test_watch_retains_selected_channel_during_a_foreground_guide_refresh(self):
+        _, stations, worker, sent = self.incomplete_watch_fixture()
+        w = self.w
+        session, runtime = w._live_session, w._guide_runtime
+        self.action(NAV_BACK)
+        key = stations[1].key
+        w.guide.set_source_filter((key.namespace, key.source_id))
+        generation = session._generation+1
+        start = w.guide.repository.horizon[0]
+        ticket = object()
+        session.begin(generation, start, index_ticket=ticket)
+        receipt = MetadataSubmission(generation, generation, session.incarnation, ticket, 0)
+        runtime.context = runtime._context(receipt)
+        w.render()
+        self.assertTrue(session.loading)
+        self.click(CONTENT)
+        self.assertEqual(w.getFocusId(), GUIDE_WATCH)
+        self.assertNotIn(GUIDE_RECORD, w._chrome.available())
+        self.click(GUIDE_WATCH)
+        self.assertEqual(worker.submit.call_args.args[0].identity, key)
+        runtime.result = result = IndexedLoadResult(generation, start, 4, None, None, 0)
+        self.assertFalse(runtime._consume())
+        self.assertIs(runtime.result, result)
+        scope = LiveProviderScope(w._development_config.expected_version, key.source_id)
+        self.prepare_playback_result(worker, source_pinned=True, live_scope=scope)
+        w.process_pending()
+        second = self.prepare_playback_result(worker, source_pinned=True, live_scope=scope)
+        w.process_pending()
+        self.assertEqual(sent, [second])
+        self.assertIsNone(w.selected_indexed_event())
 
     def test_grouped_guide_watch_rechecks_scoped_export_before_one_native_send(self):
         from guide_parity_fixture import SOURCE_A, SOURCE_B
