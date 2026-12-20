@@ -162,9 +162,10 @@ class SlotFillStore:
         cutoff = max(0, now-MAX_AGE)
         db.execute('DELETE FROM guide_fill_runs WHERE next_at<?', (cutoff,))
 
-    def finish(self, plan, now, outcome, check, *, encoded=None, delivered=()):
+    def finish(self, plan, now, outcome, check, *, encoded=None, delivered=(), observed_result=None):
         if outcome not in _GOOD | _FAILED:
             raise ValueError('invalid Guide slot outcome')
+        cache_result = 'receipt_saved'
         with self.cache._open(write=True) as db:
             check()
             current = db.execute('SELECT token FROM guide_fill_runs WHERE scope=?', (self.scope,)).fetchone()
@@ -182,11 +183,13 @@ class SlotFillStore:
             if observed is not None and observed > now:
                 return False
             if segment is not None and outcome == 'partial':
+                cache_result = 'saved_retained'
                 encoded = None  # Preserve an earlier observation, including an exact empty slot.
             if encoded is not None and populated:
                 old_keys = db.execute('SELECT DISTINCT source,channel FROM airings WHERE block=?', (segment,))
                 if not encoded[0] or any(key not in delivered for key in old_keys):
                     outcome, encoded = 'partial', None
+                    cache_result = 'coverage_rejected'
             if encoded is not None:
                 if len(encoded[0]) > MAX_ROWS:
                     raise ValueError('Guide slot exceeds row budget')
@@ -196,9 +199,12 @@ class SlotFillStore:
                     segment = min(0, db.execute('SELECT min(start) FROM blocks').fetchone()[0] or 0)-1
                 self.cache.store_rows(db, segment, self.scope, now, encoded)
                 populated = int(bool(encoded[0]))
+                cache_result = 'rows_saved' if populated else 'empty_slot_saved'
             db.execute('INSERT OR REPLACE INTO guide_fill_attempts VALUES (?,?,?,?,?,?,?,?,?)',
                        (self.scope, plan.start, now, self.owner, plan.stage, outcome,
                         self.preset, segment, populated))
             db.execute("UPDATE guide_fill_runs SET token='' WHERE scope=?", (self.scope,))
             check()
+        if observed_result is not None:
+            observed_result(cache_result, outcome in _FAILED)
         return True

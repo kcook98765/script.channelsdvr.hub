@@ -26,6 +26,7 @@ from .guide_job_flags import Flags, NO_FLAGS, observations
 from .guide_delivery import GuideDelivery
 from .recordings_older import MAX_VISIBLE, SLICE_PAGES
 from .guide_limits import COMPACT_SLOTS, DAY_SLOTS, DAY_EVENT_LIMIT, SLOT, guide_batches, valid_slots
+from .guide_sync_report import FOREGROUND_RESULTS, GuideAttempt
 
 T = TypeVar("T")
 _SUCCESS = (DataState.READY, DataState.EMPTY)
@@ -272,7 +273,8 @@ def _join_progress(client: MetadataClient, batch: MetadataBatch[Recording]) -> M
 def _guide(client: MetadataClient, all_channels: MetadataBatch[Channel],
            visible: MetadataBatch[Channel], time_s: int,
             windows: int, art: ArtBuilder | None = None,
-           progress=lambda *args: None, *, delivery: list[GuideDelivery] | None = None) -> MetadataBatch[Event]:
+           progress=lambda *args: None, *, delivery: list[GuideDelivery] | None = None,
+           attempts: list[GuideAttempt] | None = None) -> MetadataBatch[Event]:
     starts, duration = guide_batches(time_s, windows)
     counts = dict(requested_windows=len(starts), completed_windows=0, delivered_windows=0, rows=0,
                   events=0, visible_filtered=0, duplicates=0, conflicts=0)
@@ -293,6 +295,10 @@ def _guide(client: MetadataClient, all_channels: MetadataBatch[Channel],
     events: dict[tuple[ChannelKey, str, int], Event] = {}
 
     def finish(state):
+        if attempts is not None:
+            for attempt, fields in zip(attempts, GUIDE_WINDOW_COUNTS):
+                if not attempt.result:
+                    attempt.result = FOREGROUND_RESULTS[GUIDE_WINDOW_RESULTS[counts[fields[-1]]]]
         counts.update(events=len(events), visible_with_rows=len(delivered),
                       visible_with_accepted_airings=len(accepted), visible_with_suppressed_airings=len(suppressed),
                       incomplete_windows=len(starts) - counts["completed_windows"],
@@ -308,6 +314,8 @@ def _guide(client: MetadataClient, all_channels: MetadataBatch[Channel],
     progress('sync_guide_count', 0, len(starts))
     lookup = dto.GuideChannelLookup.from_channels(
         all_channels.items, client.namespace, all_channels.quarantined)
+    if attempts is not None:
+        attempts.extend(GuideAttempt() for _ in starts)
     for index, start in enumerate(starts):
         fields = GUIDE_WINDOW_COUNTS[index]
         if compact and partial and time.monotonic() >= deadline:
@@ -315,9 +323,13 @@ def _guide(client: MetadataClient, all_channels: MetadataBatch[Channel],
             for skipped in GUIDE_WINDOW_COUNTS[index:len(starts)]:
                 counts[skipped[-1]] = _WINDOW_TIME_BUDGET
             break
+        attempt = attempts[index] if attempts is not None else None
         try:
-            payload = client.guide_window(start, duration=duration)
+            payload = (attempt.read(client, start, duration) if attempt is not None else
+                       client.guide_window(start, duration=duration))
         except MetadataError as error:
+            if attempt is not None:
+                attempt.failed_read(error)
             counts[fields[-1]] = (_WINDOW_OVERSIZED if error.code == "response_too_large" else
                                   _WINDOW_ENVELOPE_REJECTED if error.code in _MALFORMED_CODES else
                                   _WINDOW_READ_FAILED)
@@ -328,7 +340,8 @@ def _guide(client: MetadataClient, all_channels: MetadataBatch[Channel],
                 state = DataState.PARTIAL
             break
         coverage = dto.GuideWindowCoverage()
-        page = lookup.display_window(payload, start, duration=duration, art=art, coverage=coverage)
+        page = (attempt.normalize(lookup, payload, start, duration, art, coverage) if attempt is not None else
+                lookup.display_window(payload, start, duration=duration, art=art, coverage=coverage))
         present = coverage.delivered & visible_keys
         if not isinstance(payload, list):
             counts[fields[-1]] = _WINDOW_ENVELOPE_REJECTED
@@ -365,6 +378,8 @@ def _guide(client: MetadataClient, all_channels: MetadataBatch[Channel],
             else:
                 if windows == DAY_SLOTS and len(events) == DAY_EVENT_LIMIT:
                     warnings.append("guide_day_limit")
+                    if attempt is not None:
+                        attempt.result = FOREGROUND_RESULTS['listing_limit']
                     return finish(DataState.PARTIAL)
                 events[identity] = event
                 accepted.add(event.channel)
@@ -379,6 +394,8 @@ def _guide(client: MetadataClient, all_channels: MetadataBatch[Channel],
         counts.update(zip(fields, (page_counts["raw_rows"], len(present), visible_events,
                                    page_counts["invalid_rows"], page_counts["invalid_airings"],
                                    page_counts["unjoined"], outcome)))
+        if attempt is not None:
+            attempt.visible_listings = visible_events
         counts.update((output, page_counts[reason])
                       for output, reason in zip(GUIDE_WINDOW_REJECTIONS[index], _GUIDE_REJECTION_FIELDS)
                       if reason in page_counts)
@@ -396,7 +413,7 @@ def _guide(client: MetadataClient, all_channels: MetadataBatch[Channel],
 
 def load_metadata(client: MetadataClient, *, time_s: int, guide_windows: int = 1,
                   page_size: int = 100, max_pages: int = RECORDING_PAGE_CAP,
-                  progress=lambda *args: None) -> DevelopmentSnapshot:
+                  progress=lambda *args: None, guide_attempts: list[GuideAttempt] | None = None) -> DevelopmentSnapshot:
     """Explicit status first, then independent bounded resources, without retries.
 
     Guide and jobs run before up to 16 recording pages. At most 24 reads
@@ -426,7 +443,7 @@ def load_metadata(client: MetadataClient, *, time_s: int, guide_windows: int = 1
         channels = dto.public_channels(payload, client.namespace, art=art, quarantine_conflicts=True)
     delivery: list[GuideDelivery] = []
     events = _guide(client, all_channels, channels, time_s, guide_windows, art, progress,
-                    delivery=delivery)
+                    delivery=delivery, attempts=guide_attempts)
     flags = NO_FLAGS
     try:
         raw_jobs = client.scheduled_jobs()

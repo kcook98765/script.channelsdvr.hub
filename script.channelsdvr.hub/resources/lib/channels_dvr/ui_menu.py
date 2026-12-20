@@ -5,6 +5,7 @@ CONNECTION = (
     ('connection.refresh', 'refresh'), ('connection.status', 'connection_status'),
     ('connection.disconnect', 'disconnect'),
     ('connection.storage', 'storage_title'),
+    ('connection.export_guide_sync', 'guide_sync_export'),
 )
 SETTINGS_GROUPS = {
     'settings.sources': ('settings_group_sources', (
@@ -18,7 +19,7 @@ SETTINGS_GROUPS = {
         ('appearance.passes', 'settings_layout_passes'), ('kodi.favourites', 'favourite_menu'),
     )),
     'settings.connection': ('connection', (
-        *CONNECTION[:2], *CONNECTION[3:5],
+        *CONNECTION[:2], CONNECTION[3], CONNECTION[6], CONNECTION[4],
     )),
     'settings.maintenance': ('settings_group_maintenance', (
         CONNECTION[2], ('dvr.status', 'dvr_series_status'), ('recording.status', 'recording_status'),

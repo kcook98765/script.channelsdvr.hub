@@ -104,8 +104,9 @@ def refresh_one(cache, config, client, now, *, interval=DAY_SECONDS, check=lambd
 
 class IdleGuideCache:
     """Optional foreground-only warmer. Kodi objects never cross to its thread."""
-    def __init__(self, factory=None):
+    def __init__(self, factory=None, *, guide_sync=None):
         self._factory = factory
+        self._guide_sync = guide_sync
         self._thread = None
         self._stop = None
         self._next = 0.0
@@ -174,6 +175,10 @@ class IdleGuideCache:
             if stop.is_set():
                 raise ValueError('cache refresh cancelled')
 
+        def report_attempt(attempt, stage, *, retry=None):
+            if self._guide_sync is not None and not stop.is_set():
+                self._guide_sync.idle(attempt, stage, retry=retry)
+
         def work():
             cache = None
             pause = ''
@@ -191,7 +196,7 @@ class IdleGuideCache:
                     version, channels = fill_catalog
                     catalog = version, frozenset(c.key for c in channels)
                     block, progress, size = fill_next(cache, config, catalog, client, now,
-                                                     interval, guide_preset, owner, check)
+                                                     interval, guide_preset, owner, check, report=report_attempt)
             except Exception as exc:
                 pause = exc.reason if isinstance(exc, StoragePaused) else ''
                 if not stop.is_set():

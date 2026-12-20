@@ -100,7 +100,8 @@ class GuideRuntime:
         self._mode: tuple[str, DevelopmentConfig | None] | None = None
         self._attempted: tuple[int, int, int, int | None, tuple[int, int]] | None = None
         self.latest_status: tuple[StatusObservation, TicketContext] | None = None
-        self._disk_cache = IdleGuideCache()
+        loader = getattr(window, '_metadata_loader', None)
+        self._disk_cache = IdleGuideCache(guide_sync=getattr(loader, 'guide_sync', None))
         self._disk_profile = None
         self._cache_intent = None
         self._scroll_intent = None

@@ -15,6 +15,7 @@ MODULES = (
     "test_guide_fill",
     "test_kodi_guide_fill_fixture",
     "test_guide_slot_fill",
+    "test_guide_sync_report",
     "test_data", "test_guide", "test_guide_web", "test_guide_compact_archive", "test_guide_disk_cache", "test_display_text", "test_search", "test_recording_search_index", "test_library", "test_metrics",
     "test_ui_dispatch", "test_metadata_http", "test_metadata_models",
     "test_metadata_repository", "test_live_loader", "test_session",

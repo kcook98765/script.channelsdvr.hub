@@ -14,6 +14,7 @@ from channels_dvr.guide_fill_store import CADENCE, REPAIR_DELAY, SlotFillStore, 
 from channels_dvr.guide_limits import DAY_SECONDS, SLOT
 from channels_dvr.guide_screen import paint_guide_notice
 from channels_dvr.guide_slot_fill import fill_next
+from channels_dvr.guide_sync_report import GuideSyncHistory
 from channels_dvr.live_loader import DevelopmentConfig
 from channels_dvr.metadata_http import MetadataError
 from channels_dvr.metadata_models import public_channels
@@ -37,11 +38,12 @@ class SlotFillTests(unittest.TestCase):
         self.cache = GuideDiskCache(profile.name, 2, storage_mode='128')
         self.scope = cache_scope(CONFIG, FakeClient().status, [KEY])
         self.client = FakeClient()
+        self.history = GuideSyncHistory()
 
     def advance(self, tick, response, *, owner='open-hub', interval=0):
         self.client.windows = [response]
         return fill_next(self.cache, CONFIG, CATALOG, self.client, START+tick, interval,
-                         'standard', owner, lambda: None)
+                         'standard', owner, lambda: None, report=self.history.idle)
 
     def receipts(self):
         with closing(sqlite3.connect(str(self.cache.path))) as db:
@@ -72,6 +74,8 @@ class SlotFillTests(unittest.TestCase):
         self.assertIsNone(self.advance(final_time+CADENCE, fault, owner='another-restart')[0])
         self.assertEqual(self.receipts()[0], (START, 2, 'transport', None))
         self.assertEqual(self.client.calls.count(('guide', START, SLOT)), 3)
+        self.assertIn('Final retry — Guide read failed', self.history.text())
+        self.assertIn('Retry exhausted', self.history.text())
 
     def test_known_empty_gap_and_partial_have_distinct_durable_observations(self):
         self.advance(0, [])
@@ -142,7 +146,9 @@ class SlotFillTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'cancelled'):
             store.finish(plan, START+30, 'known_empty', cancel_final, encoded=empty)
         self.assertEqual(self.receipts()[0][2], 'listings')
-        self.assertTrue(store.finish(plan, START+30, 'known_empty', check, encoded=empty))
+        observed = Mock()
+        self.assertTrue(store.finish(plan, START+30, 'known_empty', check, encoded=empty, observed_result=observed))
+        observed.assert_called_once_with('coverage_rejected', True)
         self.assertEqual(self.receipts()[0][2], 'partial')
         rows = self.cache.page(self.scope, START, START+SLOT, START+30, fill_slots=True)
         self.assertEqual(rows[0][5], event.title)

@@ -10,6 +10,7 @@ import ipaddress
 import re
 from functools import partial
 from threading import Condition, Thread
+from time import monotonic
 from typing import Callable, Sized, Union
 
 from .python_compat import dataclass, field
@@ -18,6 +19,7 @@ from .metadata_http import (ChannelsMetadataClient, GuideSizeRejection, Metadata
 from .metadata_repository import DevelopmentSnapshot, MetadataClient, load_metadata
 from .listing_read_result import _cold_preview_events, _read_details
 from .guide_limits import COMPACT_SLOTS, DEFAULT_RESPONSE_PRESET, RESPONSE_LIMITS, response_preset, valid_slots
+from .guide_sync_report import GuideSyncHistory, elapsed_ms
 from .guide_archive_page import (COMPACT_ARCHIVE_MIN_CHANNELS, ArchiveSource,
                                  CompactPreviewConflict, CompactPreviewMemo,
                                  compact_preview, fill_page, prefer_saved_preview, read_page)
@@ -241,6 +243,10 @@ class _GuardedClient:
         self._check()
         return result
 
+    @property
+    def guide_request_timing(self):
+        return self._client.guide_request_timing if type(self._client) is ChannelsMetadataClient else None
+
     def files_page(self, limit: int = 100, offset: int = 0) -> object:
         self._check()
         return self._client.files_page(limit=limit, offset=offset)
@@ -286,6 +292,7 @@ class MetadataLoader:
     def __init__(self, client_factory: Callable[[DevelopmentConfig], MetadataClient]
                  = _default_client) -> None:
         self._client_factory = client_factory
+        self.guide_sync = GuideSyncHistory()
         self._condition = Condition()
         self._generation = 0
         self._work_generation = 0
@@ -728,6 +735,8 @@ class MetadataLoader:
         client: MetadataClient | None = None
         snapshot: DevelopmentSnapshot | None = None
         code: str | None = None
+        attempts = []
+        cache_result = cache_ms = None
         make_client = self._client_factory
         if make_client is _default_client:
             make_client = partial(_default_client, guide_preset=intent.guide_preset)
@@ -795,7 +804,8 @@ class MetadataLoader:
             guarded = _GuardedClient(client, lambda: self._check(intent.receipt.work_generation))
             snapshot = load_metadata(guarded, time_s=intent.time_s,
                                      guide_windows=intent.guide_windows,
-                                     progress=lambda *args: self._progress(intent, *args))
+                                     progress=lambda *args: self._progress(intent, *args),
+                                     guide_attempts=attempts)
             self._check(intent.receipt.work_generation)
         except _Cancelled:
             return None
@@ -816,6 +826,8 @@ class MetadataLoader:
                        intent.guide_windows, sample) if sample is not None
                        and code in (None, 'identity_mismatch') else None)
         if receipt.owner is None:
+            if attempts:
+                self.guide_sync.foreground(attempts)
             return LoadResult(*args)
         source = product = None
         index_error = None
@@ -831,9 +843,13 @@ class MetadataLoader:
             elif intent.allow_cold_preview:
                 events = _cold_preview_events(snapshot)
                 if events and intent.preview_profile is not None:
+                    cache_started = monotonic()
+                    cache_result = 'read_failed'
                     try:
-                        events = prefer_saved_preview(intent.config, intent.preview_profile, snapshot, events,
-                                                      lambda: self._check(receipt.work_generation))
+                        preferred = prefer_saved_preview(intent.config, intent.preview_profile, snapshot, events,
+                                                         lambda: self._check(receipt.work_generation))
+                        cache_result = 'no_saved_preview' if preferred is events else 'saved_preview'
+                        events = preferred
                     except _Cancelled:
                         return None
                     except (OSError, StorageError, ValueError):
@@ -841,6 +857,8 @@ class MetadataLoader:
                     except Exception as exc:
                         if sqlite3 is None or not isinstance(exc, sqlite3.Error):
                             raise
+                    finally:
+                        cache_ms = elapsed_ms(cache_started, monotonic())
                 if events:
                     preview = True
                     source = IndexInput(events, snapshot.channels.items, snapshot.namespace, snapshot.version,
@@ -854,6 +872,8 @@ class MetadataLoader:
                     return None
             else:
                 index_error = "index_ineligible"
+        if attempts:
+            self.guide_sync.foreground(attempts, cache_result, cache_ms)
         return IndexedLoadResult(*args, receipt.work_generation, receipt, source,
                                  product, index_error, status_observation=observation,
                                  read_details=_read_details(snapshot, client, code),

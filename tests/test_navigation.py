@@ -739,6 +739,171 @@ class NavigationTests(unittest.TestCase):
             runpy.run_path(str(ADDON / 'default.py'), run_name='__main__')
         self.assertEqual(opened[0].native_close, 1)
 
+    def test_small_cold_guide_report_and_export_with_progress_hidden(self):
+        self._small_guide_report_entry(saved_slot=False, initial_mode='damaged')
+
+    def test_small_saved_guide_report_preserves_prior_slot_with_progress_hidden(self):
+        self._small_guide_report_entry(saved_slot=True, initial_mode='damaged')
+
+    def test_small_clean_cold_guide_report_and_timeout_control(self):
+        self._small_guide_report_entry(saved_slot=False, initial_mode='clean')
+
+    def _small_guide_report_entry(self, *, saved_slot, initial_mode):
+        from channels_dvr.guide_disk_cache import GuideDiskCache, cache_scope
+        from channels_dvr.guide_fill_store import SlotFillStore
+        from channels_dvr.guide_limits import SLOT
+        from channels_dvr.guide_sync_report import REPORT_NAME
+        from channels_dvr.metadata_models import public_channels
+        from channels_dvr.sync_status import guide_line
+        from test_guide_sync_report import CONFIG, SMALL_VISIBLE, VERSION, SmallGuideOpener
+        from test_metadata_http import FakeClock
+
+        now = int(time())
+        start = now - now % SLOT
+        clock = FakeClock()
+        opener = SmallGuideOpener(clock)
+        opener.mode = initial_mode
+        profile = TemporaryDirectory()
+        self.addCleanup(profile.cleanup)
+        profile_path = Path(profile.name)
+        if saved_slot:
+            cache = GuideDiskCache(profile.name)
+            lineup = public_channels(opener.lineup, CONFIG.namespace).items
+            scope = cache_scope(CONFIG, {'identity_verified': True, 'version': VERSION},
+                                (channel.key for channel in lineup))
+            store = SlotFillStore(cache, scope, 'fixture', 'standard')
+            key = next(channel.key for channel in lineup if channel.number == '1')
+            listing = Event('private-saved-id', key, start, start + SLOT, 'Private saved listing')
+            check = lambda: None
+            encoded = cache.encode_rows(start, start + SLOT, (listing,), now, check)
+            self.assertTrue(store.finish(store.claim(now, 0, 'fixture', check), now, 'listings', check, encoded=encoded))
+            disk_before = cache.path.read_bytes()
+
+        hidden = initial_mode == 'damaged'
+        addon = SimpleNamespace(getAddonInfo=lambda key: profile.name if key == 'profile' else str(ADDON),
+                               getSettingString=lambda key: CONFIG.origin if key == 'server_origin' else '',
+                               getSettingBool=lambda key: key in ('development_metadata_enabled', 'dvr_allow_record_create')
+                               or key == 'show_sync_progress' and not hidden)
+        case = self
+        opened = []
+        phase = initial_mode
+        deadline = monotonic() + 10
+        ready_product = None
+        before = 0
+
+        class EntryWindow(self.adapter.ChannelsWindow):
+            utc_now = staticmethod(lambda: start)
+
+            def show(window):
+                opened.append(window)
+                case.front = 13017
+                window._recording_ui._programme_profile = lambda: profile.name
+                window._guide_runtime._disk_cache.tick = Mock()
+                window._dashboard_ui.worker.request = case.forbidden('Dashboard transport')
+                window._dvr.request_refresh = Mock()
+                window._recording_ui.request = case.forbidden('recording mutation')
+                window.onInit()
+
+        def refresh(mode):
+            nonlocal phase, before
+            phase = opener.mode = mode
+            before = len(opener.requests)
+            self.settings_group('maintenance')
+            self.click(self.hits('row')[('connection.refresh',)])
+            self.enter('Guide')
+
+        def drive(_wait):
+            nonlocal ready_product
+            self.w, = opened
+            w = self.w
+            session, runtime = w._live_session, w._guide_runtime
+            self.assertLess(monotonic(), deadline, f'Guide phase {phase}')
+            if (session is None or not session.read_details or session.loading or runtime.context
+                    or runtime._request or runtime.result):
+                sleep(.005)
+                return False
+            report = w._metadata_loader.guide_sync.text()
+            self.assertEqual(w.get_setting('show_sync_progress'), not hidden)
+            self.assertTrue(all(0 < size < 128 * 1024 for size in opener.bodies))
+            if phase == 'damaged':
+                self.assertEqual(opener.requests, [start + i * SLOT for i in range(3)])
+                self.assertTrue(runtime.preview_display and runtime.ready)
+                self.assertEqual(len(w.guide.channels), SMALL_VISIBLE)
+                self.assertEqual(session.guide().state, DataState.PARTIAL)
+                self.assertIsNone(session.guide_origin)
+                self.assertIsNone(w.selected_indexed_event())
+                self.assertEqual(w.guide.gap_label(w.guide.selection.channel, start + 3*SLOT), 'guide_gap_unknown')
+                expected = 'Private saved listing' if saved_slot else 'Private listing 1'
+                self.assertEqual(w.controls[TITLE].properties['setLabel'], (expected,))
+                self.click(CONTENT)
+                self.assertTrue(w._playback_ui.selection(rebind=False).require_source)
+                self.assertNotIn(GUIDE_RECORD, w._chrome.available())
+                self.dialog.notification.assert_not_called()
+                self.assertIn('completed_windows=0, requested_windows=4, delivered_windows=3', session.read_details)
+                self.assertEqual(report.count('— Data rejected'), 3)
+                self.assertIn('Window 4 — Skipped before request — batch deadline', report)
+                self.assertIn('body read 2000 ms', report)
+                self.assertIn(f'body bytes read {opener.bodies[0]}', report)
+                self.assertIn('normalization', report)
+                self.assertIn('invalid rows 1', report)
+                self.assertIn('complete saved slots used' if saved_slot else 'no eligible saved slots', report)
+                if saved_slot:
+                    self.assertEqual(cache.path.read_bytes(), disk_before)
+                with patch('channels_dvr.pass_ui._programme_scope') as viewer:
+                    self.settings_group('connection')
+                    self.click(self.hits('row')[('connection.status',)])
+                    self.assertIn(report, viewer.call_args.args[2])
+                self.assertFalse((profile_path / REPORT_NAME).exists())
+                self.click(self.hits('row')[('connection.export_guide_sync',)])
+                exported = (profile_path / REPORT_NAME).read_text(encoding='utf-8')
+                self.assertEqual(exported, report + '\n')
+                for secret in ('Private', 'private-', CONFIG.origin, '/devices/ANY/guide', str(start)):
+                    self.assertNotIn(secret, exported)
+                refresh('clean')
+            elif phase == 'clean':
+                self.assertEqual(opener.requests[before:], [start + i * SLOT for i in range(4)])
+                self.assertTrue(runtime.ready)
+                self.assertFalse(runtime.preview_display)
+                self.assertEqual(len(w.guide.channels), SMALL_VISIBLE)
+                self.assertEqual(session.guide().state, DataState.READY)
+                self.assertIsNotNone(session.guide_origin)
+                self.assertIn('completed_windows=4', session.read_details)
+                self.assertIn('Window 4 — Listings received', report)
+                w.guide.jump(start + SLOT)
+                self.assertIsNotNone(w.selected_indexed_event())
+                self.assertTrue(w._recording_ui.pane_action().enabled)
+                ready_product = w.guide.current_product
+                refresh('delayed')
+            else:
+                self.assertEqual(opener.requests[before:], [start])
+                self.assertIs(w.guide.current_product, ready_product)
+                self.assertTrue(session.guide().stale)
+                self.assertIsNone(session.guide_origin)
+                self.assertIsNone(w.selected_indexed_event())
+                batch = report.split('\n\n')[2]
+                self.assertIn('Window 1 — Response body read timed out', batch)
+                self.assertIn('body read 6000 ms', batch)
+                self.assertIn('Window 2 — Skipped after an earlier window stopped the batch', batch)
+                self.assertNotIn('batch deadline', batch)
+                return True
+            return False
+
+        monitor = SimpleNamespace(abortRequested=lambda: False, waitForAbort=drive)
+        with patch.object(self.adapter, 'ChannelsWindow', EntryWindow), \
+                patch.object(self.adapter.xbmc, 'Monitor', return_value=monitor, create=True), \
+                patch('channels_dvr.metadata_http.build_opener', return_value=opener), \
+                patch('channels_dvr.metadata_http.time', SimpleNamespace(monotonic=clock.monotonic)), \
+                patch('channels_dvr.metadata_repository.time', SimpleNamespace(monotonic=clock.monotonic, time=time)), \
+                patch('channels_dvr.sync_status.guide_line', wraps=guide_line) as notices, \
+                patch.dict(sys.modules, {'xbmcaddon': SimpleNamespace(Addon=lambda _: addon),
+                                         'channels_dvr.kodi_ui': self.adapter}), \
+                patch.object(sys, 'path', sys.path.copy()), \
+                patch.object(sys, 'argv', ['default.py', 'Guide']):
+            runpy.run_path(str(ADDON / 'default.py'), run_name='__main__')
+        if hidden:
+            notices.assert_not_called()
+        self.assertEqual(opened[0].native_close, 1)
+
     def test_kodi_entry_guide_response_presets_on_large_lineup(self):
         from channels_dvr.guide_response_ui import diagnostic
         from test_metadata_http import FakeResponse, status_response
@@ -6176,7 +6341,7 @@ class NavigationTests(unittest.TestCase):
         self.settings_group('connection')
         self.assertEqual([row.id for row in w._rows()], [
             'connection.configure', 'connection.connect', 'connection.status',
-            'connection.disconnect',
+            'connection.export_guide_sync', 'connection.disconnect',
         ])
         self.assertEqual(w.controls[113].properties['setLabel'], (w.t('connection_prompt'),))
         for ident in (*DVR_TABS, *RECORDINGS_TABS):

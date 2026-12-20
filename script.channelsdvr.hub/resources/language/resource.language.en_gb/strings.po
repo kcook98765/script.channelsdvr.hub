@@ -4763,6 +4763,18 @@ msgctxt "#32037"
 msgid "Saved half-hours checked: {count} of {total}"
 msgstr ""
 
+msgctxt "#32038"
+msgid "Export Guide sync report"
+msgstr ""
+
+msgctxt "#32039"
+msgid "Could not save the Guide sync report to the add-on profile."
+msgstr ""
+
+msgctxt "#32040"
+msgid "Saved {file} in the Channels DVR Hub add-on profile. Share that file to show the redacted Guide sync history."
+msgstr ""
+
 msgctxt "#30828"
 msgid "Adaptive · oldest segment"
 msgstr ""

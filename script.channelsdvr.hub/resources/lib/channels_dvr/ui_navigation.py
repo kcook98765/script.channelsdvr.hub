@@ -585,9 +585,20 @@ def execute_connection(w, gui, selected):
             body += '\n\n' + artwork.diagnostic_text()
         body += '\n\n' + w._playback_ui.diagnostic_text()
         from .pass_ui import _programme_scope
-        body = '\n\n'.join(filter(None, (body, diagnostic(w), read_details(w), status_text(w), w.t('disconnect_help'))))
+        history = getattr(getattr(w, '_metadata_loader', None), 'guide_sync', None)
+        report = history.text() if history is not None else ''
+        body = '\n\n'.join(filter(None, (body, diagnostic(w), read_details(w), report,
+                                           status_text(w), w.t('disconnect_help'))))
         _programme_scope(w.path, w.t('connection_status'),
                           body, w.strings, modal_owner=w)
+    elif selected == 'connection.export_guide_sync':
+        title = w.t('guide_sync_export')
+        try:
+            path = w._metadata_loader.guide_sync.export(w._recording_ui._programme_profile())
+        except (AttributeError, OSError, RuntimeError, ValueError):
+            dialog_for(w, gui).ok(title, w.t('guide_sync_export_failed'))
+        else:
+            dialog_for(w, gui).ok(title, w.t('guide_sync_exported', file=path.name))
     elif selected == 'connection.disconnect':
         # Explicit connection action only. Demo never alters this saved preference.
         if w._addon is not None and not w._save_development(enabled=False):

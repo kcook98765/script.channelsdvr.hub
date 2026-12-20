@@ -587,7 +587,8 @@ class PackageTests(unittest.TestCase):
                             self.assertIsInstance(node, ast.ImportFrom)
                             if path == LIB / "metadata_http.py":
                                 permitted = {
-                                    "urllib.error": {"HTTPError"},
+                                    "socket": {"timeout"},
+                                    "urllib.error": {"HTTPError", "URLError"},
                                     "urllib.parse": {"urlencode", "urlsplit"},
                                     "urllib.request": {"HTTPRedirectHandler", "ProxyHandler", "Request", "build_opener"},
                                 }
@@ -793,6 +794,16 @@ class PackageTests(unittest.TestCase):
                         }[qualified])
                     elif path == BOOKMARK_STORAGE and qualified in BOOKMARK_WRITES:
                         self.assertEqual(ast.unparse(node), BOOKMARK_WRITES[qualified])
+                    elif path == LIB / 'guide_sync_report.py' and qualified in {
+                        'directory.mkdir', 'tempfile.NamedTemporaryFile', 'stream.write', 'os.replace', 'os.unlink'
+                    }:
+                        self.assertEqual(ast.unparse(node), {
+                            'directory.mkdir': 'directory.mkdir(parents=True, exist_ok=True)',
+                            'tempfile.NamedTemporaryFile': "tempfile.NamedTemporaryFile(mode='wb', dir=directory, delete=False)",
+                            'stream.write': "stream.write((self.text() + '\\n').encode('utf-8'))",
+                            'os.replace': 'os.replace(staged, destination)',
+                            'os.unlink': 'os.unlink(staged)',
+                        }[qualified])
                     elif path == LIB / 'recording_thumbnail.py' and qualified in {
                         'tempfile.NamedTemporaryFile', 'stream.write', 'os.unlink'
                     }:
