@@ -30,6 +30,14 @@ mkdir "$run/fixture" "$run/media"
 for file in boot.sh ui.py prepare.py; do
     cp "$harness/$file" "$run/fixture/$file"
 done
+(
+    cd "$run/fixture"
+    sha256sum --status -c <<'SUMS'
+ab5744193aea5829be07999d63ba42d10b27775a6188d2d5c8558e133fc565f6  boot.sh
+581ca34fafd4265773c059598fb68cd9010ffcc6002baf2806e6c1f68c9965a2  prepare.py
+6ef969292cb8e998bb692a534a50c3c7f27b4a2c69554332f61d86d4738acca5  ui.py
+SUMS
+) || { echo 'Unexpected stock Kodi harness files.' >&2; exit 1; }
 cp "$source/tools/test_kodi_guide_fill.py" "$run/fixture/server.py"
 cp "$source/tools/test_kodi_guide_fill.py" "$run/fixture/guide_fill.py"
 cp "$source/tests/guide_fill_fixture.py" "$source/tests/guide_parity_fixture.py" "$run/fixture/"
@@ -89,9 +97,19 @@ if mode == 'watch-busy':
 tree.write(path, encoding='utf-8')
 PY
 if [[ $mode == watch || $mode == watch-busy ]]; then
-    ffmpeg -hide_banner -loglevel error -nostdin \
-    -f lavfi -i 'testsrc2=size=320x180:rate=25' -f lavfi -i 'sine=frequency=440:sample_rate=48000' \
-    -t 20 -c:v libx264 -threads 1 -preset ultrafast -pix_fmt yuv420p -c:a aac -f mpegts "$run/media/watch.ts"
+    if [[ -n ${KODI_GUIDE_WATCH_MEDIA:-} ]]; then
+        cp -- "$KODI_GUIDE_WATCH_MEDIA" "$run/media/watch.ts"
+        (
+            cd "$run/media"
+            sha256sum --status -c <<'SUMS'
+17b2c015f725d1df7da0cf4e9b165690b1fabfb9aad59144b4792834b6d13c7e  watch.ts
+SUMS
+        ) || { echo 'Unexpected prebuilt Watch fixture media.' >&2; exit 1; }
+    else
+        ffmpeg -hide_banner -loglevel error -nostdin \
+        -f lavfi -i 'testsrc2=size=320x180:rate=25' -f lavfi -i 'sine=frequency=440:sample_rate=48000' \
+        -t 20 -c:v libx264 -threads 1 -preset ultrafast -pix_fmt yuv420p -c:a aac -f mpegts "$run/media/watch.ts"
+    fi
 fi
 if [[ $dry_run == true ]]; then
     echo 'Staged the add-on and loopback fixture in a fresh profile.'
