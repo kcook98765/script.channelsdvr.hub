@@ -434,7 +434,8 @@ class WindowChrome:
     def _focus_guide_pane(self):
         if self.w.view != 'Guide' or command_label(self.w, 'selection.open') is None:
             return False
-        if getattr(self.w._guide_runtime, 'cached_display', False):
+        if (getattr(self.w._guide_runtime, 'cached_display', False)
+                and command_label(self.w, 'playback.play') is None):
             return self.w._guide_runtime.refresh_cached_selection()
         self.show_guide_region('pane', None)
         return True

@@ -272,9 +272,10 @@ On a complete multi-source row, **Watch** uses an unambiguous, station-qualified
 listing and a DVR playback URL scoped to its source. While Guide listings are
 incomplete, **Watch** uses the connected DVR’s verified channel catalog. If
 several sources carry that channel number, choose a source or cancel. On a saved
-Guide page, look for **Watch** in the Guide context menu. Hub checks the exact
-channel and source with the DVR before playback. Recording and pass actions
-require a qualifying current Guide listing.
+Guide page, press **OK** to open the pane when Watch is available, or use
+**Refresh listings** to check the current schedule. Hub checks the exact channel
+and source with the DVR before playback. Recording and pass actions require a
+qualifying current Guide listing.
 
 Hub keeps the visible channel lineup as listings arrive. A gap can mean the
 DVR supplied no listing, omitted a channel row, supplied an unusable listing,

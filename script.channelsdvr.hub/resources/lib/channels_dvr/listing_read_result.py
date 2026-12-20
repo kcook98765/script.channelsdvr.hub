@@ -72,5 +72,3 @@ def _cold_preview_events(snapshot: DevelopmentSnapshot) -> tuple[Event, ...]:
                        event.description, action_qualified=False)
                  for event in snapshot.events.items
                  if event.end is not None and event.channel not in suppressed)
-
-

@@ -151,6 +151,8 @@ def command_label(w, code):
             return label
         if getattr(getattr(w, '_guide_runtime', None), 'preview_display', False):
             return None
+        if code == 'guide.info' and w._guide_runtime.cached_display:
+            return 'refresh' if w._guide_runtime.ready else None
         event = w.selected_indexed_event()
         if code in ('guide.record', 'guide.pass_check'):
             from .dvr_write_controls import GUIDE_RECORD_CANCEL, RECORD_CANCEL, PASS_REMOVE

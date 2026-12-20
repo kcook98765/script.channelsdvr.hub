@@ -2613,6 +2613,16 @@ class NavigationTests(unittest.TestCase):
         self.assertFalse(rt.selected())
         self.assertTrue(w._playback_ui.selection(rebind=False).require_source)
         with patch.object(rt, '_archive_source', return_value=archive):
+            w.render()
+            with patch.object(rt, 'refresh_cached_selection', return_value=True) as refresh:
+                self.click(CONTENT)
+                self.assertEqual(w._chrome.guide_region, 'pane')
+                self.assertEqual(w.getFocusId(), GUIDE_WATCH)
+                self.assertNotIn(GUIDE_RECORD, w._chrome.available())
+                refresh.assert_not_called()
+                self.assertTrue(execute_command(w, self.gui, 'guide.info'))
+                refresh.assert_called_once_with()
+            self.action(NAV_BACK)
             w.guide.jump(viewport+1800)
             self.assertIsNone(w.guide.selected_event())
             w.render()
