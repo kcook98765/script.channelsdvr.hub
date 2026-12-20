@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.11 Alpha
+
+- Show validated listings when Guide sync reaches its time budget. The Guide marks these listings as an incomplete preview. Watch remains available when Hub can verify the exact channel and source. Recording actions require a fresh, verified Guide and jobs read.
+- Add **Guide sync report** under **Settings → Connection**, with a redacted export of listing timings, retry outcomes, and skipped requests.
+
 ## 0.4.10 Alpha
 
 - Fill the saved Guide in half-hour slots while Hub is open. Keep completed slots across restarts and retry eligible gaps on a paced schedule. Guide progress can be hidden while coverage warnings remain visible.
