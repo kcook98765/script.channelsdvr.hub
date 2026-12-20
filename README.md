@@ -45,7 +45,7 @@ For another manual update, repeat with the newer add-on ZIP.
 
 - The saved Guide fills in half-hour slots, keeps completed slots across restarts, and retries eligible gaps while Hub is open. Guide settings include a per-profile storage target.
 - **Watch** can open from saved or incomplete listings after exact channel and source checks. **Refresh listings** rechecks current Guide data and jobs before recording actions can return.
-- The programme menu opens Kodi’s native Player settings. Enable **Show developer tools** for a No-first review during regular Watch.
+- **Watch** starts live playback without a confirmation by default. If **Show developer tools** is enabled, Hub asks for confirmation with **No** selected. The programme menu’s **Kodi Player settings** shortcut works either way.
 
 ## What's new in 0.4.9 Alpha
 
@@ -301,7 +301,8 @@ directly from the guide. When a local copy is verified, press **Right** in
 that details window to find **Kodi library copies…**. **Episodes** opens
 the native Kodi series list when the series itself is matched. A TV listing
 does not fall back to a movie of the same name. Press **Watch** to request live
-playback after two checks. **Show developer tools** adds a No-first review.
+playback after two checks, with no confirmation by default. If **Show developer tools**
+is enabled, Hub asks for confirmation with **No** selected.
 The programme pane’s **… → Kodi Player settings** opens Kodi’s native Player
 settings. Hub ignores the retired `guide_ok_watch_live`
 and `hub_guide_ok` settings.
