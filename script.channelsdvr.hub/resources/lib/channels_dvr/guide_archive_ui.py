@@ -2,7 +2,8 @@
 from threading import Event, Thread
 from time import monotonic
 
-from .guide_disk_cache import BLOCK, GuideDiskCache, cache_scope, cache_window
+from .guide_disk_cache import GuideDiskCache, browse_until, cache_scope
+from .guide_limits import SLOT
 from .pass_browser import display_text
 from .ui_modal import dialog_for, modal_input
 
@@ -57,7 +58,8 @@ def show_saved_guide(w, gui, selected=None):
             scope=cache_scope(config,{'identity_verified':True,'version':source.version},
                               (c.key for c in source.channels))
             store=GuideDiskCache(source.profile,source.days)
-            result=store.search_with_coverage(scope,text,source.now,32,same=only,interrupted=stop.is_set)
+            result=store.search_with_coverage(scope,text,source.now,32,same=only,interrupted=stop.is_set,
+                                              fill_slots=True)
             if not stop.is_set():
                 outputs.append(result)
         except Exception:
@@ -91,8 +93,8 @@ def show_saved_guide(w, gui, selected=None):
         return
     rows, more, count=outputs[0]
     names={(c.key.source_id,c.key.channel_id):c.number+' '+c.name for c in source.channels}
-    first,last=cache_window(source.now,source.days)
-    lines=[w.t('guide_archive_coverage',count=count,total=(last-first)//BLOCK)]
+    first, last = source.now-source.now%SLOT, browse_until(source.now,source.days)
+    lines=[w.t('guide_archive_slots',count=count,total=(last-first)//SLOT)]
     if selected is not None:
         lines.append(w.t('guide_archive_exact'))
     if more:

@@ -1,13 +1,19 @@
 import tempfile
 import unittest
+from contextlib import closing
+from errno import ENOSPC
 from hashlib import sha256
 import json
 from pathlib import Path
-from threading import Event as Signal
+from threading import Event as Signal, get_ident
+from types import SimpleNamespace
 from unittest.mock import patch
+from xml.etree import ElementTree
 
 from channels_dvr.guide_cache_refresh import GuideChannelLookup, IdleGuideCache, refresh_one
 from channels_dvr.guide_disk_cache import BLOCK,HORIZON,GuideDiskCache,cache_scope
+from channels_dvr import guide_storage_budget as budget
+from channels_dvr.operation_storage import sqlite3
 from channels_dvr.live_loader import DevelopmentConfig
 from channels_dvr.metadata_http import MetadataError
 from channels_dvr.models import ChannelKey, Event
@@ -17,6 +23,201 @@ NOW=1_800_000_000
 START=NOW-NOW%BLOCK
 LANE=ChannelKey('synthetic','source-a','001')
 CFG=DevelopmentConfig('http://192.0.2.1:8089',namespace='synthetic')
+MIB = budget.MIB
+ROOMY = 512 * 1024 * MIB, 256 * 1024 * MIB
+_PROBE_PROFILE_SPACE = budget.profile_space
+
+
+class StorageBudgetTests(unittest.TestCase):
+    def setUp(self):
+        profile = tempfile.TemporaryDirectory()
+        self.addCleanup(profile.cleanup)
+        self.store = GuideDiskCache(profile.name)
+        self.scope = cache_scope(CFG, FakeClient().status, [LANE])
+        self.old = Event('old', LANE, START, START + 1800, 'Verified listing')
+        self.space = self.enter_patch(patch.object(budget, 'profile_space', return_value=ROOMY))
+
+    def enter_patch(self, mock):
+        self.addCleanup(mock.stop)
+        return mock.start()
+
+    def read_old(self, store):
+        return store.window(self.scope, START, START + 1800, [('source-a', '001')])
+
+    def seed(self):
+        self.store.publish_block(self.scope, START, [self.old], START)
+
+    def test_settings_are_advanced_and_separate_from_the_http_preset(self):
+        path = Path(__file__).resolve().parents[1] / 'script.channelsdvr.hub' / 'resources/settings.xml'
+        guide_settings = ElementTree.parse(path).find(".//category[@id='guide']")
+        setting = guide_settings.find(f".//setting[@id='{budget.SETTING}']")
+        self.assertEqual(setting.findtext('default'), 'auto')
+        self.assertEqual(setting.findtext('level'), '2')
+        self.assertEqual([option.text for option in setting.findall('constraints/options/option')],
+                         ['auto', *budget.PRESETS, 'available'])
+        self.assertEqual(guide_settings.findtext(".//setting[@id='guide_response_limit']/default"), 'standard')
+        for value in ('', None, True, 512, '512 ', 'unlimited'):
+            self.assertEqual(budget.storage_mode(value), 'auto')
+
+    def test_auto_and_manual_modes_share_physical_guard(self):
+        self.assertEqual(self.store.storage_status().target, 2048 * MIB)
+        for mode, target in budget.PRESETS.items():
+            store = GuideDiskCache(str(self.store.path.parent), storage_mode=mode)
+            self.assertEqual(store.storage_status().target, target)
+        available = GuideDiskCache(str(self.store.path.parent), storage_mode='available')
+        self.assertGreater(available.storage_status().target, 4 * 1024 * MIB)
+        self.space.return_value = 8 * 1024 * MIB, 3 * 1024 * MIB
+        auto_target = self.store.storage_status().target
+        self.assertGreater(auto_target, 32 * MIB)
+        self.assertLess(auto_target, MIB * 128)
+        self.assertEqual(auto_target, available.storage_status().target)
+        self.space.return_value = 8 * 1024 * MIB, 256 * MIB
+        self.assertEqual(available.storage_status().reason, 'low')
+        self.assertEqual(available.storage_status().target, 0)
+
+    def test_profile_probe_and_allocation_credit(self):
+        profile = self.store.path.parent / 'new-profile'
+        with patch.object(budget, 'disk_usage', side_effect=(FileNotFoundError(), OSError(ENOSPC, 'full'))):
+            # Exercise the actual function rather than the per-test probe stub.
+            self.assertIsNone(_PROBE_PROFILE_SPACE(profile, allow_parent=True))
+        with patch.object(budget, 'disk_usage', wraps=budget.disk_usage) as probe:
+            self.assertIsNotNone(_PROBE_PROFILE_SPACE(profile, allow_parent=True))
+            self.assertEqual([call.args[0] for call in probe.call_args_list], [profile, profile.parent])
+        empty = budget.Footprint(0, 0, 0, False)
+        allocated = budget.Footprint(40 * MIB, 40 * MIB, 0, False)
+        before = budget.storage_budget('auto', empty, (16 * 1024 * MIB, 3 * 1024 * MIB))
+        after = budget.storage_budget('auto', allocated, (16 * 1024 * MIB, (3 * 1024 - 40) * MIB))
+        self.assertEqual(before.target, after.target)
+
+    def test_unknown_space_keeps_reads_and_warmer_pauses_off_owner(self):
+        from channels_dvr.guide_response_ui import diagnostic
+        from channels_dvr.ui_text import text
+
+        self.seed()
+        owner = get_ident()
+        probed = []
+        def unknown(profile, **options):
+            probed.append((get_ident(), profile))
+            return None
+        self.space.side_effect = unknown
+        client = FakeClient()
+        warmer = IdleGuideCache(lambda cfg: client)
+        profile = str(self.store.path.parent)
+        warmer.tick(1, CFG, profile, START, 86400, storage_mode='available')
+        warmer._thread.join(5)
+        self.assertFalse(warmer.busy)
+        self.assertEqual(warmer.status, 'storage_paused')
+        self.assertEqual(client.calls, [])
+        report = warmer.storage_report(CFG, profile, 'available')
+        self.assertEqual((report.used, report.target, report.reason),
+                         (self.store.path.stat().st_size, budget.FALLBACK, 'unknown'))
+        self.assertTrue(probed)
+        self.assertTrue(all(thread != owner and str(path) == profile for thread, path in probed))
+        self.assertIsNone(warmer.storage_report(CFG, profile, '128'))
+        self.assertIsNone(warmer.storage_report(CFG, profile + '-different', 'available'))
+        self.assertEqual(self.read_old(self.store)[0][5], 'Verified listing')
+        window = SimpleNamespace(
+            get_setting=lambda key: {budget.SETTING: 'available'}.get(key, ''),
+            t=lambda key, **values: text({}, key, **values), _live_session=object(),
+            _development_blocked=None, _saved_config=lambda: CFG, _development_config=CFG,
+            _guide_runtime=SimpleNamespace(_mode=None, guide_size=None, _disk_cache=warmer,
+                                           _disk_profile=profile))
+        details = diagnostic(window)
+        self.assertIn('Saved Guide storage', details)
+        self.assertIn('96.00 MiB target', details)
+        self.assertIn('Saving paused', details)
+        self.assertNotIn(profile, details)
+        self.assertNotIn(CFG.origin, details)
+
+    def test_lowered_target_keeps_real_database_above_legacy_ceiling_readable(self):
+        self.seed()
+        with closing(sqlite3.connect(self.store.path)) as db, db:
+            db.execute('CREATE TABLE fixture_padding(payload)')
+            db.execute('INSERT INTO fixture_padding VALUES (zeroblob(?))', (129 * MIB,))
+        before = self.store.path.stat().st_size
+        self.assertGreater(before, 128 * MIB)
+        limited = GuideDiskCache(str(self.store.path.parent), storage_mode='128')
+        self.assertEqual(limited.storage_status(), budget.StorageBudget(before, 128 * MIB, 'target'))
+        self.assertEqual(limited.page(self.scope, START, START + BLOCK, START)[0][5], 'Verified listing')
+        self.assertEqual(limited.search(self.scope, 'verified', START)[0][0][5], 'Verified listing')
+        with self.assertRaises(budget.StoragePaused):
+            limited.publish_block(self.scope, START + BLOCK, [], START)
+        self.assertEqual(limited.path.stat().st_size, before)
+        roomy = GuideDiskCache(str(self.store.path.parent), storage_mode='2048')
+        with roomy._open(write=True) as db:
+            size = db.execute('PRAGMA page_size').fetchone()[0]
+            self.assertEqual(db.execute('PRAGMA max_page_count').fetchone()[0], 2048 * MIB // size)
+        roomy.publish_block(self.scope, START + BLOCK, [], START)
+        self.assertEqual(roomy.coverage(self.scope, START), (START, START + BLOCK))
+
+    def test_commit_rechecks_disk_and_rolls_back_after_journal_write(self):
+        self.seed()
+        before = self.store.path.read_bytes()
+        journal_sizes = []
+        journal = self.store.path.with_name(self.store.path.name + '-journal')
+        def disk_fills():
+            if journal.is_file():
+                journal_sizes.append(journal.stat().st_size)
+                self.space.return_value = ROOMY[0], 16 * MIB
+        with self.assertRaises(budget.StoragePaused) as caught:
+            self.store.publish_block(self.scope, START, [], START + 1, disk_fills)
+        self.assertEqual(caught.exception.reason, 'low')
+        self.assertGreater(journal_sizes[-1], 0)
+        self.assertEqual(self.store.path.read_bytes(), before)
+        self.assertEqual(self.read_old(self.store)[0][5], 'Verified listing')
+
+    def test_sqlite_full_during_replacement_retains_good_rows(self):
+        self.seed()
+        before = self.store.path.read_bytes()
+        with patch.dict(budget.PRESETS, {'128': len(before) + 8 * 4096}):
+            limited = GuideDiskCache(str(self.store.path.parent), storage_mode='128')
+            events = [Event(str(i), LANE, START, START + 1800, 'Replacement', 'x' * 3000)
+                      for i in range(256)]
+            with self.assertRaises(budget.StoragePaused) as caught:
+                limited.publish_block(self.scope, START, events, START + 1)
+        self.assertEqual(caught.exception.reason, 'full')
+        self.assertEqual(self.store.path.read_bytes(), before)
+        self.assertEqual(self.read_old(self.store)[0][5], 'Verified listing')
+        with closing(sqlite3.connect(self.store.path)) as db:
+            self.assertEqual(db.execute('PRAGMA quick_check').fetchone(), ('ok',))
+
+    def test_profiles_and_wal_sidecars_are_isolated(self):
+        self.seed()
+        other = GuideDiskCache(str(self.store.path.parent / 'other-profile'), storage_mode='available')
+        self.assertIsNone(self.read_old(other))
+        self.assertFalse(other.path.parent.exists())
+        with closing(sqlite3.connect(self.store.path)) as db:
+            self.assertEqual(db.execute('PRAGMA journal_mode=WAL').fetchone(), ('wal',))
+            with db:
+                db.execute('UPDATE airings SET title=?', ('Verified WAL listing',))
+            paths = [self.store.path, *(self.store.path.with_name(self.store.path.name + suffix)
+                                       for suffix in ('-wal', '-shm'))]
+            report = self.store.storage_status()
+            self.assertEqual(report.used, sum(path.stat().st_size for path in paths))
+            self.assertEqual(report.reason, 'unavailable')
+            with self.assertRaises(budget.StoragePaused):
+                self.store.publish_block(self.scope, START, [], START + 1)
+            self.assertEqual(self.read_old(self.store)[0][5], 'Verified WAL listing')
+        self.assertEqual(self.store.storage_status().reason, 'unavailable')
+        self.assertFalse(other.path.exists())
+
+    def test_foreground_cache_miss_uses_browse_only_preview_when_writes_pause(self):
+        from channels_dvr.guide_archive_page import ArchiveSource, fill_page
+        from channels_dvr.models import Channel
+
+        self.seed()
+        self.space.return_value = None
+        miss = START + BLOCK
+        source = ArchiveSource(str(self.store.path.parent), FakeClient().status['version'],
+                               (Channel(LANE, '7.1', 'Fixture'),), START, storage_mode='128')
+        client = FakeClient()
+        client.windows = [[guide(start=miss, title='Live preview')], [], [], []]
+        events, horizon = fill_page(CFG, source, miss, lambda cfg: client, lambda: None)
+        self.assertEqual(horizon, (miss, miss + 4 * 1800))
+        self.assertEqual([(event.title, event.action_qualified) for event in events],
+                         [('Live preview', False)])
+        self.assertEqual(self.store.coverage(self.scope, START), (START,))
+        self.assertEqual(self.read_old(self.store)[0][5], 'Verified listing')
 
 
 class RollingCacheTests(unittest.TestCase):

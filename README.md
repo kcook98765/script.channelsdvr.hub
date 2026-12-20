@@ -1,6 +1,6 @@
 # Channels DVR Hub for Kodi
 
-**0.4.9 Alpha · Unofficial Kodi Program add-on**
+**0.4.10 Alpha · Unofficial Kodi Program add-on**
 
 Channels DVR Hub connects Kodi to your existing Channels DVR. It provides a
 Dashboard, a full-screen Guide, recordings, scheduling and passes, Search,
@@ -17,10 +17,10 @@ secondary DVR where practical.
 
 | Kodi release lane | In kcook-lab-repo | Manual ZIP |
 | --- | --- | --- |
-| 19.5 Matrix | See live catalog | 0.4.9 Alpha |
-| 20.5 Nexus | See live catalog | 0.4.9 Alpha |
-| 21.3 Omega | See live catalog | 0.4.9 Alpha |
-| 22.0 Piers RC2 | See live catalog | 0.4.9 Alpha |
+| 19.5 Matrix | See live catalog | 0.4.10 Alpha |
+| 20.5 Nexus | See live catalog | 0.4.10 Alpha |
+| 21.3 Omega | See live catalog | 0.4.10 Alpha |
+| 22.0 Piers RC2 | See live catalog | 0.4.10 Alpha |
 
 ### Recommended: install from kcook-lab-repo
 
@@ -32,14 +32,20 @@ expected update does not appear, choose **Check for updates** on the
 repository's information screen. The Kodi repository supplies future updates
 once your Kodi version is listed.
 
-### Alternative: install the 0.4.9 Alpha ZIP from GitHub
+### Alternative: install the 0.4.10 Alpha ZIP from GitHub
 
-Download [script.channelsdvr.hub-0.4.9.zip](https://github.com/kcook98765/script.channelsdvr.hub/releases/download/v0.4.9-alpha/script.channelsdvr.hub-0.4.9.zip)
+Download [script.channelsdvr.hub-0.4.10.zip](https://github.com/kcook98765/script.channelsdvr.hub/releases/download/v0.4.10-alpha/script.channelsdvr.hub-0.4.10.zip)
 from the release page and leave it zipped. Do not use GitHub's automatic
 **Source code** archive. In Kodi, choose **Settings → Add-ons → Install from
 zip file**, then select the downloaded ZIP. Kodi may ask you to enable
 **Unknown sources**. Open Channels DVR Hub from **Add-ons → Program add-ons**.
 For another manual update, repeat with the newer add-on ZIP.
+
+## What's new in 0.4.10 Alpha
+
+- The saved Guide fills in half-hour slots, keeps completed slots across restarts, and retries eligible gaps while Hub is open. Guide settings include a per-profile storage target.
+- **Watch** can open from saved or incomplete listings after exact channel and source checks. **Refresh listings** rechecks current Guide data and jobs before recording actions can return.
+- The programme menu opens Kodi’s native Player settings. Enable **Show developer tools** for a No-first review during regular Watch.
 
 ## What's new in 0.4.9 Alpha
 
@@ -294,8 +300,10 @@ Choose **Movie Info**, **Series Info** or **Other Info**, or press **Info**
 directly from the guide. When a local copy is verified, press **Right** in
 that details window to find **Kodi library copies…**. **Episodes** opens
 the native Kodi series list when the series itself is matched. A TV listing
-does not fall back to a movie of the same name. Watch requires a deliberate
-selection and confirmation; Hub ignores the retired `guide_ok_watch_live`
+does not fall back to a movie of the same name. Press **Watch** to request live
+playback after two checks. **Show developer tools** adds a No-first review.
+The programme pane’s **… → Kodi Player settings** opens Kodi’s native Player
+settings. Hub ignores the retired `guide_ok_watch_live`
 and `hub_guide_ok` settings.
 
 Guide uses a dedicated XML control group in the existing full-screen Hub

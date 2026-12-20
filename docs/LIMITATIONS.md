@@ -151,8 +151,8 @@ activity lists do not prove future free capacity or exclusive use of a source.
   match count is not proof that all future recordings will be made.
 - DVR watched/resume synchronization is not provided.
 - Playback requires an explicit action and fresh eligibility checks. Guide
-  OK focuses the lower pane. **Programme actions → Watch** requires live
-  confirmation.
+  OK focuses the lower pane. **Watch** adds a No-first review when **Show
+  developer tools** is enabled.
   There is no autoplay, and Guide exit does not automatically stop playback.
 - Native Kodi handles artwork and media. The client does not guarantee artwork
   delivery, formats, cache behavior, audio, seeking or playback on every platform.

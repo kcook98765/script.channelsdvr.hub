@@ -285,6 +285,18 @@ class PlaybackMetadataClient:
             channels = self._get('/api/v1/channels', live_stage='channels')
             devices = self._get('/devices', live_stage='devices')
             evidence = live_channel_evidence(selection.identity, channels, devices)
+            if selection.expected_live_number is not None:
+                require(evidence.number == selection.expected_live_number,
+                        'live_identity_conflict', 'channels')
+            if selection.expected_live_group is not None:
+                from .metadata_models import public_channels
+                from .normalization import DataState
+
+                catalog = public_channels(channels, self.config.namespace, quarantine_conflicts=True)
+                current = frozenset(channel.key for channel in catalog.items
+                                    if channel.number == evidence.number and channel.key.source_id != 'ANY')
+                require(catalog.state is DataState.READY and current == selection.expected_live_group,
+                        'live_identity_conflict', 'channels')
             scoped = stream_format == 'hls' or selection.require_source or evidence.duplicate_id or evidence.number_needs_source
             require(not scoped or evidence.key.source_id != 'ANY', 'live_identity_conflict', 'channels')
             source = component(evidence.key.source_id) if scoped else 'ANY'

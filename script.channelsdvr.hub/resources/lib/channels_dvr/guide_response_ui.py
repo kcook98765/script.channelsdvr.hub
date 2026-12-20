@@ -2,6 +2,7 @@
 from dataclasses import replace
 
 from .guide_limits import MIB, RESPONSE_LIMITS, response_preset
+from .guide_storage_budget import SETTING as STORAGE_SETTING, storage_mode
 from .ui_text import text
 
 SETTING = 'guide_response_limit'
@@ -18,6 +19,10 @@ def presentation(runtime, base):
     if runtime.cached_display and runtime.ready:
         return replace(base, items=runtime.display.index_product.events, loading=False,
                        stale=True, can_browse=True)
+    if runtime.preview_display and runtime.ready:
+        label = w.t('guide_cold_preview')
+        return replace(base, items=runtime.display.index_product.events, can_browse=True,
+                       banner=label, message=label)
     if runtime.ready:
         return replace(base, can_browse=False) if base.loading else base
     strings = w.strings
@@ -71,4 +76,11 @@ def diagnostic(w):
         failure = runtime._disk_cache.size_failure(w._development_config, preset)
         if failure is not None:
             body += '\n' + w.t('guide_size_cache', error=failure_text(w, failure))
+        report = runtime._disk_cache.storage_report(w._development_config, runtime._disk_profile,
+                                                    storage_mode(w.get_setting(STORAGE_SETTING)))
+        if report is not None:
+            body += '\n' + w.t('guide_storage_usage', used=f'{report.used / MIB:,.2f}',
+                               target=f'{report.target / MIB:,.2f}')
+            if report.reason:
+                body += '\n' + w.t('guide_storage_' + report.reason)
     return body

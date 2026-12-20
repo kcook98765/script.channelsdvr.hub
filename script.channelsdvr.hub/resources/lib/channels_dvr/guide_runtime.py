@@ -28,7 +28,6 @@ from .live_loader import (DevelopmentConfig, FixtureSubmission, IndexedLoadResul
 from .live_loader import StatusObservation
 from .metadata_http import valid_status_sample
 from .live_session import DevelopmentRepository, LiveDataSession
-from .metadata_repository import DevelopmentSnapshot
 from .models import Event
 from .normalization import DataState
 from .repository import MockRepository
@@ -56,6 +55,7 @@ class TicketContext:
     receipt: MetadataSubmission | FixtureSubmission | IndexInput
     source: IndexInput | None = None
     applied: bool = False
+    preview_accepted: bool = False
     staged_focus: int | None = None
     staged_bookmark: tuple[str, Selection, int, int] | None = None
     right_boundary: int | None = None
@@ -134,6 +134,10 @@ class GuideRuntime:
     def cached_display(self):
         return isinstance(self.display, IndexedLoadResult) and self.display.archive is not None
 
+    @property
+    def preview_display(self):
+        return isinstance(self.display, IndexedLoadResult) and self.display.cold_preview
+
     def _archive_source(self, config):
         return guide_cache_policy.archive_source(self, config)
 
@@ -141,6 +145,14 @@ class GuideRuntime:
     def ready(self) -> bool:
         w = self.window
         product = w.guide.current_product
+        if self.preview_display:
+            session = w._live_session
+            return (not w._closed and self._mode is None and self.error is None
+                    and self.result is None and w.view == 'Guide'
+                    and w._development_blocked is None and session is not None and not session.loading
+                    and session.actual_version is None and product is self.display.index_product
+                    and session.incarnation is product.source.owner
+                    and w._recording_ui._current_config() == w._development_config)
         if self.cached_display:
             display = self.display
             return (not w._closed and self._mode is None and self.error is None
@@ -169,8 +181,8 @@ class GuideRuntime:
 
     def selected(self, event: Event | None = None) -> Event | None:
         w = self.window
-        if self.cached_display:
-            return None  # Never supply archive rows as a live action or search proof.
+        if self.cached_display or self.preview_display:
+            return None  # Browse-only pages carry no live action or Search proof.
         if (w.view not in ("Guide", "Search") or w._development_blocked is not None or not self.ready):
             return None
         base = w._live_session.guide() if w._live_session is not None else w.data_session.guide()
@@ -257,6 +269,8 @@ class GuideRuntime:
             return
         session, config = w._live_session, w._development_config
         epoch, requested_config, anchor, focus, background = request
+        if (background or w.view == 'Guide') and w._playback_ui.live_pending:
+            return
         if (epoch is not self._source_epoch or session is None or config is None
                 or config != requested_config or w._development_blocked is not None
                 or w._recording_ui._current_config() != config):
@@ -281,6 +295,8 @@ class GuideRuntime:
             w._metadata_loader.commit_retirement(token)
             return
         options = {'archive': archive} if archive is not None else {}
+        if slots == COMPACT_SLOTS and session.actual_version is None and self.display is None:
+            options['allow_cold_preview'] = True
         generation = w._metadata_loader.request(config, start, guide_windows=slots, index_owner=session.incarnation,
             index_ticket=ticket, guide_preset=guide_response_ui.current_preset(w), **options)
         receipt = w._metadata_loader.submitted(generation)
@@ -303,7 +319,7 @@ class GuideRuntime:
         w._metadata_loader.commit_retirement(token)
 
     def refresh_cached_selection(self):
-        """One explicit live refresh; never replay Select as a DVR operation."""
+        """Refresh a saved page without replaying Select."""
         if not self.cached_display or not self.ready:
             return False
         anchor = self.window.guide.selection.anchor
@@ -380,7 +396,7 @@ class GuideRuntime:
 
     def cross_edge(self, left: bool) -> None:
         w = self.window
-        if self.standard_cache and self._request is not None:
+        if self.preview_display or (self.standard_cache and self._request is not None):
             return
         start, end = w.guide.repository.horizon if self.standard_cache else w.repository.horizon
         if not left:
@@ -420,7 +436,7 @@ class GuideRuntime:
             return
         self._next_auto_check = tick + 5
         w = self.window
-        if (w._live_session is None or not self.ready
+        if (w._live_session is None or not self.ready or self.preview_display or w._playback_ui.live_pending
                 or tick < self._next_auto_attempt
                 or w.view not in ('Dashboard', 'Guide', 'Search', 'Settings')
                 or self.context is not None or not w._metadata_loader.work_quiet
@@ -557,29 +573,15 @@ class GuideRuntime:
         guide_cache_policy.cover_scroll(self)
         return changed
 
-    def _staged_anchor(self, context: TicketContext, horizon: tuple[int, int]) -> int | None:
-        """A speculative window must not yank a viewer back toward its request."""
-        guide = self.window.guide
-        begin, end = horizon
-        current = guide.selection.anchor
-        bookmark = guide.bookmark()
-        if (context.queued_right_from == bookmark and context.right_boundary is not None
-                and begin <= context.right_boundary < end):
-            return context.right_boundary
-        if begin <= guide.viewport and begin <= current < end:
-            return current
-        focus = context.staged_focus
-        if (context.right_boundary is None and context.staged_bookmark == bookmark
-                and focus is not None and begin <= focus < end):
-            # Explicit edge/Now movement or a due refresh; use the planned
-            # focus only when the user has not moved since the request.
-            return focus
-        return None
+    _staged_anchor = guide_cache_policy.staged_anchor
 
     def _consume(self) -> bool:
         w = self.window
         result, context = self.result, self.context
         if result is None:
+            return False
+        # Watch keeps its Guide selection until handoff or cancellation.
+        if context is not None and w.view == 'Guide' and w._playback_ui.live_pending:
             return False
         if isinstance(result, IndexedLoadResult) and result.archive is not None:
             return adopt_archive(self, result, context)
@@ -644,10 +646,11 @@ class GuideRuntime:
                     w._metadata_loader.commit_retirement(token)
                     return False
                 accepted = w._live_session.apply(result)
+                context.preview_accepted = accepted and result.cold_preview
                 if accepted:
                     self.guide_size = result.guide_size
                 if accepted and result.snapshot is not None:
-                    self._apply_source_catalog(result.snapshot)
+                    guide_source_filter.apply_catalog(self, result.snapshot)
                 self.latest_status = None
                 observation = result.status_observation
                 if (accepted and type(observation) is StatusObservation
@@ -678,7 +681,15 @@ class GuideRuntime:
                      and w._metadata_loader.owns_result(result, context.receipt)
                      and product.source is source and matches_input(product, source)
                      and (context.source is None or context.source is source))
-            if valid and w._live_session is not None:
+            if valid and isinstance(result, IndexedLoadResult) and result.cold_preview:
+                session = w._live_session
+                if (context.preview_accepted and session is not None and session.actual_version is None
+                        and w.guide.current_product is None and self.display is None
+                        and session.incarnation is source.owner
+                        and w._recording_ui._current_config() == context.config):
+                    return self._adopt(result, product, source)
+                valid = False
+            elif valid and w._live_session is not None:
                 valid = w._live_session.accepts_index_origin(product)
             elif valid and isinstance(context.receipt, FixtureSubmission):
                 fixture = result.fixture if isinstance(result, IndexResult) else None
@@ -722,46 +733,23 @@ class GuideRuntime:
         w._metadata_loader.commit_retirement(token)
         return True
 
-    def _apply_source_catalog(self, snapshot: DevelopmentSnapshot) -> None:
-        w = self.window
-        batch = snapshot.channels
-        if batch.state not in (DataState.READY, DataState.EMPTY):
-            return
-        inventory = w._live_session.channel_inventory()
-        if inventory is None or inventory[2] or inventory[0] is not batch.items:
-            return
-        config = w._development_config
-        try:
-            raw = w.get_setting(guide_source_filter.SETTING)
-        except RuntimeError:
-            return
-        source_ids = snapshot.channel_source_ids
-        if source_ids is None:
-            source_ids = dict.fromkeys(c.key.source_id for c in batch.items if c.key.namespace == config.namespace)
-        self.source_filter, missing = guide_source_filter.match_saved(raw, config, source_ids)
-        if missing:
-            self.source_filter_missing = True
-            guide_source_filter.save(w, raw, config, None)
-            w.guide.set_source_filter(None)
-        elif self.source_filter is not None:
-            self.source_filter_missing = False
-
     def _adopt(self, result: IndexedLoadResult | IndexResult, product: IndexProduct,
                source: IndexInput) -> bool:
         w = self.window
         fixture = result.fixture if isinstance(result, IndexResult) else None
+        cold_preview = isinstance(result, IndexedLoadResult) and result.cold_preview
         if fixture is not None:
             repository = DevelopmentRepository(fixture.now, fixture.horizon)
             repository.channels, repository.events = fixture.channels, fixture.events
             repository.groups = fixture.groups
         else:
             repository = display_repository(w.repository)
-            if isinstance(result, IndexedLoadResult) and result.archive is not None:
-                repository.events, repository.horizon = source.events, source.horizon
+            if cold_preview or (isinstance(result, IndexedLoadResult) and result.archive is not None):
+                repository.channels, repository.events, repository.horizon = source.channels, source.events, source.horizon
                 repository.now = max(source.horizon[0], min(repository.now, source.horizon[1]-1))
         live = w._live_session
         controller = GuideController(display_repository(repository), deferred=True,
-            projection=live.channel_projection if live else None, strings=w.strings,
+            projection=live.channel_projection if live and not cold_preview else None, strings=w.strings,
             channel_order=w.guide.channel_order, group_numbers=source.group_numbers)
         if w._live_session is not None:
             from .channel_preferences_ui import read

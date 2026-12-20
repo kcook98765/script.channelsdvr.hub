@@ -43,7 +43,7 @@ msgid "Show developer tools"
 msgstr ""
 
 msgctxt "#30102"
-msgid "Show demo listings and fixed diagnostic tools. Does not change connection permissions or recording safeguards. Demo listings open only when you choose Open demo guide."
+msgid "Show the Developer menu in Maintenance and a No-first review for live Watch. Open demo listings from the Developer menu. Connection, recording and pass permissions are unchanged."
 msgstr ""
 
 msgctxt "#30106"
@@ -629,7 +629,7 @@ msgctxt "#30257"
 msgid "Current recording details are unavailable"
 msgstr ""
 
-#. Programme-only identifiers and raw option values retain their exact meanings.
+#. Preserve programme IDs and raw option values.
 msgctxt "#30258"
 msgid "This pass is for the selected programme, not every episode of the series.\nPrepare this pass 1–48 hours before the programme starts, including either limit.\nThe rule matches exact series and programme identifiers (EQ.SeriesID + EQ.ProgramID). It has no Time condition.\nNo extra recording time. DVR values: KeepOnly is empty; KeepNum is 0; Rerecord is false; Limit is 0. These values are not given additional meanings here.\nThe preview has exactly one matching future airing. Later matches are not guaranteed.\nChannels DVR may use another available source.\nThe rule stays on the DVR after you exit Kodi.\nOnly this profile's pass, independently verified as this add-on's, can be removed.\nPreparing another pass requires verified removal of the previous pass. History is limited to 32 archived records and 8 MiB total.\nOnly Save archives the previous unchanged record together with the new operation record.\nOperation history is never removed or reset. No automatic Save, Remove or repeated change attempts."
 msgstr ""
@@ -1900,15 +1900,15 @@ msgid "Could not prepare playback or send it to Kodi. No automatic retry. See Co
 msgstr ""
 
 msgctxt "#30705"
-msgid "The advertised URL selects this DVR source; hardware pinning is not established."
+msgid "Source-specific route"
 msgstr ""
 
 msgctxt "#30706"
-msgid "The DVR chooses the source (ANY); the selected guide source is not pinned."
+msgid "DVR chooses source"
 msgstr ""
 
 msgctxt "#30707"
-msgid "Channels DVR decides whether this channel can start. Hub does not stop other streams or recordings, and it will not retry automatically.\n\n{source}\n\nWatch this channel LIVE NOW? This does not play the selected past/future programme from its beginning."
+msgid "{channel}\n{format} · {source}\n{mode}"
 msgstr ""
 
 msgctxt "#30708"
@@ -1920,11 +1920,7 @@ msgid "{title}\n{episode}\n{state}\n{origin}\nDuration: {duration}\nAdded: {time
 msgstr ""
 
 msgctxt "#30711"
-msgid "Live confirmation expired. Choose Watch selected channel LIVE NOW again to prepare a new request. No tune was sent by this request."
-msgstr ""
-
-msgctxt "#30712"
-msgid "Channel: {channel}\n{format}\nYes checks this same channel again before tuning. No does not tune. Confirmation is one use and lasts up to five minutes. Channels DVR decides stream availability."
+msgid "Watch request expired. Choose Watch again to start a new request."
 msgstr ""
 
 msgctxt "#30713"
@@ -3951,6 +3947,10 @@ msgctxt "#31530"
 msgid "{group} · Cached listings (OK refreshes)"
 msgstr ""
 
+msgctxt "#31560"
+msgid "Incomplete Guide preview"
+msgstr ""
+
 msgctxt "#31531"
 msgid "Search saved Guide"
 msgstr ""
@@ -4316,11 +4316,11 @@ msgid "Playback metadata"
 msgstr ""
 
 msgctxt "#30751"
-msgid "Before confirmation"
+msgid "Initial check"
 msgstr ""
 
 msgctxt "#30752"
-msgid "After confirmation"
+msgid "Pre-tune recheck"
 msgstr ""
 
 msgctxt "#30753"
@@ -4396,19 +4396,19 @@ msgid "Cancelled"
 msgstr ""
 
 msgctxt "#30771"
-msgid "Checking before confirmation"
+msgid "Checking live metadata"
 msgstr ""
 
 msgctxt "#30772"
-msgid "Checking after confirmation"
+msgid "Rechecking live metadata"
 msgstr ""
 
 msgctxt "#30773"
-msgid "Verified before confirmation"
+msgid "Initial live metadata verified"
 msgstr ""
 
 msgctxt "#30774"
-msgid "Verified after confirmation"
+msgid "Fresh live metadata verified"
 msgstr ""
 
 msgctxt "#30775"
@@ -4520,7 +4520,7 @@ msgid "FFmpeg Direct availability changed."
 msgstr ""
 
 msgctxt "#30802"
-msgid "FFmpeg Direct availability changed. Choose Watch again to review playback."
+msgid "FFmpeg Direct availability changed. Choose Watch again."
 msgstr ""
 
 msgctxt "#30803"
@@ -4584,7 +4584,7 @@ msgid "InputStream Adaptive availability or Kodi version changed."
 msgstr ""
 
 msgctxt "#30818"
-msgid "InputStream Adaptive availability or Kodi version changed. Choose Watch again to review playback."
+msgid "InputStream Adaptive availability or Kodi version changed. Choose Watch again."
 msgstr ""
 
 msgctxt "#30819"
@@ -4689,4 +4689,92 @@ msgstr ""
 
 msgctxt "#31993"
 msgid "Sources: {sources} · Reported tuners: {tuners}\nReporting sources: {reporting} · Unknown: {unknown}\nAvailability is unknown"
+msgstr ""
+
+msgctxt "#32020"
+msgid "Saved Guide storage budget"
+msgstr ""
+
+msgctxt "#32021"
+msgid "Space for Guide listings saved on this Kodi profile. Auto adjusts to profile free space. All choices leave room for Kodi and cache writes. See Connection status for usage and the effective target. The Guide response limit controls each DVR download separately."
+msgstr ""
+
+msgctxt "#32022"
+msgid "Auto (recommended)"
+msgstr ""
+
+msgctxt "#32023"
+msgid "128 MiB"
+msgstr ""
+
+msgctxt "#32024"
+msgid "512 MiB"
+msgstr ""
+
+msgctxt "#32025"
+msgid "2 GiB"
+msgstr ""
+
+msgctxt "#32026"
+msgid "Available space (with reserve)"
+msgstr ""
+
+msgctxt "#32027"
+msgid "Saved Guide storage · {used} MiB used / {target} MiB target"
+msgstr ""
+
+msgctxt "#32028"
+msgid "Saving paused · Profile free space could not be checked. The target shown is the fallback."
+msgstr ""
+
+msgctxt "#32029"
+msgid "Saving paused · Keep more space free on the Kodi profile drive."
+msgstr ""
+
+msgctxt "#32030"
+msgid "Saving paused · The saved Guide has reached its storage target."
+msgstr ""
+
+msgctxt "#32031"
+msgid "Saving paused · SQLite could not allocate more space within the current budget."
+msgstr ""
+
+msgctxt "#32032"
+msgid "Saving paused · The saved Guide file is unavailable for updates."
+msgstr ""
+
+msgctxt "#32033"
+msgid "Saved Guide {checked}/{total} checked · {pending} to retry"
+msgstr ""
+
+msgctxt "#32034"
+msgid "Saved Guide has gaps"
+msgstr ""
+
+msgctxt "#32035"
+msgid "Saved Guide update unavailable"
+msgstr ""
+
+msgctxt "#32036"
+msgid "Saving paused · See Connection status"
+msgstr ""
+
+msgctxt "#32037"
+msgid "Saved half-hours checked: {count} of {total}"
+msgstr ""
+
+msgctxt "#30828"
+msgid "Adaptive · oldest segment"
+msgstr ""
+
+msgctxt "#30829"
+msgid "MPEG-TS"
+msgstr ""
+
+msgctxt "#30830"
+msgid "Choose a source for Live Watch"
+msgstr ""
+
+msgctxt "#31071"
+msgid "Kodi Player settings"
 msgstr ""

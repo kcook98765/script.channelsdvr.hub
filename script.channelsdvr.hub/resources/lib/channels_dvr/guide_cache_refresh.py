@@ -3,6 +3,7 @@ from .artwork import ArtBuilder
 from .guide_disk_cache import BLOCK, MAX_ROWS, cache_scope
 from .guide_delivery import GuideDelivery
 from .guide_limits import DAY_SECONDS, DEFAULT_RESPONSE_PRESET, SLOT
+from .guide_storage_budget import StoragePaused
 from .metadata_http import MetadataError
 from .metadata_models import GuideChannelLookup, GuideWindowCoverage, public_channels
 from .normalization import DataState
@@ -16,6 +17,7 @@ _PROBE_LINEUP = 4_000
 def refresh_one(cache, config, client, now, *, interval=DAY_SECONDS, check=lambda: None, preferred=None):
     """One cancellable unit, at most 16 reads; no timer or UI ownership."""
     check()
+    cache.require_storage()
     cache.prune_expired(now, check)
     status = client.verify_status()
     if not isinstance(status, dict) or status.get('identity_verified') is not True:
@@ -107,10 +109,12 @@ class IdleGuideCache:
         self._thread = None
         self._stop = None
         self._next = 0.0
-        self._config = None
-        self._days = None
-        self._preset = None
+        self._binding = None
         self._size_failure = None
+        self._storage_report = None
+        self._fill_catalog = None
+        self.fill_progress = None
+        self._fill_owner = None
         self.status = 'off'
 
     @property
@@ -126,17 +130,32 @@ class IdleGuideCache:
         if failure is not None and failure[:2] == (config, preset):
             return failure[2]
 
+    def storage_report(self, config, profile, mode):
+        report = self._storage_report
+        if report is not None and report[:3] == (config, profile, mode):
+            return report[3]
+
     def cancel(self):
         if self._stop is not None:
             self._stop.set()
 
-    def tick(self, tick, config, profile, now, interval, days=14, *, guide_preset=DEFAULT_RESPONSE_PRESET):
+    def tick(self, tick, config, profile, now, interval, days=14, *, guide_preset=DEFAULT_RESPONSE_PRESET,
+             storage_mode='auto', fill_catalog=None):
         from threading import Event, Thread
+        from uuid import uuid4
         from .guide_disk_cache import GuideDiskCache
-        if (config, days, guide_preset) != (self._config, self._days, self._preset):
+        from .guide_slot_fill import fill_next
+        binding = config, profile, days, guide_preset, storage_mode
+        old_catalog = self._fill_catalog
+        changed_catalog = (old_catalog is None or fill_catalog is None
+                           or old_catalog[0] != fill_catalog[0] or old_catalog[1] is not fill_catalog[1])
+        if binding != self._binding or changed_catalog and (old_catalog is not None or fill_catalog is not None):
             self.cancel()
-            self._config, self._days, self._preset = config, days, guide_preset
+            self._binding = binding
             self._size_failure = None
+            self._storage_report = None
+            self.fill_progress = None
+            self._fill_catalog = fill_catalog
             self._next = 0.0
         if config is None:
             self.cancel()
@@ -144,6 +163,9 @@ class IdleGuideCache:
             return
         if self.busy or tick < self._next:
             return
+        if self._fill_owner is None and fill_catalog is not None:
+            self._fill_owner = uuid4().hex
+        owner = self._fill_owner
         stop = self._stop = Event()
         # At most one range in flight; failures don't hot-loop.
         self._next = tick+10
@@ -153,26 +175,44 @@ class IdleGuideCache:
                 raise ValueError('cache refresh cancelled')
 
         def work():
+            cache = None
+            pause = ''
             try:
                 from .live_loader import _default_client
                 if not profile:
                     raise ValueError('invalid profile')
+                cache = GuideDiskCache(profile, days, storage_mode=storage_mode)
                 client = (self._factory(config) if self._factory else
-                          _default_client(config, guide_preset=guide_preset))
-                scope, block = refresh_one(GuideDiskCache(profile,days),config,
-                    client,now,interval=interval,check=check)
+                          _default_client(config, guide_preset=guide_preset, check=check))
+                progress = size = None
+                if fill_catalog is None:
+                    _, block = refresh_one(cache, config, client, now, interval=interval, check=check)
+                else:
+                    version, channels = fill_catalog
+                    catalog = version, frozenset(c.key for c in channels)
+                    block, progress, size = fill_next(cache, config, catalog, client, now,
+                                                     interval, guide_preset, owner, check)
             except Exception as exc:
+                pause = exc.reason if isinstance(exc, StoragePaused) else ''
                 if not stop.is_set():
                     size = exc.guide_size if isinstance(exc, MetadataError) else None
                     self._size_failure = (config, guide_preset, size)
-                    self.status = 'unavailable'
+                    self.status = 'storage_paused' if pause else 'unavailable'
                     self._next = tick+300
             else:
                 if not stop.is_set():
-                    self._size_failure = None
+                    self._size_failure = (config, guide_preset, size) if size is not None else None
+                    self.fill_progress = progress
                     self.status = 'warming' if block is not None else 'current'
-                    if block is None:
+                    if block is None and (progress is None or progress.pending == 0):
                         self._next = tick+300
+            if cache is not None and not stop.is_set():
+                try:
+                    report = cache.storage_status(pause)
+                except (OSError, ValueError):
+                    return
+                if not stop.is_set():
+                    self._storage_report = (config, profile, storage_mode, report)
 
         self._thread = Thread(target=work,name='channels-guide-archive',daemon=True)
         self._thread.start()

@@ -9,6 +9,7 @@ from .artwork_refs import cache_poster_reference
 from .guide_disk_cache import BLOCK, MAX_DAYS, MAX_ROWS, GuideDiskCache, browse_until, cache_scope
 from .guide_delivery import GuideDelivery
 from .guide_limits import COMPACT_SLOTS, SLOT
+from .guide_storage_budget import StoragePaused
 from .metadata_models import GuideChannelLookup, GuideWindowCoverage, merge_guide_duplicate, public_channels
 from .normalization import DataState
 from .models import Event
@@ -29,6 +30,7 @@ class ArchiveSource:
     now: int
     days: int = MAX_DAYS
     cache_only: bool = False
+    storage_mode: str = 'auto'
 
 
 @dataclass(frozen=True)
@@ -62,9 +64,13 @@ def read_page(config, source, start, check, *, delivery=None):
     if not keys:
         return None
     scope = cache_scope(config, {'identity_verified': True, 'version': source.version}, keys.values())
-    cache = GuideDiskCache(source.profile,source.days)
+    cache = GuideDiskCache(source.profile, source.days, storage_mode=source.storage_mode)
     observed = [] if delivery is not None else None
     rows = cache.page(scope, start, stop, source.now, check, include_art=True, delivery=observed)
+    if rows is None and start % SLOT == 0:
+        stop = min(stop, start + COMPACT_SLOTS * SLOT)
+        rows = cache.page(scope, start, stop, source.now, check, include_art=True,
+                          delivery=observed, fill_slots=True)
     if rows is None:
         return None
     events=[]
@@ -260,10 +266,15 @@ def fill_page(config, source, start, make_client, check, *, delivery=None):
         return result[0] if result is not None else None
     from .guide_cache_refresh import refresh_one
     end = min(start+BLOCK,browse_until(source.now,source.days))
-    cache = GuideDiskCache(source.profile,source.days)
+    cache = GuideDiskCache(source.profile, source.days, storage_mode=source.storage_mode)
     if start>=end:
         return None
-    for block in range(start-start%BLOCK,end,BLOCK):
-        check()
-        refresh_one(cache,config,make_client(config),source.now,check=check,preferred=block)
+    try:
+        for block in range(start-start%BLOCK,end,BLOCK):
+            check()
+            refresh_one(cache,config,make_client(config),source.now,check=check,preferred=block)
+    except StoragePaused:
+        # A cache miss can still use the bounded, browse-only live preview.
+        result = compact_preview(config, source, start, make_client(config), check, delivery=delivery)
+        return result[0] if result is not None else None
     return read_page(config,source,start,check,delivery=delivery)

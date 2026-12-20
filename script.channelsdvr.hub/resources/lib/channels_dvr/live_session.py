@@ -18,6 +18,7 @@ from .cache import CacheView, SnapshotCache
 from .guide_job_flags import Flags, NO_FLAGS
 from .guide_delivery import GuideDelivery
 from .guide_projection import ChannelProjection
+from .guide_watch import WatchCatalog
 from .guide_limits import DAY_SLOTS, DAY_SECONDS, valid_slots
 from .guide_index import IndexInput, IndexProduct, matches_input
 from .metadata_http import _CODES
@@ -148,6 +149,7 @@ class LiveDataSession:
         self.read_details = ''
         self._snapshot_warning_codes: tuple[str, ...] = ()
         self._channel_projection = ChannelProjection(strings)
+        self._guide_watch_catalog: WatchCatalog | None = None
         self._incarnation = object()
         self._catalog_epoch = object()
         self._index_ticket = object()
@@ -304,6 +306,9 @@ class LiveDataSession:
                 or not all(_integer(t) for t in snapshot.horizon)
                 or snapshot.horizon != self._horizon or not _integer(snapshot.fetched_at)):
             return False
+        self._guide_watch_catalog = (WatchCatalog(snapshot, self.strings)
+                                     if snapshot is not None and self._positive(snapshot.channels)
+                                     and snapshot.channels.items else None)
         if snapshot is not None:
             # Current read diagnostics are independent of positive cache admission.
             codes = tuple(code for batch in (snapshot.channels, snapshot.events,
@@ -586,6 +591,11 @@ class LiveDataSession:
         hidden = hidden if type(hidden) is int and hidden >= 0 else None
         return view.items, hidden, (self._loading or view.stale or view.state not in _SUCCESS)
 
+    def guide_watch_catalog(self) -> WatchCatalog | None:
+        catalog = self._guide_watch_catalog
+        if not self._closed and catalog is not None and 0 <= self._clock() - catalog.fetched_at < self._ttl:
+            return catalog
+
     def summary_health(self, name: str) -> tuple[bool, bool]:
         """Read-only (stale, failed) sidecar for independently loaded summaries.
 
@@ -698,6 +708,7 @@ class LiveDataSession:
 
     def close(self) -> None:
         self._closed = True
+        self._guide_watch_catalog = None
         self._loading = False
         self.artwork = ArtInventory()
         self._media_art.clear()

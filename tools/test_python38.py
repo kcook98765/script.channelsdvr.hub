@@ -13,6 +13,8 @@ ROOT = Path(__file__).resolve().parents[1]
 ADDON = ROOT / 'script.channelsdvr.hub'
 LIB = ADDON / 'resources' / 'lib'
 TESTS = (
+    'test_guide_fill',
+    'test_guide_slot_fill',
     'test_kodi_compat',
     'test_matrix_guide_recording',
     'test_stock_guide_recording',
@@ -24,8 +26,19 @@ TESTS = (
     'test_recordings_setup',
     'test_display_text',
     'test_navigation.NavigationTests.test_kodi_entry_keeps_cold_recordings_when_guide_is_incomplete',
+    'test_navigation.NavigationTests.test_post_31_cold_preview_navigation_and_positive_recovery',
+    'test_navigation.NavigationTests.test_incomplete_guide_watch_explicit_source_and_two_reads_with_review',
+    'test_navigation.NavigationTests.test_incomplete_guide_watch_revokes_source_choice_on_changed_scope',
+    'test_navigation.NavigationTests.test_incomplete_guide_watch_uses_single_explicit_source_filter',
+    'test_navigation.NavigationTests.test_watch_retains_selected_channel_during_a_foreground_guide_refresh',
+    'test_guide_day_cache.DailyGuideTests.test_staged_preload_holds_result_for_live_watch_then_resumes',
+    'test_metadata_http.MetadataHttpTests.test_cache_cancellation_closes_in_flight_guide_body_before_more_reads_or_decode',
     'test_navigation.NavigationTests.test_direct_file_fallback_notifies_once_without_losing_fullscreen_return_focus',
     'test_navigation.NavigationTests.test_fullscreen_live_return_restores_watch_pane_on_same_airing',
+    'test_navigation.NavigationTests.test_default_watch_does_not_need_confirmation_sdk_and_uses_fresh_attempt_once',
+    'test_navigation.NavigationTests.test_live_watch_revokes_authority_on_second_read_input_or_developer_setting_change',
+    'test_navigation.NavigationTests.test_matrix_watch_uses_exact_review_and_preserves_provider_and_dispatch_guards',
+    'test_navigation.NavigationTests.test_guide_pane_player_settings_opens_fixed_native_window_and_restores_focus_on_back',
     'test_navigation.NavigationTests.test_grouped_guide_watch_rechecks_scoped_export_before_one_native_send',
     'test_navigation.NavigationTests.test_watch_validates_hls_player_only_for_hls',
     'test_navigation.NavigationTests.test_recording_play_ignores_live_player_and_oldest_preferences',

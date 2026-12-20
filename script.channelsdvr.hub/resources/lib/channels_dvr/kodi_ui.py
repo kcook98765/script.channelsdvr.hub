@@ -187,7 +187,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
             return False
 
     def _owns_playback_foreground(self) -> bool:
-        """An unrelated native modal can cover Hub without changing its base ID."""
+        """Require the Hub and no native modal."""
         self._dispatcher.assert_owner()
         try:
             if self._closed or not self._owns_input():
@@ -359,7 +359,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
                    'hub_header_clock', 'hub_header_temperature', 'guide_match_sources', 'show_sync_progress', *WRITE_KEYS)
         if key not in (*toggles, 'server_origin', 'server_expected_version', 'recording_playback_method', 'live_stream_format',
                        'live_hls_player', 'recordings_root', 'dashboard_refresh_minutes', 'guide_refresh_hours', 'guide_cache_days',
-                       'guide_response_limit', 'guide_channel_order',
+                       'guide_response_limit', 'guide_channel_order', 'guide_cache_storage',
                        'hub_startup_view', 'hub_channel_preferences', 'hub_theme', 'hub_guide_source', 'hub_guide_origin_labels'):
             raise ValueError("Unknown owned setting")
         if self._addon is None:
@@ -375,6 +375,9 @@ class ChannelsWindow(xbmcgui.WindowXML):
     def _kodi_major(self):
         self._dispatcher.assert_owner()
         return live_inputstreams.kodi_major(getattr(xbmc, 'executeJSONRPC', None))
+
+    def _activate_kodi_player_settings(self):
+        xbmc.executebuiltin('ActivateWindow(playersettings)', True)
 
     def _setup_inputstream(self, gui, addon_id):
         self._dispatcher.assert_owner()
@@ -889,6 +892,8 @@ class ChannelsWindow(xbmcgui.WindowXML):
         return selected
 
     def _details(self, allow_search_action: bool = True, *, origin=100) -> None:
+        if self.view == 'Guide' and self._guide_runtime.preview_display:
+            return  # The pane already shows the preview.
         if self.view == 'Dashboard':
             return
         if self.view == 'Settings':

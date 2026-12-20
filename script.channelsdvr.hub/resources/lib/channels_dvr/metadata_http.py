@@ -184,7 +184,7 @@ class ChannelsMetadataClient:
     def __init__(self, origin: str, *, namespace: str, expected_version: str,
                  timeout: float = 5, max_bytes: int = 4194304,
                  request_budget: int = 24, opener: _Opener | None = None,
-                 guide_max_bytes: int | None = None) -> None:
+                 guide_max_bytes: int | None = None, check=lambda: None) -> None:
         self._origin = _origin(origin)
         if (not isinstance(namespace, str)
                 or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", namespace)
@@ -202,6 +202,7 @@ class ChannelsMetadataClient:
         self._timeout = float(timeout)
         self._max_bytes = max_bytes
         self._guide_max_bytes = guide_max_bytes
+        self._check = check
         self.guide_size: GuideSizeRejection | None = None
         self._remaining = request_budget
         self._verified = False
@@ -296,6 +297,7 @@ class ChannelsMetadataClient:
         guide_limit = self._guide_max_bytes if operation == "guide_window" else None
         limit = guide_limit or self._max_bytes
         try:
+            self._check()
             response = self._opener.open(request, timeout=self._timeout)
             status = response.status
             if time.monotonic() >= deadline:
@@ -332,6 +334,7 @@ class ChannelsMetadataClient:
             read1 = response.read1
             chunks: list[bytes] = []
             while True:
+                self._check()
                 if time.monotonic() >= deadline:
                     raise MetadataError("response_timeout", status)
                 amount = min(65536, limit + 1 - size)
@@ -348,6 +351,7 @@ class ChannelsMetadataClient:
                 if not chunk:
                     break
                 chunks.append(chunk)
+            self._check()
             if guide_limit is not None and advertised is not None and size != advertised:
                 raise MetadataError("network_error", status)
             body = b"".join(chunks)

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.10 Alpha
+
+- Fill the saved Guide in half-hour slots while Hub is open. Keep completed slots across restarts and retry eligible gaps on a paced schedule. Guide progress can be hidden while coverage warnings remain visible.
+- Keep **Watch** available on saved or incomplete Guide pages when the exact channel and source can be checked. Choose a source when several carry the channel. Use **Refresh listings** to restore recording actions once current listings and jobs are verified.
+- Set a per-profile saved Guide storage target. Hub keeps usable saved listings when the target is reduced.
+- Open Kodi’s native Player settings from the Guide programme menu. **Watch** starts the normal live playback flow, with a separate No-first review when Developer Tools is enabled.
+
 ## 0.4.9 Alpha
 
 - Refresh an empty cached Now slot from the DVR and distinguish pending, missing, and empty Guide listings.

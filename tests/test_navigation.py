@@ -446,7 +446,7 @@ class NavigationTests(unittest.TestCase):
             with self.subTest(destination=destination):
                 client = FakeClient()
                 client.namespace = config.namespace
-                client.windows = [[guide('temporarily-unlisted', start=int(time()))]]
+                client.windows = [[guide('temporarily-unlisted', start=int(time()))], [], [], []]
                 client.pages = [page(file_row('cold-file'), total=1)]
                 opened = []
                 deadline = monotonic() + 4
@@ -460,6 +460,112 @@ class NavigationTests(unittest.TestCase):
                     runpy.run_path(str(ADDON / 'default.py'), run_name='__main__')
                 self.dialog.textviewer.assert_called_once()
                 self.assertEqual(opened[0].native_close, 1)
+
+    def test_post_31_cold_preview_navigation_and_positive_recovery(self):
+        from guide_fill_fixture import FillFixture, SLOT, START, VALID_FIRST, VISIBLE
+        from channels_dvr.ui_navigation import more_entries
+
+        config = DevelopmentConfig.from_address('192.0.2.10')
+        client = FillFixture(config.namespace)
+        addon = SimpleNamespace(getAddonInfo=lambda _: str(ADDON),
+                               getSettingString=lambda key: config.origin if key == 'server_origin' else '',
+                               getSettingBool=lambda key: key in ('development_metadata_enabled',
+                                                                 'dvr_allow_record_create'))
+        opened = []
+        case = self
+        phase = 0
+        deadline = monotonic() + 10
+        saved = {}
+
+        class EntryWindow(self.adapter.ChannelsWindow):
+            utc_now = staticmethod(lambda: START)
+
+            def show(window):
+                opened.append(window)
+                case.front = 13017
+                window._metadata_loader._client_factory = lambda _: client
+                window._guide_runtime._disk_cache.tick = Mock()
+                window._dashboard_ui.worker.request = case.forbidden('Dashboard transport')
+                window._recording_ui.request = case.forbidden('recording mutation')
+                window._playback_ui.request = case.forbidden('unsolicited playback')
+                window.onInit()
+
+        def drive(_wait):
+            nonlocal phase
+            self.w, = opened
+            w = self.w
+            session, runtime = w._live_session, w._guide_runtime
+            self.assertLess(monotonic(), deadline, f'Guide phase {phase}')
+            if (session is None or not session.read_details or session.loading or runtime.context
+                    or runtime._request or runtime.result):
+                sleep(.005)
+                return False
+            if phase == 0:
+                self.assertEqual(w.view, 'Guide')
+                self.assertTrue(runtime.preview_display and runtime.ready)
+                self.assertEqual(len(w.guide.channels), VISIBLE)
+                self.assertEqual(len(w.guide.current_product.events), VALID_FIRST + 6)
+                self.assertEqual(w.controls[114].properties['setLabel'], (w.t('guide_cold_preview'),))
+                self.assertEqual((w.repository.channels, w.repository.events), ((), ()))
+                self.assertIsNone(session.guide_origin)
+                self.assertIsNone(session.actual_version)
+                self.assertFalse(session.guide().can_browse)
+                self.assertEqual(w.getFocusId(), CONTENT)
+                self.assertEqual(w.controls[TITLE].properties['setLabel'], ('Fixture listing 1 at slot 0',))
+                self.action(DOWN)
+                self.assertEqual(w.controls[TITLE].properties['setLabel'], ('Fixture listing 2 at slot 0',))
+                self.action(RIGHT)
+                self.assertEqual(w.guide.selection.anchor, START + SLOT)
+                self.assertEqual(w.controls[TITLE].properties['setLabel'], ('Fixture listing 2 at slot 1',))
+                self.click(CONTENT)
+                self.assertEqual(w._chrome.guide_region, 'pane')
+                self.assertIsNone(w.selected_indexed_event())
+                self.assertIn(GUIDE_WATCH, w._chrome.available())
+                watch = w._playback_ui.selection(rebind=False)
+                self.assertEqual(watch.identity, w.guide.selection.channel)
+                self.assertEqual(watch.title, '2 Fixture channel 2')
+                self.assertTrue(watch.require_source)
+                self.assertNotIn(GUIDE_RECORD, w._chrome.available())
+                self.assertNotIn('guide.manual_timer', dict(more_entries(w)))
+                self.dialog.ok.assert_not_called()
+                self.dialog.notification.assert_not_called()
+                self.action(NAV_BACK)
+                client.incomplete = False
+                w._request_live(START)
+            elif phase == 1:
+                self.assertTrue(runtime.ready)
+                self.assertFalse(runtime.preview_display)
+                self.assertIsNotNone(session.guide_origin)
+                self.assertIsNotNone(w.selected_indexed_event())
+                self.assertIsNotNone(w._playback_ui.selection(rebind=False))
+                w.guide.jump(START + SLOT)
+                self.assertTrue(w._recording_ui.pane_action().enabled)
+                saved['product'], saved['events'] = w.guide.current_product, w.repository.events
+                saved['time'] = session.guide().updated_at
+                client.incomplete = True
+                w._request_live(START)
+            else:
+                self.assertIs(w.guide.current_product, saved['product'])
+                self.assertIs(w.repository.events, saved['events'])
+                self.assertEqual(session.guide().updated_at, saved['time'])
+                self.assertTrue(session.guide().stale)
+                self.assertEqual(session.guide().state, DataState.PARTIAL)
+                self.assertFalse(runtime.preview_display)
+                self.assertTrue(w._playback_ui.selection(rebind=False).require_source)
+                self.assertIsNone(w.selected_indexed_event())
+                self.assertEqual(len(client.requested_windows), 12)
+                return True
+            phase += 1
+            return False
+
+        monitor = SimpleNamespace(abortRequested=lambda: False, waitForAbort=drive)
+        with patch.object(self.adapter, 'ChannelsWindow', EntryWindow), \
+                patch.object(self.adapter.xbmc, 'Monitor', return_value=monitor, create=True), \
+                patch.dict(sys.modules, {'xbmcaddon': SimpleNamespace(Addon=lambda _: addon),
+                                         'channels_dvr.kodi_ui': self.adapter}), \
+                patch.object(sys, 'path', sys.path.copy()), \
+                patch.object(sys, 'argv', ['default.py', 'Guide']):
+            runpy.run_path(str(ADDON / 'default.py'), run_name='__main__')
 
     def test_kodi_entry_guide_response_presets_on_large_lineup(self):
         from channels_dvr.guide_response_ui import diagnostic
@@ -1737,6 +1843,150 @@ class NavigationTests(unittest.TestCase):
                                  'Xfinity 98335') for ident, name in (('lineup-a', 'First'), ('lineup-b', 'Second')))
         return w, publish, stations
 
+    def incomplete_watch_fixture(self, *, developer=False):
+        prefs = {'server_origin': '192.0.2.10', 'ShowDeveloperTools': developer,
+                 'dvr_allow_record_create': True, 'dvr_allow_pass_create': True}
+        self.w, publish, stations = self.source_filter_window(prefs, group_numbers=True)
+        w = self.w
+        publish(stations)
+        publish(stations, event_state=DataState.PARTIAL)
+        runtime = w._guide_runtime
+        self.assertFalse(runtime.ready)
+        runtime._disk_cache.cancel = Mock()
+        self.assertIsNone(w.selected_indexed_event())
+        self.assertIsNone(w._recording_ui.preview._selection())
+        self.assertIsNone(w._series_selection())
+        worker = Mock(submit=Mock(return_value=True), poll=Mock(return_value=None))
+        sent = []
+
+        def handoff(descriptor, *, admit, windowed):
+            self.assertTrue(admit())
+            self.assertFalse(admit())
+            sent.append(descriptor)
+            return True
+
+        player = Mock(handoff=Mock(side_effect=handoff), poll=Mock(return_value=()))
+        w._playback_ui = PlaybackUI(w, worker_factory=lambda binding: worker,
+                                   player_factory=lambda assert_owner: player, clock=lambda: 10.0)
+        w._chrome.show_guide_region('pane', GUIDE_WATCH)
+        self.assertNotIn(GUIDE_RECORD, w._chrome.available())
+        self.assertEqual(w._chrome.capture(GUIDE_WATCH).command, 'playback.play')
+        worker.submit.assert_not_called()
+        return prefs, stations, worker, sent
+
+    def test_incomplete_guide_watch_explicit_source_and_two_reads_with_review(self):
+        _, stations, worker, sent = self.incomplete_watch_fixture(developer=True)
+        w = self.w
+        runtime = w._guide_runtime
+        self.dialog.select.return_value = 0
+        self.click(GUIDE_WATCH)
+        worker.submit.assert_not_called()
+        self.assertEqual(self.dialog.select.call_args.kwargs['preselect'], 0)
+        self.dialog.select.return_value = 2
+        self.dialog.yesno.return_value = True
+        self.click(GUIDE_WATCH)
+        runtime._disk_cache.cancel.assert_called()
+        scope = LiveProviderScope(w._development_config.expected_version, stations[1].key.source_id)
+        first = self.prepare_playback_result(worker, source_pinned=True, live_scope=scope)
+        self.assertEqual(first.selection.identity, stations[1].key)
+        self.assertEqual(first.selection.title, '1 Second')
+        self.assertEqual(first.selection.expected_live_group, frozenset(c.key for c in stations))
+        self.assertTrue(first.selection.require_source)
+        w.process_pending()
+        self.dialog.yesno.assert_called_once()
+        self.assertEqual(self.dialog.yesno.call_args.kwargs['defaultbutton'], self.gui.DLG_YESNO_NO_BTN)
+        self.assertEqual(worker.submit.call_count, 2)
+        second = self.prepare_playback_result(worker, source_pinned=True, live_scope=scope)
+        self.assertNotEqual(first.attempt, second.attempt)
+        self.assertEqual(sent, [])
+        w.process_pending()
+        w.process_pending()
+        self.assertEqual(sent, [second])
+        self.assertIsNone(w.selected_indexed_event())
+
+    def test_incomplete_guide_watch_revokes_source_choice_on_changed_scope(self):
+        for change in ('connection', 'source', 'row', 'stale', 'raw', 'foreground'):
+            with self.subTest(change=change):
+                self.front = 10000
+                prefs, stations, worker, sent = self.incomplete_watch_fixture()
+                w = self.w
+
+                def choose(*args, **kwargs):
+                    if change == 'connection':
+                        prefs['server_origin'] = '192.0.2.11'
+                    elif change == 'source':
+                        prefs[GUIDE_SOURCE] = saved_guide_source('', w._development_config,
+                                                               (stations[0].key.namespace, stations[0].key.source_id))
+                    elif change == 'row':
+                        w.guide.jump(w.guide.selection.anchor + 1800)
+                    elif change == 'stale':
+                        w._live_session._clock = lambda: w.utc_now() + 301
+                    elif change == 'raw':
+                        self.post_action(self.gui.ACTION_SELECT_ITEM)
+                    else:
+                        self.front = 10030
+                    # Reentrant owner poll cannot publish a choice or tune.
+                    w.process_pending()
+                    return 2
+
+                self.dialog.select.side_effect = choose
+                self.click(GUIDE_WATCH)
+                w.process_pending()
+                worker.submit.assert_not_called()
+                self.assertEqual(sent, [])
+
+    def test_incomplete_guide_watch_uses_single_explicit_source_filter(self):
+        _, stations, worker, sent = self.incomplete_watch_fixture()
+        w = self.w
+        key = stations[1].key
+        w.guide.set_source_filter((key.namespace, key.source_id))
+        runtime = w._guide_runtime
+        receipt = MetadataSubmission(1, 1, w._live_session.incarnation, object(), 0)
+        runtime.context = runtime._context(receipt)
+        runtime.context.archive = object()
+        w._metadata_loader.cancel_index = Mock()
+        w.render()
+        self.click(GUIDE_WATCH)
+        w._metadata_loader.cancel_index.assert_called_once_with(receipt.ticket)
+        worker.submit.assert_called_once()
+        selection = worker.submit.call_args.args[0]
+        self.assertEqual(selection.identity, key)
+        self.assertTrue(selection.require_source)
+        self.assertIsNone(selection.expected_live_group)
+        self.dialog.select.assert_not_called()
+        self.assertEqual(sent, [])
+
+    def test_watch_retains_selected_channel_during_a_foreground_guide_refresh(self):
+        _, stations, worker, sent = self.incomplete_watch_fixture()
+        w = self.w
+        session, runtime = w._live_session, w._guide_runtime
+        self.action(NAV_BACK)
+        key = stations[1].key
+        w.guide.set_source_filter((key.namespace, key.source_id))
+        generation = session._generation+1
+        start = w.guide.repository.horizon[0]
+        ticket = object()
+        session.begin(generation, start, index_ticket=ticket)
+        receipt = MetadataSubmission(generation, generation, session.incarnation, ticket, 0)
+        runtime.context = runtime._context(receipt)
+        w.render()
+        self.assertTrue(session.loading)
+        self.click(CONTENT)
+        self.assertEqual(w.getFocusId(), GUIDE_WATCH)
+        self.assertNotIn(GUIDE_RECORD, w._chrome.available())
+        self.click(GUIDE_WATCH)
+        self.assertEqual(worker.submit.call_args.args[0].identity, key)
+        runtime.result = result = IndexedLoadResult(generation, start, 4, None, None, 0)
+        self.assertFalse(runtime._consume())
+        self.assertIs(runtime.result, result)
+        scope = LiveProviderScope(w._development_config.expected_version, key.source_id)
+        self.prepare_playback_result(worker, source_pinned=True, live_scope=scope)
+        w.process_pending()
+        second = self.prepare_playback_result(worker, source_pinned=True, live_scope=scope)
+        w.process_pending()
+        self.assertEqual(sent, [second])
+        self.assertIsNone(w.selected_indexed_event())
+
     def test_grouped_guide_watch_rechecks_scoped_export_before_one_native_send(self):
         from guide_parity_fixture import SOURCE_A, SOURCE_B
         from channels_dvr.playback_http import PlaybackMetadataClient
@@ -1744,6 +1994,9 @@ class NavigationTests(unittest.TestCase):
         from test_native_playback import LivePlaylistFixture
 
         for stream_choice, answer, state, gap, mutation, inputstream, kodi_major in (
+                ('ts', True, 'handoff', False, 'direct', None, None),
+                ('ts', True, 'handoff', False, 'direct', 'missing', None),
+                ('hls', True, 'adaptive_unavailable', False, 'direct', 'missing', 21),
                 ('ts', False, 'cancelled', False, None, None, None),
                 ('ts', True, 'handoff', False, None, None, None),
                 ('ts', True, 'handoff', False, 'oldest_on', None, None),
@@ -1795,7 +2048,8 @@ class NavigationTests(unittest.TestCase):
                 stream_format, _, hls_player = stream_choice.partition(':')
                 hls = stream_format == 'hls'
                 adaptive = hls and not hls_player
-                prefs = {'server_origin': '192.0.2.10'}
+                developer = mutation != 'direct'
+                prefs = {'server_origin': '192.0.2.10', 'ShowDeveloperTools': developer}
                 if hls:
                     prefs['live_stream_format'] = stream_format
                 if hls_player:
@@ -1813,6 +2067,8 @@ class NavigationTests(unittest.TestCase):
                 self.addCleanup(w.shutdown)
                 addon_id = 'inputstream.adaptive' if hls else 'inputstream.ffmpegdirect'
                 addon = {'status': 'enabled' if hls else inputstream, 'major': kodi_major}
+                if mutation == 'direct' and hls:
+                    addon['status'] = inputstream
                 if mutation in ('adaptive_missing', 'adaptive_disabled', 'adaptive_unknown'):
                     addon['status'] = mutation.partition('_')[2]
 
@@ -1915,6 +2171,9 @@ class NavigationTests(unittest.TestCase):
                     spec.loader.exec_module(native)
 
                 def make_client(config, cancelled):
+                    if mutation == 'direct' and reader.call_count == 2:
+                        fixture.scoped_body = fixture.scoped_body.replace(fixture.media(SOURCE_B).encode(),
+                                                                        rechecked_url.encode())
                     if ((mutation == 'oldest_in_prepare' and reader.call_count == 1)
                             or (mutation == 'oldest_in_recheck' and reader.call_count == 2)):
                         prefs['live_hls_start_oldest'] = True
@@ -1943,11 +2202,18 @@ class NavigationTests(unittest.TestCase):
 
                 def review(_, body, *, defaultbutton):
                     self.assertEqual(defaultbutton, self.gui.DLG_YESNO_NO_BTN)
-                    self.assertIn(f'Fixture {SOURCE_B}', body)
-                    self.assertIn(format_label, body)
+                    self.assertTrue(body.startswith(fixture.number))
+                    self.assertIn(w.t('play_source_pin'), body)
+                    self.assertEqual(len(body.splitlines()), 3)
+                    self.assertNotIn(fixture.media(SOURCE_B), body)
+                    self.assertNotIn(target.source_id, body)
+                    self.assertIn('HLS' if hls else 'MPEG-TS', body)
                     self.assertEqual(fixture.paths, prepared)
                     send.assert_not_called()
-                    self.assertIn(w.t(expected_mode), body)
+                    review_mode = {'adaptive_mode': 'hls_player_adaptive',
+                                   'adaptive_mode_oldest': 'adaptive_mode_oldest_short',
+                                   'timeshift_fallback_mode': 'timeshift_standard'}.get(expected_mode, expected_mode)
+                    self.assertIn(w.t(review_mode), body)
                     if not adaptive:
                         self.assertNotIn('oldest', body)
                         self.assertNotIn('start near live', body)
@@ -2021,7 +2287,7 @@ class NavigationTests(unittest.TestCase):
                 confirmation = state != 'adaptive_unavailable' and mutation not in (
                     'decline_fallback', 'availability_in_fallback', 'oldest_in_prepare', 'player_in_prepare',
                     'source_in_prepare')
-                self.assertEqual(self.dialog.yesno.call_count, int(confirmation))
+                self.assertEqual(self.dialog.yesno.call_count, int(confirmation and developer))
                 rechecks = confirmation and answer and mutation not in (
                     'setting_in_review', 'timeshift_in_review', 'availability_in_review', 'player_in_review')
                 rechecks = rechecks and not (adaptive and mutation == 'oldest_in_review')
@@ -2034,7 +2300,8 @@ class NavigationTests(unittest.TestCase):
                 if hls_player:
                     self.assertNotIn(fixture.scoped_export.replace('format=hls', 'format=ts'), fixture.paths)
                 if state == 'adaptive_unavailable':
-                    self.assertIn(w.t(mutation), self.dialog.ok.call_args.args[1])
+                    self.assertIn(w.t('adaptive_missing' if mutation == 'direct' else mutation),
+                                  self.dialog.ok.call_args.args[1])
                     self.assertIn(w.t('adaptive_watch_help'), self.dialog.ok.call_args.args[1])
                     self.assertNotIn('private malformed', str(self.dialog.ok.mock_calls))
                 if mutation in ('availability_in_review', 'availability_in_fallback',
@@ -2064,7 +2331,7 @@ class NavigationTests(unittest.TestCase):
                                          'inputstream.ffmpegdirect.stream_mode': 'timeshift'})
                     self.assertEqual(props, expected)
                     diag = w._playback_ui.diagnostic_text()
-                    self.assertIn('Live preflight: Verified after confirmation', diag)
+                    self.assertIn('Live preflight: Fresh live metadata verified', diag)
                     self.assertIn(f'Live TV stream format: {format_label}', diag)
                     self.assertIn(w.t(expected_mode), diag)
                     if not adaptive:
@@ -2086,7 +2353,7 @@ class NavigationTests(unittest.TestCase):
                     self.assertEqual(w._playback_ui._error_stage, 'channels')
                     self.assertEqual(fixture.paths, prepared + fixture.metadata_paths)
                     diag = w._playback_ui.diagnostic_text()
-                    self.assertIn('After confirmation · Channel catalog · Identity conflict', diag)
+                    self.assertIn('Pre-tune recheck · Channel catalog · Identity conflict', diag)
                     self.assertIn('Kodi handoff: Not attempted', diag)
                     self.assertNotIn(target.channel_id, diag)
                     send.assert_not_called()
@@ -2222,7 +2489,7 @@ class NavigationTests(unittest.TestCase):
         self.assertIs(w.guide.current_product, product)
         self.assertIs(w.guide.channels, rows)
         self.assertEqual(w.guide.bookmark(), before)
-        self.assertIsNone(w._playback_ui.selection(rebind=False))
+        self.assertTrue(w._playback_ui.selection(rebind=False).require_source)
         self.assertIsNone(w._recording_ui.preview._selection())
         publish(snapshot.channels.items, event_batch=snapshot.events, delivery=snapshot.guide_delivery)
         self.assertTrue(w._guide_runtime.ready)
@@ -2381,8 +2648,18 @@ class NavigationTests(unittest.TestCase):
         self.assertEqual(w.guide.channels, stations[:1])
         self.assertEqual(w.guide.selection.channel, stations[1].key)
         self.assertFalse(rt.selected())
-        self.assertIsNone(w._playback_ui.selection(rebind=False))
+        self.assertTrue(w._playback_ui.selection(rebind=False).require_source)
         with patch.object(rt, '_archive_source', return_value=archive):
+            w.render()
+            with patch.object(rt, 'refresh_cached_selection', return_value=True) as refresh:
+                self.click(CONTENT)
+                self.assertEqual(w._chrome.guide_region, 'pane')
+                self.assertEqual(w.getFocusId(), GUIDE_WATCH)
+                self.assertNotIn(GUIDE_RECORD, w._chrome.available())
+                refresh.assert_not_called()
+                self.assertTrue(execute_command(w, self.gui, 'guide.info'))
+                refresh.assert_called_once_with()
+            self.action(NAV_BACK)
             w.guide.jump(viewport+1800)
             self.assertIsNone(w.guide.selected_event())
             w.render()
@@ -3318,7 +3595,7 @@ class NavigationTests(unittest.TestCase):
         self.assertIsNone(w._chrome.capture(301))
         w._playback_ui.request.assert_not_called()
 
-    def playback_fixture(self, view='Recordings'):
+    def playback_fixture(self, view='Recordings', *, developer=False):
         self.seed()
         w = self.w
         data = w.data_session.recordings()
@@ -3328,7 +3605,8 @@ class NavigationTests(unittest.TestCase):
                                           guide=w.data_session.guide, jobs=w.data_session.jobs)
         w._development_config = config = SimpleNamespace(namespace='synthetic')
         w._saved_config = lambda: config
-        w._addon.getSettingBool = lambda key: key == 'development_metadata_enabled'
+        w._addon.getSettingBool = lambda key: (key == 'development_metadata_enabled'
+                                             or key == 'ShowDeveloperTools' and developer)
         w._dashboard_ui.poll = Mock(return_value=False)
         worker = Mock(submit=Mock(return_value=True), poll=Mock(return_value=None))
         start = Mock()
@@ -3365,8 +3643,8 @@ class NavigationTests(unittest.TestCase):
         worker.poll.return_value = PlaybackResult(selection, attempt, descriptor)
         return descriptor
 
-    def watch_live_fixture(self):
-        worker, player, start = self.playback_fixture('Guide')
+    def watch_live_fixture(self, *, developer=False):
+        worker, player, start = self.playback_fixture('Guide', developer=developer)
         self.click(CONTENT)
         self.assertEqual(self.w.getFocusId(), GUIDE_WATCH)
         self.click(GUIDE_WATCH)
@@ -3778,6 +4056,8 @@ class NavigationTests(unittest.TestCase):
             with self.subTest(raw=raw):
                 self.w = w = self.window()
                 worker, player, _ = self.guide_pane_fixture()
+                w._addon.getSettingBool = lambda key: key in ('development_metadata_enabled', 'ShowDeveloperTools')
+                w.render()
                 self.dialog.yesno.reset_mock()
                 self.dialog.yesno.return_value = True
                 w._playback_ui.request(self.gui)
@@ -3792,7 +4072,7 @@ class NavigationTests(unittest.TestCase):
                 player.handoff.assert_not_called()
 
     def test_watch_live_yes_does_not_survive_replaced_snapshot_with_same_airing(self):
-        worker, player, _ = self.watch_live_fixture()
+        worker, player, _ = self.watch_live_fixture(developer=True)
         w = self.w
         self.dialog.yesno.return_value = True
         self.prepare_playback_result(worker)
@@ -4020,7 +4300,7 @@ class NavigationTests(unittest.TestCase):
                 (True, self.gui.ACTION_MOUSE_LEFT_CLICK, False), (True, None, False), (True, None, True)):
             with self.subTest(confirm=confirm, mapped_during_modal=mapped_during_modal, replaced=replaced):
                 self.w = w = self.window()
-                worker, player, start = self.playback_fixture('Guide')
+                worker, player, start = self.playback_fixture('Guide', developer=True)
                 self.click(CONTENT)
                 self.dialog.yesno.reset_mock()
 
@@ -4063,8 +4343,51 @@ class NavigationTests(unittest.TestCase):
                     start.assert_called_once_with(second)
                     self.assertEqual(w._playback_ui.state, 'handoff')
 
+    def test_default_watch_does_not_need_confirmation_sdk_and_uses_fresh_attempt_once(self):
+        worker, player, start = self.watch_live_fixture()
+        w = self.w
+        with patch.object(self.gui, 'Dialog', side_effect=AssertionError('Unexpected live modal')) as dialog, \
+                patch.object(self.gui, 'DLG_YESNO_NO_BTN', None):
+            first = self.prepare_playback_result(worker)
+            w.process_pending()
+            worker.submit.assert_called_with(first.selection, unittest.mock.ANY)
+            self.assertEqual(worker.submit.call_count, 2)
+            w.process_pending()  # Replay the first metadata response.
+            player.handoff.assert_not_called()
+            second = self.prepare_playback_result(worker, prepared_at=10.5)
+            self.assertNotEqual(first.attempt, second.attempt)
+            w._playback_ui._clock = lambda: 10.5
+            w.process_pending()
+            w.process_pending()  # Replay the second response as well.
+            player.handoff.assert_called_once()
+            start.assert_called_once_with(second)
+            dialog.assert_not_called()
+
+    def test_live_watch_revokes_authority_on_second_read_input_or_developer_setting_change(self):
+        for developer, phase in ((False, 'raw'), (False, 'preflight'), (True, 'recheck')):
+            with self.subTest(developer=developer, phase=phase):
+                self.w = w = self.window()
+                worker, player, _ = self.watch_live_fixture(developer=developer)
+                self.dialog.yesno.reset_mock()
+                self.dialog.yesno.return_value = True
+                self.prepare_playback_result(worker)
+                if phase != 'preflight':
+                    w.process_pending()
+                    self.assertEqual(worker.submit.call_count, 2)
+                    self.prepare_playback_result(worker)
+                if phase == 'raw':
+                    self.post_action(self.gui.ACTION_MOUSE_LEFT_CLICK)
+                else:
+                    w._addon.getSettingBool = lambda key: (key == 'development_metadata_enabled'
+                                                         or key == 'ShowDeveloperTools' and not developer)
+                w.process_pending()
+                self.assertEqual(w._playback_ui.state, 'selection_changed')
+                self.assertEqual(worker.submit.call_count, 1 if phase == 'preflight' else 2)
+                self.assertEqual(self.dialog.yesno.call_count, int(developer))
+                player.handoff.assert_not_called()
+
     def test_unrelated_modal_blocks_watch_live_consent_at_dialog_boundary(self):
-        worker, player, _ = self.watch_live_fixture()
+        worker, player, _ = self.watch_live_fixture(developer=True)
         w = self.w
         self.prepare_playback_result(worker)
 
@@ -4092,7 +4415,7 @@ class NavigationTests(unittest.TestCase):
         player.handoff.assert_not_called()
         worker.submit.assert_called_once()
         self.assertIn('Live playlist exceeded', self.dialog.ok.call_args.args[1])
-        self.assertIn('Before confirmation · Live playlist · Response limit exceeded',
+        self.assertIn('Initial check · Live playlist · Response limit exceeded',
                       self.w._playback_ui.diagnostic_text())
         self.assertNotIn('Fixture station', self.w._playback_ui.diagnostic_text())
 
@@ -4103,7 +4426,7 @@ class NavigationTests(unittest.TestCase):
         worker.poll.return_value = PlaybackResult(chosen, attempt, error='live_http', error_stage='channels',
                                                   http_status=503)
         w.process_pending()
-        self.assertIn('Before confirmation · Channel catalog · HTTP 503', self.dialog.ok.call_args.args[1])
+        self.assertIn('Initial check · Channel catalog · HTTP 503', self.dialog.ok.call_args.args[1])
         self.dialog.yesno.assert_not_called()
         player.handoff.assert_not_called()
         w._live_session.warning_details = lambda: ''
@@ -4113,12 +4436,12 @@ class NavigationTests(unittest.TestCase):
             self.settings_group('connection')
             self.click(self.hits('row')[('connection.status',)])
             body = viewer.call_args.args[2]
-            self.assertIn('Live preflight: Before confirmation · Channel catalog · HTTP 503', body)
+            self.assertIn('Live preflight: Initial check · Channel catalog · HTTP 503', body)
             self.assertIn('Kodi handoff: Not attempted', body)
             self.assertNotIn('Fixture station', body)
 
     def test_watch_live_reports_kodi_handoff_after_consent_and_fresh_metadata(self):
-        worker, player, start = self.watch_live_fixture()
+        worker, player, start = self.watch_live_fixture(developer=True)
         self.dialog.yesno.return_value = True
         self.prepare_playback_result(worker)
         self.w.process_pending()
@@ -4133,7 +4456,7 @@ class NavigationTests(unittest.TestCase):
         self.assertIn('Kodi handoff: Could not prepare the Kodi handoff', self.w._playback_ui.diagnostic_text())
 
     def test_watch_live_cannot_use_preflight_when_sdk_cannot_select_default_no(self):
-        worker, player, start = self.watch_live_fixture()
+        worker, player, start = self.watch_live_fixture(developer=True)
         self.prepare_playback_result(worker)
         with patch.object(self.gui, 'DLG_YESNO_NO_BTN', None):
             self.w.process_pending()
@@ -4154,7 +4477,7 @@ class NavigationTests(unittest.TestCase):
 
     def test_matrix_watch_uses_exact_review_and_preserves_provider_and_dispatch_guards(self):
         with self.matrix_confirmation(confirm := Mock(return_value=False)):
-            worker, player, start = self.watch_live_fixture()
+            worker, player, start = self.watch_live_fixture(developer=True)
             first = self.prepare_playback_result(worker)
             self.w.process_pending()
             worker.submit.assert_called_once()
@@ -4200,7 +4523,7 @@ class NavigationTests(unittest.TestCase):
                 self.assertEqual(self.w._playback_ui.state, state)
 
     def test_watch_live_rechecks_freshness_at_modal_entry(self):
-        worker, player, _ = self.watch_live_fixture()
+        worker, player, _ = self.watch_live_fixture(developer=True)
         now = [10.0]
         self.w._playback_ui._clock = lambda: now[0]
 
@@ -4219,7 +4542,7 @@ class NavigationTests(unittest.TestCase):
         for changed in ('label', 'build', 'pin'):
             with self.subTest(changed=changed):
                 self.w = self.window()
-                worker, player, _ = self.watch_live_fixture()
+                worker, player, _ = self.watch_live_fixture(developer=True)
                 self.dialog.yesno.return_value = True
                 self.dialog.yesno.reset_mock()
                 first = self.prepare_playback_result(worker)
@@ -4295,10 +4618,57 @@ class NavigationTests(unittest.TestCase):
         self.click(CONTENT)
         self.click(304)
         self.assertEqual(self.dialog.select.call_args.args[1], [w.t(key) for key in
-            ('now', 'date_time', 'collection', 'search_programmes', 'guide_top_navigation')])
+            ('now', 'date_time', 'collection', 'search_programmes', 'guide_top_navigation', 'kodi_player_settings')])
         self.assertEqual(w._route, Route('Search', 'Guide'))
         self.action(NAV_BACK)
         self.assertEqual((w._route, w.getFocusId()), (Route('Guide'), 304))
+
+    def test_guide_pane_player_settings_opens_fixed_native_window_and_restores_focus_on_back(self):
+        worker, player, _ = self.guide_pane_fixture()
+        w = self.w
+        hub_id = self.front
+        route, airing = w._route, w.guide.bookmark()
+        self.click(CONTENT)
+        self.dialog.select.side_effect = lambda _, labels: labels.index(w.t('kodi_player_settings'))
+
+        def activate(command, wait):
+            self.assertTrue(w._dispatcher.modal_active)
+            self.front = 10030
+
+        with patch.object(self.adapter.xbmc, 'executebuiltin', side_effect=activate, create=True) as builtin:
+            self.click(GUIDE_MORE)
+            builtin.assert_called_once_with('ActivateWindow(playersettings)', True)
+            self.assertFalse(w._owns_input())
+            self.action(NAV_BACK)  # A callback while Kodi owns the foreground cannot close Hub.
+            self.assertFalse(w._closed)
+
+        self.front = hub_id  # Kodi's native Back reactivates the same WindowXML.
+        w.focus_id = CONTENT
+        w.onInit()
+        w.process_pending()
+        self.assertEqual((w._route, w.guide.bookmark(), w.getFocusId()), (route, airing, GUIDE_MORE))
+        self.assertEqual(w.native_close, 0)
+        w._addon.setSettingBool.assert_not_called()
+        w._addon.setSettingString.assert_not_called()
+        w._addon.openSettings.assert_not_called()
+        worker.submit.assert_not_called()
+        player.handoff.assert_not_called()
+
+    def test_guide_player_settings_refuses_an_unrelated_native_modal(self):
+        self.guide_pane_fixture()
+        w = self.w
+        self.click(CONTENT)
+
+        def select(_, labels):
+            self.native_dialog = 12001
+            return labels.index(w.t('kodi_player_settings'))
+
+        self.dialog.select.side_effect = select
+        with patch.object(self.adapter.xbmc, 'executebuiltin', create=True) as builtin:
+            self.click(GUIDE_MORE)
+            builtin.assert_not_called()
+        self.assertEqual(w.view, 'Guide')
+        self.assertEqual(w.native_close, 0)
 
     def test_selecting_active_tab_does_not_discard_nested_back_context(self):
         self.search_fixture()
@@ -4895,7 +5265,7 @@ class NavigationTests(unittest.TestCase):
         w = self.w
         product = self.publish_search_guide(repo)
         self.connect_search_fixture(guide_product=product)
-        w._addon.getSettingBool = lambda key: key in ('development_metadata_enabled', 'guide_ok_watch_live')
+        w._addon.getSettingBool = lambda key: key in ('development_metadata_enabled', 'ShowDeveloperTools', 'guide_ok_watch_live')
         w._show_event_details = Mock()
         ui = w._playback_ui
         ui.request = type(ui).request.__get__(ui)

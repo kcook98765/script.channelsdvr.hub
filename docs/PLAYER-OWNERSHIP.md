@@ -6,7 +6,7 @@ worker, or native player and does not authorize the existing Play handoff.
 
 - `begin()` replaces the one tracked intent and withdraws prior control
   authority; it does not stop prior playback. `mark_sent()` records a dispatch
-  once, after the existing selection/source lease, live confirmation and fresh
+  once, after the existing selection/source lease, live authorization and fresh
   recheck, and one-use native admission. An async send is not an AV start.
 - After a send, only exact media **and** the independently verified session for
   that admission can establish `active`. Different media or a proved different
@@ -31,7 +31,7 @@ actual click callbacks (even stale targets) and every other action still do.
 This handles either callback order without pairing, timing, or reissuing a
 Play lease. None of the existing final handoff or live consent guards is removed.
 The owner rechecks the active Hub window, its modal fence, and Kodi's topmost
-modal before opening live confirmation, on return, and at final admission.
+modal before live authorization, after any required dialog, and at final admission.
 On Omega 21.3, `getCurrentWindowDialogId()` must return `WINDOW_INVALID` (9999);
 the base window can still be Hub when an unrelated modal covers it. A failed
 read blocks playback. This check does not change navigation or dialog focus
@@ -39,12 +39,12 @@ return. A raw-only click with no Hub command or sampled foreground change does
 not revoke Play. These point-in-time checks do not establish continuous
 foreground authority, infer a pointer target, or detect non-modal overlays.
 
-Live review requires a fresh descriptor (0–30 seconds in the same monotonic
-clock) at the dialog boundary. Only Yes on that exact display label and source
-scope can authorize a new read; the new build, advertised source and pin flag
-must match exactly, in addition to the existing input, selection and source
-lease. The first locator is not retained in consent. A logical scope is not
-server authentication, and no recheck establishes physical tuner capacity.
+Live authorization requires a fresh descriptor (0–30 seconds in the same
+monotonic clock). Explicit Watch authorizes the second read by default. With
+Developer Tools on, Yes on the review is also required. The second result
+must match the exact channel label, build, advertised source and pin flag,
+alongside the existing input, selection and source lease. Authorization
+carries no media locator. The DVR decides physical tuner availability.
 
 The script calls `Player.play` once, with `windowed=False` by default and
 `windowed=True` only when the native background preference is literally true.

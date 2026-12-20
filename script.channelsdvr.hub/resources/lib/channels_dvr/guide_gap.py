@@ -22,6 +22,8 @@ def slot_scope(window, data):
     runtime = window._guide_runtime
     if runtime.cached_display:
         return 'guide_slot_cached', 'guide_cached_gap_detail'
+    if getattr(runtime, 'preview_display', False) and runtime.ready:
+        return 'guide_cold_preview', 'guide_slot_coverage_unknown'
     if data.loading:
         return 'preparing_guide', 'guide_slot_preparing_detail'
     if runtime.error or runtime.guide_size is not None:

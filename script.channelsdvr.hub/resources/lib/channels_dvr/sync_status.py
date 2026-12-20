@@ -27,7 +27,23 @@ def guide_line(w):
     if label:
         return label
     warmer = getattr(w._guide_runtime, '_disk_cache', None)
+    progress = getattr(warmer, 'fill_progress', None)
+    if progress is not None and (progress.checked < progress.total or progress.pending):
+        return w.t('guide_fill_progress', checked=progress.checked, total=progress.total, pending=progress.pending)
     return w.t('sync_guide_cache') if getattr(warmer, 'active', False) else ''
+
+
+def guide_fill_warning(w):
+    if w._development_blocked is not None:
+        return ''
+    warmer = getattr(w._guide_runtime, '_disk_cache', None)
+    status = getattr(warmer, 'status', None)
+    if status in ('unavailable', 'storage_paused'):
+        return w.t('guide_fill_' + status)
+    progress = getattr(warmer, 'fill_progress', None)
+    if progress is not None and (progress.failed or progress.pending):
+        return w.t('guide_fill_gaps')
+    return ''
 
 
 def recordings_line(w, data):
@@ -60,7 +76,7 @@ def status_tick(w):
         from .guide_screen import guide_markers_due, paint_clock, paint_guide_notice
         paint_guide_notice(w, w._current_data())
         paint_clock(w)
-        if w._chrome.guide_record_changed() or guide_markers_due(w):
+        if w._chrome.guide_record_changed() or w._chrome.guide_watch_changed() or guide_markers_due(w):
             w.render()
     elif w.view == 'DVR':
         w._label(114, w._current_data().banner)

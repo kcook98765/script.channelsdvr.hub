@@ -332,6 +332,34 @@ class LivePlaylistFixture:
 
 
 class MetadataTransport(unittest.TestCase):
+    def test_incomplete_guide_exact_watch_revalidates_group_and_channel_before_export(self):
+        for changed in ('none', 'missing exact catalog key', 'missing exact device channel', 'new source', 'number'):
+            with self.subTest(changed=changed):
+                fixture = LivePlaylistFixture()
+                target = ChannelKey(NS, SOURCE_B, fixture.ids[SOURCE_B])
+                group = frozenset(ChannelKey(NS, source, ident) for source, ident in fixture.ids.items())
+                selected = replace(selection('live'), identity=target, require_source=True,
+                                   expected_live_number=fixture.number, expected_live_group=group)
+                if changed == 'missing exact catalog key':
+                    fixture.channels.pop()
+                elif changed == 'missing exact device channel':
+                    fixture.devices[1]['Channels'][0]['ID'] = 'different-id'
+                elif changed == 'new source':
+                    fixture.channels.append(dict(id='new-id', source_id='HDHR-extra', number=fixture.number))
+                elif changed == 'number':
+                    fixture.channels[1]['number'] = fixture.devices[1]['Channels'][0]['GuideNumber'] = '9.1'
+                client = PlaybackMetadataClient(CONFIG, opener=fixture)
+                if changed == 'none':
+                    descriptor = client.prepare(selected, 'fixture')
+                    self.assertEqual(descriptor.url, fixture.media(SOURCE_B))
+                    self.assertEqual(fixture.paths, fixture.metadata_paths + [fixture.scoped_export, '/status'])
+                else:
+                    with self.assertRaises(PlaybackError) as caught:
+                        client.prepare(selected, 'fixture')
+                    stage = 'devices' if changed == 'missing exact device channel' else 'channels'
+                    self.assertEqual(caught.exception.stage, stage)
+                    self.assertEqual(fixture.paths, fixture.metadata_paths)
+
     def test_grouped_live_uses_scoped_export_when_any_export_is_unpinned(self):
         for number_only in (False, True):
             with self.subTest(number_only=number_only):

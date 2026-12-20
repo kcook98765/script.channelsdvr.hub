@@ -451,6 +451,21 @@ class MetadataHttpTests(unittest.TestCase):
         self.error("request_budget", client.public_channels)
         self.assertEqual(len(opener.calls), 2)
 
+    def test_cache_cancellation_closes_in_flight_guide_body_before_more_reads_or_decode(self):
+        body = FakeResponse(b'[' + b' ' * 131072 + b']')
+
+        def check():
+            if body.position:
+                raise ValueError('warmer cancelled')
+
+        client, opener = self.client(body, check=check)
+        with patch("channels_dvr.metadata_http.json.loads", wraps=json.loads) as loads:
+            self.error('network_error', lambda: client.guide_window(1800, duration=1800))
+        loads.assert_not_called()
+        self.assertEqual(body.read_sizes, [65536])
+        self.assertEqual(len(opener.calls), 2)
+        self.assertTrue(body.closed)
+
     def test_slow_chunks_hit_deadline_before_eof_without_parsing_prefix(self) -> None:
         clock = FakeClock()
         response = SlowResponse(b"0" + b" " * 100, clock)

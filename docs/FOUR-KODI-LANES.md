@@ -45,8 +45,9 @@ Kodi 19–22. Those runs used Kodi’s standard player for both formats.
 
 For either HLS player, Hub reads the selected source’s official M3U export
 with `format=hls&codec=copy` and qualifies the advertised HLS master for that
-source. Watch shows the source and selected player, defaults to No, and
-rechecks the export and provider scope after confirmation. Kodi gets a single
+source. Watch rechecks the export and provider scope before tuning. Enabling
+Developer Tools adds a review with the source scope and selected player and
+defaults to No. Kodi gets a single
 handoff with MIME `application/vnd.apple.mpegurl` and `setContentLookup(False)`.
 [Channels export documentation](https://getchannels.com/docs/channels-dvr-server/how-to/export-channels/)
 

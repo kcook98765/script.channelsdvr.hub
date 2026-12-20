@@ -1,0 +1,201 @@
+"""Durable half-hour observations in the existing budgeted Guide database."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from .guide_disk_cache import BLOCK, MAX_ROWS, browse_until, cache_window
+from .guide_limits import DAY_SECONDS, SLOT
+
+CADENCE = 10
+REPAIR_DELAY = 60
+MAX_AGE = 2 * DAY_SECONDS
+_GOOD = frozenset(('listings', 'known_empty', 'row_gap'))
+_FAILED = frozenset(('partial', 'transport', 'oversized', 'malformed'))
+_ATTEMPTS = """CREATE TABLE IF NOT EXISTS guide_fill_attempts (
+    scope TEXT NOT NULL, start INTEGER NOT NULL, attempted INTEGER NOT NULL,
+    owner TEXT NOT NULL, stage INTEGER NOT NULL, outcome TEXT NOT NULL, preset TEXT NOT NULL,
+    segment INTEGER CHECK(segment < 0) REFERENCES blocks(start) ON DELETE SET NULL,
+    populated INTEGER NOT NULL,
+    PRIMARY KEY(scope, start)
+) WITHOUT ROWID"""
+_RUNS = """CREATE TABLE IF NOT EXISTS guide_fill_runs (
+    scope TEXT PRIMARY KEY, token TEXT NOT NULL, next_at INTEGER NOT NULL
+) WITHOUT ROWID"""
+
+
+@dataclass(frozen=True)
+class FillProgress:
+    checked: int
+    total: int
+    available: int
+    pending: int
+    failed: int
+
+
+@dataclass(frozen=True)
+class SlotPlan:
+    start: int
+    stage: int
+    token: str
+
+
+def has_slots(db):
+    return db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='guide_fill_attempts'").fetchone()
+
+
+def saved_slots(db, scope, start, end, now):
+    """Return saved row IDs in time order, including exact empty observations."""
+    if not has_slots(db):
+        return ()
+    return tuple(db.execute(
+        'SELECT s.start,b.start FROM guide_fill_attempts s JOIN blocks b ON b.start=s.segment '
+        'WHERE s.scope=? AND b.scope=s.scope AND b.start<0 AND s.start>=? AND s.start<? '
+        'AND b.observed BETWEEN ? AND ? ORDER BY s.start',
+        (scope, start, end, max(0, now-MAX_AGE), now)))
+
+
+def legacy_slots(db, scope, first, end, now):
+    """Map only exact half-hours covered by compatible, recent legacy blocks."""
+    blocks = db.execute('SELECT start,observed FROM blocks WHERE scope=? AND start>=? AND start<? '
+                        'AND observed BETWEEN ? AND ?',
+                        (scope, first-first%BLOCK, end, max(0, now-MAX_AGE), now))
+    return {start: observed for block, observed in blocks
+            for start in range(max(first, block), min(end, block+BLOCK), SLOT)}
+
+
+class SlotFillStore:
+    def __init__(self, cache, scope, owner, preset):
+        self.cache = cache
+        self.scope = scope
+        self.owner = owner
+        self.preset = preset
+
+    def _bounds(self, now):
+        return now-now%SLOT, browse_until(now, self.cache.days)
+
+    def _current(self, db, now):
+        start, end = self._bounds(now)
+        if db is None:
+            return {}, {}
+        legacy = legacy_slots(db, self.scope, start, end, now)
+        if not has_slots(db):
+            return {}, legacy
+        rows = db.execute(
+            'SELECT s.start,s.attempted,s.owner,s.stage,s.outcome,s.preset,b.observed,s.populated '
+            'FROM guide_fill_attempts s LEFT JOIN blocks b ON b.start=s.segment AND b.scope=s.scope '
+            'WHERE s.scope=? AND s.start>=? AND s.start<? ORDER BY s.start',
+            (self.scope, start, end))
+        return {row[0]: row[1:] for row in rows}, legacy
+
+    def progress(self, now):
+        with self.cache._open() as db:
+            rows, legacy = self._current(db, now)
+        first, end = self._bounds(now)
+        active = {start: row for start, row in rows.items() if row[0] <= now}
+        available = {start for start, row in active.items()
+                     if row[6] and row[5] is not None and 0 <= now-row[5] <= MAX_AGE}
+        failures = [row[2] for row in active.values() if row[3] in _FAILED]
+        return FillProgress(len(legacy.keys() | active.keys()), (end-first)//SLOT,
+                            len(legacy.keys() | available), sum(stage < 2 for stage in failures),
+                            sum(stage == 2 for stage in failures))
+
+    def _choose(self, db, now, interval):
+        rows, legacy = self._current(db, now)
+        first, end = self._bounds(now)
+        for start in range(first, end, SLOT):
+            row = rows.get(start)
+            if row is not None and row[0] > now:
+                continue  # Keep later committed evidence across a clock rollback.
+            if start not in legacy and (row is None or
+                    (row[3] == 'oversized' and row[4] != self.preset) or
+                    (row[3] in _GOOD and (row[5] is None or now-row[5] > MAX_AGE))):
+                return start, 0
+        for stage in (0, 1):
+            for start, (attempted, owner, previous_stage, outcome, _, _, _) in rows.items():
+                if (outcome in _FAILED and stage == previous_stage
+                        and now-attempted >= REPAIR_DELAY*(stage+1)
+                        and (stage == 0 or owner != self.owner)):
+                    return start, stage+1
+        if interval:
+            due = [(observed, start) for start, observed in legacy.items()
+                   if now-observed >= interval and start not in rows]
+            due.extend((observed, start) for start, (attempted, _, _, outcome, _, observed, _) in rows.items()
+                       if attempted <= now and outcome in _GOOD and observed is not None
+                       and now-observed >= interval)
+            if due:
+                return min(due)[1], 0
+        return None
+
+    def claim(self, now, interval, token, check):
+        check()
+        with self.cache._open() as db:
+            if self._choose(db, now, interval) is None:
+                return None
+        with self.cache._open(write=True) as db:
+            check()
+            db.execute(_ATTEMPTS)
+            db.execute(_RUNS)
+            pace = db.execute('SELECT next_at FROM guide_fill_runs WHERE scope=?', (self.scope,)).fetchone()
+            if pace is not None and pace[0] > now:
+                return None
+            choice = self._choose(db, now, interval)
+            if choice is None:
+                return None
+            self._prune(db, now)
+            db.execute('INSERT OR REPLACE INTO guide_fill_runs VALUES (?,?,?)',
+                       (self.scope, token, now+CADENCE))
+            check()
+        return SlotPlan(*choice, token)
+
+    def _prune(self, db, now):
+        # Limit deletion work to one retired slot per eligible worker tick.
+        first, end = self._bounds(now)
+        old = db.execute('SELECT scope,start,segment FROM guide_fill_attempts '
+                         'WHERE start<? OR (scope=? AND start>=?) ORDER BY start LIMIT 1',
+                         (first, self.scope, end)).fetchone()
+        if old is not None:
+            scope, start, segment = old
+            db.execute('DELETE FROM guide_fill_attempts WHERE scope=? AND start=?', (scope, start))
+            if type(segment) is int and segment < 0:
+                db.execute('DELETE FROM blocks WHERE start=? AND scope=?', (segment, scope))
+        cutoff = max(0, now-MAX_AGE)
+        db.execute('DELETE FROM guide_fill_runs WHERE next_at<?', (cutoff,))
+
+    def finish(self, plan, now, outcome, check, *, encoded=None, delivered=()):
+        if outcome not in _GOOD | _FAILED:
+            raise ValueError('invalid Guide slot outcome')
+        with self.cache._open(write=True) as db:
+            check()
+            current = db.execute('SELECT token FROM guide_fill_runs WHERE scope=?', (self.scope,)).fetchone()
+            if current != (plan.token,):
+                return False
+            first, end = self._bounds(now)
+            if not first <= plan.start < end or plan.start % SLOT:
+                return False
+            previous = db.execute(
+                'SELECT b.start,s.populated,b.observed FROM guide_fill_attempts s '
+                'LEFT JOIN blocks b ON b.start=s.segment AND b.scope=s.scope AND b.start<0 '
+                'WHERE s.scope=? AND s.start=?',
+                (self.scope, plan.start)).fetchone()
+            segment, populated, observed = previous if previous is not None else (None, 0, None)
+            if observed is not None and observed > now:
+                return False
+            if encoded is not None and populated:
+                old_keys = db.execute('SELECT DISTINCT source,channel FROM airings WHERE block=?', (segment,))
+                if not encoded[0] or outcome == 'partial' or any(key not in delivered for key in old_keys):
+                    outcome, encoded = 'partial', None
+            if encoded is not None:
+                if len(encoded[0]) > MAX_ROWS:
+                    raise ValueError('Guide slot exceeds row budget')
+                # Negative IDs allow the legacy blocks and exact slots to share
+                # the indexed airings tables without changing any old time key.
+                if segment is None:
+                    segment = min(0, db.execute('SELECT min(start) FROM blocks').fetchone()[0] or 0)-1
+                self.cache.store_rows(db, segment, self.scope, now, encoded)
+                populated = int(bool(encoded[0]))
+            db.execute('INSERT OR REPLACE INTO guide_fill_attempts VALUES (?,?,?,?,?,?,?,?,?)',
+                       (self.scope, plan.start, now, self.owner, plan.stage, outcome,
+                        self.preset, segment, populated))
+            db.execute("UPDATE guide_fill_runs SET token='' WHERE scope=?", (self.scope,))
+            check()
+        return True
