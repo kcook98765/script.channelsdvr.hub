@@ -4694,3 +4694,55 @@ msgstr ""
 msgctxt "#31993"
 msgid "Sources: {sources} · Reported tuners: {tuners}\nReporting sources: {reporting} · Unknown: {unknown}\nAvailability is unknown"
 msgstr ""
+
+msgctxt "#32020"
+msgid "Saved Guide storage budget"
+msgstr ""
+
+msgctxt "#32021"
+msgid "Space for Guide listings saved on this Kodi profile. Auto adjusts to profile free space. All choices leave room for Kodi and cache writes. See Connection status for usage and the effective target. The Guide response limit controls each DVR download separately."
+msgstr ""
+
+msgctxt "#32022"
+msgid "Auto (recommended)"
+msgstr ""
+
+msgctxt "#32023"
+msgid "128 MiB"
+msgstr ""
+
+msgctxt "#32024"
+msgid "512 MiB"
+msgstr ""
+
+msgctxt "#32025"
+msgid "2 GiB"
+msgstr ""
+
+msgctxt "#32026"
+msgid "Available space (with reserve)"
+msgstr ""
+
+msgctxt "#32027"
+msgid "Saved Guide storage · {used} MiB used / {target} MiB target"
+msgstr ""
+
+msgctxt "#32028"
+msgid "Saving paused · Profile free space could not be checked. The target shown is the fallback."
+msgstr ""
+
+msgctxt "#32029"
+msgid "Saving paused · Keep more space free on the Kodi profile drive."
+msgstr ""
+
+msgctxt "#32030"
+msgid "Saving paused · The saved Guide has reached its storage target."
+msgstr ""
+
+msgctxt "#32031"
+msgid "Saving paused · SQLite could not allocate more space within the current budget."
+msgstr ""
+
+msgctxt "#32032"
+msgid "Saving paused · The saved Guide file is unavailable for updates."
+msgstr ""

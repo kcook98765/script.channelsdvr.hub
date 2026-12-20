@@ -132,6 +132,20 @@
           </constraints>
           <control type="spinner" format="string"/>
         </setting>
+        <setting id="guide_cache_storage" type="string" label="32020" help="32021">
+          <level>2</level>
+          <default>auto</default>
+          <constraints>
+            <options>
+              <option label="32022">auto</option>
+              <option label="32023">128</option>
+              <option label="32024">512</option>
+              <option label="32025">2048</option>
+              <option label="32026">available</option>
+            </options>
+          </constraints>
+          <control type="spinner" format="string"/>
+        </setting>
       </group>
     </category>
     <category id="dvr_permissions" label="31172">

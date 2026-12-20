@@ -4,6 +4,7 @@ from time import monotonic
 from .guide_archive_page import ArchiveSource, COMPACT_ARCHIVE_MIN_CHANNELS
 from .guide_disk_cache import browse_until, guide_days
 from .guide_limits import SLOT, refresh_interval, response_preset
+from .guide_storage_budget import SETTING, storage_mode
 
 
 def archive_source(runtime, config):
@@ -17,7 +18,8 @@ def archive_source(runtime, config):
         except (AttributeError,RuntimeError,ValueError):
             return None
     return ArchiveSource(runtime._disk_profile,session.actual_version,w.repository.channels,
-                         w.utc_now(),guide_days(w.get_setting('guide_cache_days')),True)
+                         w.utc_now(),guide_days(w.get_setting('guide_cache_days')),True,
+                         storage_mode(w.get_setting(SETTING)))
 
 
 def warm(runtime, tick):
@@ -39,7 +41,8 @@ def warm(runtime, tick):
         return
     runtime._disk_cache.tick(tick,config,source.profile,source.now,
                             refresh_interval(w.get_setting('guide_refresh_hours')),source.days,
-                            guide_preset=response_preset(w.get_setting('guide_response_limit')))
+                            guide_preset=response_preset(w.get_setting('guide_response_limit')),
+                            storage_mode=source.storage_mode)
 
 
 def refresh_now_gap(runtime, tick):

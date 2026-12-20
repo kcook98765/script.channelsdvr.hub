@@ -704,8 +704,8 @@ class PackageTests(unittest.TestCase):
                 # Full-HD gallery captures are bounded separately; no broader asset exception.
                 screenshots = {ADDON / 'resources/screenshots' / (name + '.png')
                                for name in ('guide', 'dashboard', 'theme-preview', 'passes')}
-                # The English catalog includes diagnostics and the live inputstream setup prompts.
-                special = {ADDON / 'resources/language/resource.language.en_gb/strings.po': 96 * 1024,
+                # The English catalog includes diagnostics, Guide storage and inputstream setup prompts.
+                special = {ADDON / 'resources/language/resource.language.en_gb/strings.po': 100 * 1024,
                            LIB / 'kodi_ui.py': 50 * 1024,
                            **dict.fromkeys(screenshots, 256 * 1024),
                            **dict.fromkeys(THEME_STILLS, 80 * 1024)}
@@ -771,12 +771,11 @@ class PackageTests(unittest.TestCase):
                             self.assertEqual(next(ast.literal_eval(k.value) for k in node.keywords
                                                   if k.arg == 'isolation_level'), None)
                     elif path == LIB / 'guide_disk_cache.py' and qualified in {
-                        'p.parent.mkdir', 'operation_storage.sqlite3.connect', 'db.executescript'
+                        'p.parent.mkdir', 'operation_storage.sqlite3.connect'
                     }:
                         self.assertEqual(ast.unparse(node), {
                             'p.parent.mkdir': 'p.parent.mkdir(parents=True, exist_ok=True)',
                             'operation_storage.sqlite3.connect': 'sqlite3.connect(uri, uri=True, timeout=0.1)',
-                            'db.executescript': 'db.executescript(SCHEMA)',
                         }[qualified])
                     elif path == LIB / 'recording_search_store.py' and qualified in {
                         'p.parent.mkdir', 'operation_storage.sqlite3.connect', 'db.executescript'

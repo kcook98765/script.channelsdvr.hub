@@ -8,6 +8,7 @@ from unicodedata import normalize
 from .artwork import event_key
 from .artwork_refs import cache_poster_reference
 from .guide_limits import DAY_BATCH as BLOCK, DAY_SECONDS, SLOT
+from . import guide_storage_budget as storage
 from .operation_storage import normalize_profile, sqlite3
 
 DEFAULT_DAYS = 3
@@ -24,8 +25,11 @@ def guide_days(value):
 def browse_until(now, days):
     return now - now % SLOT + guide_days(days) * DAY_SECONDS
 MAX_ROWS = 8_000
-MAX_BYTES = 128 * 1024 * 1024
 MAX_DELIVERY_BYTES = 512 * 1024
+# A DELETE journal can retain one copy of every original page. Budget eight
+# bytes per page record and a header plus alignment at every spill, using
+# SQLite's maximum pager sector size without assuming the host VFS defaults.
+_JOURNAL_HEADER = 2 * 65536
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS blocks(
  start INTEGER PRIMARY KEY, observed INTEGER NOT NULL, scope TEXT NOT NULL
@@ -89,34 +93,126 @@ def _has_feed_position(db):
 
 class GuideDiskCache:
     """Worker-only. One short transaction per complete, verified block."""
-    def __init__(self, profile, days=MAX_DAYS):
+    def __init__(self, profile, days=MAX_DAYS, *, storage_mode='auto'):
         self.days = guide_days(days)
         self.path = Path(normalize_profile(profile)) / 'guide-preview-v1.sqlite3'
+        self.storage_mode = storage.storage_mode(storage_mode)
+
+    def _page_info(self, files):
+        if files.main:
+            # SQLite header page size, available before a write-capable open.
+            with self.path.open('rb') as stream:
+                header = stream.read(20)
+            if header[:16] != b'SQLite format 3\x00' or len(header) != 20:
+                raise ValueError('guide cache unavailable')
+            size = int.from_bytes(header[16:18], 'big')
+            if size == 1:
+                size = 65536
+            if size >= 512 and size & (size - 1) == 0:
+                return size, header[18:20] != b'\x01\x01'
+            raise ValueError('guide cache unavailable')
+        return 4096, False
+
+    def _budget(self, files, size, unsupported_format=False, *, allow_parent=False):
+        # Also allow a copy of the main pages being rewritten on a CoW volume.
+        space = storage.profile_space(self.path.parent, allow_parent=allow_parent)
+        budget = storage.storage_budget(self.storage_mode, files, space,
+                                        page_size=size, journal_overhead=2 * size + 8 + _JOURNAL_HEADER,
+                                        journal_header=_JOURNAL_HEADER)
+        if sqlite3 is None or files.wal_files or unsupported_format:
+            return storage.StorageBudget(budget.used, budget.target, 'unavailable')
+        return budget
+
+    def storage_status(self, reason=''):
+        files = storage.footprint(self.path)
+        budget = self._budget(files, *self._page_info(files), allow_parent=not files.main)
+        if reason:
+            return storage.StorageBudget(budget.used, budget.target, reason)
+        return budget
+
+    def require_storage(self):
+        budget = self.storage_status()
+        if budget.reason:
+            raise storage.StoragePaused(budget.reason)
+        return budget
 
     @contextmanager
     def _open(self, write=False):
         p = self.path
-        if (sqlite3 is None or p.is_symlink() or p.parent.is_symlink()
-                or any(p.with_name(p.name + s).is_symlink() for s in ('-journal','-wal','-shm'))
-                or (p.exists() and (not p.is_file() or p.stat().st_size > MAX_BYTES))):
+        if sqlite3 is None:
             raise ValueError('guide cache unavailable')
+        files = storage.footprint(p)
         if write:
-            p.parent.mkdir(parents=True, exist_ok=True)
-        elif not p.is_file():
+            with self._write(files) as db:
+                yield db
+            return
+        if not files.main:
             yield None
             return
-        uri = p.as_uri()+('?mode=rwc' if write else '?mode=ro')
+        with self._connect('ro') as db:
+            db.execute('PRAGMA query_only=ON')
+            db.execute('BEGIN')
+            yield db
+
+    @contextmanager
+    def _connect(self, mode):
+        uri = self.path.as_uri() + '?mode=' + mode
         with closing(sqlite3.connect(uri, uri=True, timeout=.1)) as db:
             db.execute('PRAGMA trusted_schema=OFF')
             db.execute('PRAGMA foreign_keys=ON')
-            if write:
-                size = db.execute('PRAGMA page_size').fetchone()[0]
-                db.execute('PRAGMA max_page_count=%d' % (MAX_BYTES // size))
-                db.executescript(SCHEMA)
-            else:
-                db.execute('PRAGMA query_only=ON')
-                db.execute('BEGIN')
             yield db
+
+    @contextmanager
+    def _write(self, files):
+        try:
+            budget = self._budget(files, *self._page_info(files), allow_parent=not files.main)
+            if budget.reason:
+                raise storage.StoragePaused(budget.reason)
+            p = self.path
+            p.parent.mkdir(parents=True, exist_ok=True)
+            files = storage.footprint(p)
+            budget = self._budget(files, *self._page_info(files))
+            if budget.reason:
+                raise storage.StoragePaused(budget.reason)
+            with self._connect('rwc') as db, db:
+                # Do not configure or checkpoint a legacy WAL from this writer.
+                if db.execute('PRAGMA main.journal_mode').fetchone()[0] != 'delete':
+                    raise storage.StoragePaused('unavailable')
+                db.execute('PRAGMA main.synchronous=FULL')
+                db.execute('BEGIN IMMEDIATE')
+                size = db.execute('PRAGMA main.page_size').fetchone()[0]
+                pages = db.execute('PRAGMA main.page_count').fetchone()[0]
+                budget = self._budget(storage.footprint(p), size)
+                if budget.reason or pages * size >= budget.target:
+                    raise storage.StoragePaused(budget.reason or 'target')
+                # SQLite clamps max_page_count to at least the current page_count.
+                # Reject an over-target writer before setting it. Read opens have no cap.
+                limit = db.execute('PRAGMA main.max_page_count=%d' % (budget.target // size)).fetchone()[0]
+                if limit <= pages:
+                    raise storage.StoragePaused('target')
+                # A normal legacy DB already has the window index. Avoid an
+                # unbudgeted rebuild of an existing database inside schema setup.
+                if (db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='airings'").fetchone()
+                        and not db.execute("SELECT 1 FROM sqlite_master WHERE type='index' "
+                                           "AND name='guide_airings_window'").fetchone()
+                        and db.execute('SELECT 1 FROM airings LIMIT 1').fetchone()):
+                    raise storage.StoragePaused('unavailable')
+                for statement in SCHEMA.strip().rstrip(';').split(';'):
+                    db.execute(statement)
+                yield db
+                # The OS can consume space while the worker prepares or writes.
+                # Check again before SQLite flushes the remaining dirty pages.
+                space = storage.profile_space(p.parent)
+                if space is None:
+                    raise storage.StoragePaused('unknown')
+                total, free = space
+                pending = db.execute('PRAGMA main.page_count').fetchone()[0] * size
+                if free <= storage.disk_reserve(total) + storage.STAGING + _JOURNAL_HEADER + pending:
+                    raise storage.StoragePaused('low')
+        except Exception as exc:
+            if storage.full_error(exc, sqlite3):
+                raise storage.StoragePaused('full') from None
+            raise
 
     def prune_expired(self, now, check=lambda: None):
         """Retire expired rows even if the next provider refresh fails."""
@@ -127,8 +223,7 @@ class GuideDiskCache:
             if db is None or not (db.execute('SELECT 1 FROM blocks WHERE start<? OR start>=? LIMIT 1',(first,last)).fetchone()
                     or db.execute('SELECT 1 FROM airings WHERE block=? AND stop<=? LIMIT 1',(first,now)).fetchone()):
                 return
-        with self._open(write=True) as db, db:
-            db.execute('BEGIN IMMEDIATE')
+        with self._open(write=True) as db:
             check()
             db.execute('DELETE FROM blocks WHERE start<? OR start>=?',(first,last))
             db.execute('DELETE FROM airings WHERE block=? AND stop<=?',(first,now))
@@ -192,8 +287,7 @@ class GuideDiskCache:
             if ref:
                 posters[key] = (block, *key, ref)
         check()
-        with self._open(write=True) as db, db:
-            db.execute('BEGIN IMMEDIATE')
+        with self._open(write=True) as db:
             if not _has_feed_position(db):
                 db.execute('ALTER TABLE airings ADD COLUMN feed_position INTEGER')
             latest = db.execute('SELECT max(observed) FROM blocks').fetchone()[0]
@@ -315,26 +409,37 @@ class GuideDiskCache:
         term=_fold(text)
         if not term:
             return (), False, 0
-        args = [scope,first,last,now,browse_until(now,self.days),max(0,now-2*DAY_SECONDS),now,term]
+        args = [now, browse_until(now, self.days), term]
         where = ''
         if same is not None:
             source,channel,program,start=same
-            where = ' AND a.program=? AND NOT (a.source=? AND a.channel=? AND a.start=?)'
+            where = ' AND program=? AND NOT (source=? AND channel=? AND start=?)'
             args.extend((program,source,channel,start))
         with self._open() as db:
             if db is None:
                 return (), False, 0
             db.set_progress_handler(lambda: int(interrupted()),1000)
-            coverage=db.execute(
-                'SELECT count(*) FROM blocks WHERE scope=? AND start>=? AND start<? AND observed BETWEEN ? AND ?',
-                (scope,first,last,max(0,now-2*DAY_SECONDS),now)).fetchone()[0]
-            rows=db.execute(
-                'SELECT a.source,a.channel,a.program,a.start,max(a.stop),a.title FROM airings a '
-                'JOIN blocks b ON a.block=b.start WHERE b.scope=? AND b.start>=? AND b.start<? '
-                'AND a.stop>? AND a.start<? AND b.observed BETWEEN ? AND ? AND instr(a.search_key,?)>0'
-                +where+' GROUP BY a.source,a.channel,a.program,a.start '
-                'ORDER BY a.start,a.source,a.channel,a.program LIMIT ?',
-                (*args,limit+1 if same is None else 201)).fetchall()
+            blocks = db.execute(
+                'SELECT start FROM blocks WHERE scope=? AND start>=? AND start<? '
+                'AND observed BETWEEN ? AND ? ORDER BY start LIMIT ?',
+                (scope, first, last, max(0, now-2*DAY_SECONDS), now, (last-first)//BLOCK)).fetchall()
+            # The global first N unique events must occur in the first N of at
+            # least one block. Keep each SQLite sort and the merge bounded even
+            # when a common title or synopsis matches across the whole archive.
+            keep = limit + 1 if same is None else 201
+            matches = {}
+            for (block,) in blocks:
+                for row in db.execute(
+                        'SELECT source,channel,program,start,stop,title FROM airings '
+                        'WHERE block=? AND stop>? AND start<? AND instr(search_key,?)>0'
+                        + where + ' ORDER BY start,source,channel,program LIMIT ?',
+                        (block, *args, keep)):
+                    old = matches.get(row[:4])
+                    if old is None or row[4] > old[4]:
+                        matches[row[:4]] = row
+                keys = sorted(matches, key=lambda key: (key[3], key[:3]))[:keep]
+                matches = {key: matches[key] for key in keys}
+            rows = tuple(matches.values())
         if same is not None:
             rows=[row for row in rows if _fold(row[-1])==term]
-        return tuple(rows[:limit]), len(rows)>limit, coverage
+        return tuple(rows[:limit]), len(rows)>limit, len(blocks)
