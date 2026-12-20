@@ -42,7 +42,7 @@ def show(w, xbmc, gui, dialog, item):
         finally:
             if not w._closed and not monitor.abortRequested():
                 if can_return(previous):
-                    w._video_info_return = (route, focus)
+                    w._native_focus_return = (route, focus)
                     w.show()
                     restored = True
                 else:

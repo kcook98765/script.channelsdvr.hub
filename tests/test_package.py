@@ -753,6 +753,10 @@ class PackageTests(unittest.TestCase):
                         self.assertEqual(ast.unparse(node), "addon.setSettingString('hub_list_layouts', value)")
                     elif path == LIB / 'recordings_setup.py' and qualified == 'addon.setSettingString':
                         self.assertEqual(ast.unparse(node), "addon.setSettingString('recordings_root', path)")
+                    elif path == LIB / 'kodi_ui.py' and qualified == 'xbmc.executebuiltin':
+                        self.assertEqual(ast.unparse(node), "xbmc.executebuiltin('ActivateWindow(playersettings)', True)")
+                        self.assertEqual(sum(isinstance(n, ast.Call) and dotted(n.func) == 'xbmc.executebuiltin'
+                                             for n in ast.walk(tree)), 1)
                     elif path == LIB / 'playback_native.py' and qualified == 'player.play':
                         # Exactly the reviewed direct script adapter, not a global
                         # exemption for Player/play/resolvers/builtins elsewhere.

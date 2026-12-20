@@ -129,15 +129,44 @@ return to Dashboard and stale statistics with automatic refresh disabled still w
   hand an eligible completed DVR recording or advertised live channel to Kodi's
   native player after fresh checks. Imported or unknown-provenance entries are
   not automatically eligible for DVR playback.
-- Watch asks for confirmation and rechecks the selected channel. Channels DVR decides whether the channel can start; unrelated DVR activity does not block the attempt in Hub. Hub does not stop another stream or recording, and does not retry automatically.
-  Channels DVR may use another available source; a guide selection does not prove
-  a particular tuner is free or will be used.
+- **Watch** requests the selected channel live now, even when the highlighted
+  programme is past or future. Hub checks the exact channel and route twice
+  before sending one request to Kodi. Channels DVR decides whether the stream
+  can start and picks the source for routes that allow any source. Hub leaves
+  existing DVR streams and recordings alone and never retries automatically.
+- Open **… → Kodi Player settings** in the Guide programme pane to open
+  Kodi’s native Player settings. Press **Back** to return to the Guide.
+  Hub’s stream format and playback preferences are under **Settings →
+  Add-on preferences → Playback**.
 - In Kodi's add-on settings under **Playback**, **Start video in background**
   requests windowed playback on the next admitted start. It is off by default
   (fullscreen requested). Kodi still handles playback and Stop.
-- Hub ignores saved values for the retired Guide OK settings. **Programme
-  actions → Watch** starts the live playback flow and opens the confirmation
-  with **No** selected by default.
+- Hub ignores saved values for the retired Guide OK settings. Opening the
+  programme pane or highlighting **Watch** leaves playback idle.
+
+### Show developer tools
+
+**Settings → Add-on preferences → Connection → Show developer tools** is
+off by default. With it off, pressing **Watch** supplies approval for regular
+live playback. With it on, a short review shows the channel, source scope,
+stream format and player, with **No** selected. Both paths perform the same
+metadata checks. Source choices, optional-player setup and fallback prompts,
+and DVR recording and pass approvals still apply.
+
+The setting exposes **Settings → Maintenance → Developer**:
+
+- **Open demo guide** starts a temporary synthetic session. Its tools include
+  demo data-status scenarios, stress fixtures, large and dense Guide loads,
+  timed navigation exercises, and long traversal. **Close demo guide** or
+  switching Developer Tools off closes the demo. Enabling the setting alone
+  keeps the current data source.
+- The Developer menu also exposes Guide index status, timing and exercise
+  metrics, and connection debug details such as read counts and warnings.
+- **Connection status**, **DVR health**, and the normal **Connection
+  diagnostics** in Maintenance remain available with the setting off. An
+  existing DVR build status observation is tied to the settings at the time
+  of its read. Toggling Developer Tools can leave the reported build pending
+  until the next matching refresh.
 
 ### Choose a Live TV playback mode
 
@@ -188,10 +217,9 @@ history window does not need this local FFmpeg Direct buffer.
 [Buffer sizing and test evidence](FOUR-KODI-LANES.md#local-live-timeshift)
 
 Both formats request original video from the DVR’s advertised playlist.
-Both HLS players require the exact selected source’s export. Watch shows the
-format and player, opens with **No** selected, and rechecks the source and
-playlist after consent. Hub keeps the selected player, format and source for
-that Watch. HLS history depends on what the export exposes. Published Channels
+Both HLS players require the exact selected source’s export. Hub rechecks the
+source and playlist before tuning and keeps the selected player, format and
+source for that Watch. HLS history depends on what the export exposes. Published Channels
 documentation provides no rewind duration for third-party exports.
 [Channels streaming documentation](https://getchannels.com/docs/apps/usage/streaming/) · [Channels export documentation](https://getchannels.com/docs/channels-dvr-server/how-to/export-channels/)
 

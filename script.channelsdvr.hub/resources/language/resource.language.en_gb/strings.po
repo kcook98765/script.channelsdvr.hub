@@ -43,7 +43,7 @@ msgid "Show developer tools"
 msgstr ""
 
 msgctxt "#30102"
-msgid "Show demo listings and fixed diagnostic tools. Does not change connection permissions or recording safeguards. Demo listings open only when you choose Open demo guide."
+msgid "Show the Developer menu in Maintenance and a No-first review for live Watch. Open demo listings from the Developer menu. Connection, recording and pass permissions are unchanged."
 msgstr ""
 
 msgctxt "#30106"
@@ -1900,15 +1900,15 @@ msgid "Could not prepare playback or send it to Kodi. No automatic retry. See Co
 msgstr ""
 
 msgctxt "#30705"
-msgid "The advertised URL selects this DVR source; hardware pinning is not established."
+msgid "Source-specific route"
 msgstr ""
 
 msgctxt "#30706"
-msgid "The DVR chooses the source (ANY); the selected guide source is not pinned."
+msgid "DVR chooses source"
 msgstr ""
 
 msgctxt "#30707"
-msgid "Channels DVR decides whether this channel can start. Hub does not stop other streams or recordings, and it will not retry automatically.\n\n{source}\n\nWatch this channel LIVE NOW? This does not play the selected past/future programme from its beginning."
+msgid "{channel}\n{format} · {source}\n{mode}"
 msgstr ""
 
 msgctxt "#30708"
@@ -1920,11 +1920,7 @@ msgid "{title}\n{episode}\n{state}\n{origin}\nDuration: {duration}\nAdded: {time
 msgstr ""
 
 msgctxt "#30711"
-msgid "Live confirmation expired. Choose Watch selected channel LIVE NOW again to prepare a new request. No tune was sent by this request."
-msgstr ""
-
-msgctxt "#30712"
-msgid "Channel: {channel}\n{format}\nYes checks this same channel again before tuning. No does not tune. Confirmation is one use and lasts up to five minutes. Channels DVR decides stream availability."
+msgid "Watch request expired. Choose Watch again to start a new request."
 msgstr ""
 
 msgctxt "#30713"
@@ -4320,11 +4316,11 @@ msgid "Playback metadata"
 msgstr ""
 
 msgctxt "#30751"
-msgid "Before confirmation"
+msgid "Initial check"
 msgstr ""
 
 msgctxt "#30752"
-msgid "After confirmation"
+msgid "Pre-tune recheck"
 msgstr ""
 
 msgctxt "#30753"
@@ -4400,19 +4396,19 @@ msgid "Cancelled"
 msgstr ""
 
 msgctxt "#30771"
-msgid "Checking before confirmation"
+msgid "Checking live metadata"
 msgstr ""
 
 msgctxt "#30772"
-msgid "Checking after confirmation"
+msgid "Rechecking live metadata"
 msgstr ""
 
 msgctxt "#30773"
-msgid "Verified before confirmation"
+msgid "Initial live metadata verified"
 msgstr ""
 
 msgctxt "#30774"
-msgid "Verified after confirmation"
+msgid "Fresh live metadata verified"
 msgstr ""
 
 msgctxt "#30775"
@@ -4524,7 +4520,7 @@ msgid "FFmpeg Direct availability changed."
 msgstr ""
 
 msgctxt "#30802"
-msgid "FFmpeg Direct availability changed. Choose Watch again to review playback."
+msgid "FFmpeg Direct availability changed. Choose Watch again."
 msgstr ""
 
 msgctxt "#30803"
@@ -4588,7 +4584,7 @@ msgid "InputStream Adaptive availability or Kodi version changed."
 msgstr ""
 
 msgctxt "#30818"
-msgid "InputStream Adaptive availability or Kodi version changed. Choose Watch again to review playback."
+msgid "InputStream Adaptive availability or Kodi version changed. Choose Watch again."
 msgstr ""
 
 msgctxt "#30819"
@@ -4745,4 +4741,16 @@ msgstr ""
 
 msgctxt "#32032"
 msgid "Saving paused · The saved Guide file is unavailable for updates."
+msgstr ""
+
+msgctxt "#30828"
+msgid "Adaptive · oldest segment"
+msgstr ""
+
+msgctxt "#30829"
+msgid "MPEG-TS"
+msgstr ""
+
+msgctxt "#31071"
+msgid "Kodi Player settings"
 msgstr ""

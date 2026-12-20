@@ -242,7 +242,7 @@ class NativeGuideInfoTests(unittest.TestCase):
                 self.assertEqual(dialog.info.called, outcome not in (
                     'background', 'covered_before_info', 'media_before_info'))
                 if outcome in ('back', 'unavailable'):
-                    self.assertEqual(w._video_info_return, (w._route, 313))
+                    self.assertEqual(w._native_focus_return, (w._route, 313))
                     w.show.assert_called_once_with()
                 else:
                     w.show.assert_not_called()

@@ -64,8 +64,8 @@ class WindowChrome:
         playback, self.playback_return = self.playback_return, None
         focus = None
         if resume:
-            saved = getattr(self.w, '_video_info_return', None)
-            self.w._video_info_return = None
+            saved = getattr(self.w, '_native_focus_return', None)
+            self.w._native_focus_return = None
             if saved is not None and saved[0] is self.w._route:
                 focus = saved[1]
                 self.w._guide_runtime.note_input()
@@ -160,7 +160,7 @@ class WindowChrome:
             selection = w._playback_ui.selection(rebind=False)
             if selection is not None and selection.kind == 'live':
                 scope += (selection.live_format, selection.live_timeshift, selection.live_hls_player,
-                          selection.live_hls_start_oldest)
+                          selection.live_hls_start_oldest, w.developer_enabled())
         if w.view == 'Search':
             w._search_ui.page()
             if target is None:

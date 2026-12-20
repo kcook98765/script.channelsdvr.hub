@@ -9,7 +9,7 @@ from .guide_archive_ui import archive_binding, show_saved_guide
 from .guide_programme_ui import info_label, open_library, show_other_times
 from .ui_menu import CONNECTION, DEVELOPER, SETTINGS, SETTINGS_GROUPS, SETTINGS_TOOLS, command, select
 from .dvr_write_controls import RECORD_CREATE
-from .ui_modal import ModalGui, dialog_for, modal_call
+from .ui_modal import ModalGui, dialog_for, modal_call, modal_input
 from .search import normalize_query
 from . import channel_preferences_ui, sources_ui, ui_recordings, ui_search
 from .ui_routes import VIEW_KEYS, back, enter, route_fence
@@ -28,6 +28,7 @@ LABELS = MappingProxyType({
     'guide.other_times': 'guide_other_times', 'guide.episodes': 'guide_episodes', 'guide.more': 'guide_more_button', 'guide.library': 'guide_library_short',
     'guide.manual_timer': 'manual_timer_draft',
     'guide.top_navigation': 'guide_top_navigation',
+    'guide.kodi_player_settings': 'kodi_player_settings',
     'guide.channel_preferences': 'hub_channel_prefs',
     'guide.now': 'now', 'guide.time': 'date_time', 'guide.previous': 'previous_hour', 'guide.next': 'next_hour',
     'playback.resume': 'resume_channels',
@@ -42,7 +43,7 @@ LABELS = MappingProxyType({
 })
 CONNECTION_ACTIONS = frozenset(code for code, _ in CONNECTION)
 GUIDE_MORE = ('guide.now', 'guide.time', 'guide.source', 'guide.collection',
-              'search.programmes', 'guide.archive_search', 'guide.top_navigation')
+              'search.programmes', 'guide.archive_search', 'guide.top_navigation', 'guide.kodi_player_settings')
 GUIDE_CONTEXT = (*GUIDE_MORE, 'guide.manual_timer', 'programme.tools')
 GUIDE_SETTINGS = ('guide.source', 'guide.collection', 'guide.channel_preferences', 'guide.origin_labels')
 
@@ -133,7 +134,7 @@ def command_label(w, code):
         return 'dashboard_configure' if w._saved_config() is None else None
     if code == 'connection.connect' and view == 'Dashboard':
         return label if w._live_session is None and w._saved_config() is not None else None
-    if code == 'guide.top_navigation':
+    if code in ('guide.top_navigation', 'guide.kodi_player_settings'):
         return label if view == 'Guide' else None
     if code == 'guide.library':
         return label if view == 'Guide' and w._chrome.guide_region == 'pane' and w._guide_input.copy_proof() else None
@@ -260,6 +261,21 @@ def main_menu(w, gui, origin, *, context=False):
             execute_command(w, gui, selected, origin=origin)
 
 
+def _open_kodi_player_settings(w, gui):
+    if not w._owns_playback_foreground():
+        return
+    route, focus = w._route, w._chrome.focus()
+    try:
+        with modal_input(w):
+            w._activate_kodi_player_settings()
+        # Kodi keeps the Guide in its window history. onInit restores focus
+        # on Back if the native settings window took over the foreground.
+        if gui.getCurrentWindowId() == 10030:
+            w._native_focus_return = (route, focus)
+    except (AttributeError, RuntimeError, TypeError, ValueError):
+        return
+
+
 def execute_command(w, gui, selected, *, origin=100, via_button=False):
     """Owner rechecks eligibility even after a matched immutable activation."""
     w._dispatcher.assert_owner()
@@ -315,6 +331,9 @@ def execute_command(w, gui, selected, *, origin=100, via_button=False):
         return True
     if selected == 'guide.top_navigation':
         w._chrome.show_guide_region('tabs', 201)
+        return True
+    if selected == 'guide.kodi_player_settings':
+        _open_kodi_player_settings(w, gui)
         return True
     if selected in ('selection.page-up', 'selection.page-down'):
         w._navigate(3 if selected == 'selection.page-up' else 4, page=True)

@@ -376,6 +376,9 @@ class ChannelsWindow(xbmcgui.WindowXML):
         self._dispatcher.assert_owner()
         return live_inputstreams.kodi_major(getattr(xbmc, 'executeJSONRPC', None))
 
+    def _activate_kodi_player_settings(self):
+        xbmc.executebuiltin('ActivateWindow(playersettings)', True)
+
     def _setup_inputstream(self, gui, addon_id):
         self._dispatcher.assert_owner()
         route, layout = self._route, self._chrome.layout

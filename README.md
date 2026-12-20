@@ -294,8 +294,10 @@ Choose **Movie Info**, **Series Info** or **Other Info**, or press **Info**
 directly from the guide. When a local copy is verified, press **Right** in
 that details window to find **Kodi library copies…**. **Episodes** opens
 the native Kodi series list when the series itself is matched. A TV listing
-does not fall back to a movie of the same name. Watch requires a deliberate
-selection and confirmation; Hub ignores the retired `guide_ok_watch_live`
+does not fall back to a movie of the same name. Press **Watch** to request live
+playback after two checks. **Show developer tools** adds a No-first review.
+The programme pane’s **… → Kodi Player settings** opens Kodi’s native Player
+settings. Hub ignores the retired `guide_ok_watch_live`
 and `hub_guide_ok` settings.
 
 Guide uses a dedicated XML control group in the existing full-screen Hub
