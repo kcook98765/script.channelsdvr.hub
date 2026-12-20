@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 import re
 import sys
-from time import sleep, time
+from time import sleep, time, time_ns
 from urllib.parse import parse_qs, urlsplit
 
 from guide_fill_fixture import SLOT, SOURCE, VERSION, catalog, guide_rows
@@ -92,6 +92,7 @@ def media_range(header, size):
 
 def serve():
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from threading import Event, Lock
 
     home = Path.home()
     retry = (home / 'retry-fixture').exists()
@@ -100,9 +101,27 @@ def serve():
     if home != Path('/home/kodi') or (home / 'fixture-origin').read_text() != ORIGIN:
         raise RuntimeError('Use the disposable loopback fixture profile.')
 
+    watch_busy = (home / 'watch-busy-fixture').exists()
+    hold_guard = Lock()
+    hold_done = Event()
+    hold_begin = home / 'watch-fill-begin'
+    hold_end = home / 'watch-fill-end'
+
+    def hold_background_window(target, status):
+        if (not watch_busy or status != 200 or not (home / 'arm-watch-fill').exists()
+                or urlsplit(target).path != '/devices/ANY/guide'):
+            return
+        with hold_guard:
+            if hold_begin.exists():
+                return
+            hold_begin.touch()
+        hold_done.wait(4.5)
+        hold_end.touch()
+
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
             if self.path == EXPORT:
+                hold_done.set()
                 playlist = f'#EXTM3U\n#EXTINF:-1 channel-id="alt-2" tvg-chno="2",Fixture\n{ORIGIN}{MEDIA}\n'
                 self.send_body(200, 'audio/x-mpegurl', playlist.encode())
                 return
@@ -137,6 +156,7 @@ def serve():
                 status, value = repair_route(self.path, initial, (home / 'allow-idle-fault').exists())
             else:
                 status, value = fixture_route(self.path, initial, not (home / 'positive').exists())
+            hold_background_window(self.path, status)
             self.send_body(status, 'application/json', json.dumps(value).encode())
 
         def do_HEAD(self):
@@ -175,6 +195,8 @@ def drive(lane):
                 key('Select')
         wait(lambda: flag('Control.IsVisible(304)'), 'Guide pane actually open')
 
+    home = Path('/home/kodi')
+    busy = (home / 'watch-busy-fixture').exists()
     fixture(lane)
     assert SLOT - int(time()) % SLOT > 100, 'Run away from the half-hour boundary'
     launch('Guide')
@@ -202,20 +224,39 @@ def drive(lane):
     expect_focus(301)
     assert not rpc('Player.GetActivePlayers')
     assert 'channels.m3u' not in Path('fixture.log').read_text()
+    if busy:
+        (home / 'arm-watch-fill').touch()
+        key('Back')
+        expect_focus(100)
+        assert label(150) == 'Fixture listing 2 at slot 1'
+        wait(lambda: (home / 'watch-fill-begin').is_file(), 'Idle half-hour request reached the server', 30)
+        assert fill_claim_active(home), 'Held Guide read did not have an active saved-fill claim'
+        open_pane(hub)
+        expect_focus(301)
+        assert not flag('Control.IsVisible(302)')
     key('Select')
     wait(lambda: window() != hub and focused_label() == 'Cancel', 'New explicit source choice')
     key('Down')
     key('Down')
     wait(lambda: 'Fixture alternate source' in focused_label(), 'Alternate exact source selected')
+    confirmed = time_ns()
     key('Select')
     player = wait(lambda: video_player(rpc), 'Native video from the alternate source')
     rpc('Player.Stop', playerid=player)
     wait(lambda: not rpc('Player.GetActivePlayers'), 'Fixture player stopped')
     trace = Path('fixture.log').read_text()[len(log):]
-    exports = re.findall(r'GET (\S+/channels\.m3u\?\S+) HTTP', trace)
-    streams = re.findall(r'GET (\S+/stream\.mpg) HTTP', trace)
+    exports = re.findall(r'GET (\S+/channels\.m3u(?:\?\S*)?) HTTP', trace)
+    streams = re.findall(r'GET (\S+/stream\.mpg(?:\?\S*)?) HTTP', trace)
     assert exports == [EXPORT, EXPORT] and streams and set(streams) == {MEDIA}
     print('Kodi decoded the explicitly selected source after two exact export reads.', flush=True)
+    if busy:
+        wait(lambda: (home / 'watch-fill-end').is_file(), 'Held Guide request released')
+        begin = (home / 'watch-fill-begin').stat().st_mtime_ns
+        end = (home / 'watch-fill-end').stat().st_mtime_ns
+        assert begin <= confirmed < end, (begin, confirmed, end)
+        (home / 'watch-overlap.json').write_text(json.dumps(
+            dict(fill_start_ns=begin, watch_confirmation_ns=confirmed, fill_release_ns=end), indent=2) + '\n')
+        print('The selected source was confirmed while the saved Guide response was held.', flush=True)
 
     for _ in range(5):
         if window() == 10000:
@@ -238,6 +279,15 @@ def drive(lane):
     assert not rpc('Player.GetActivePlayers')
     assert not re.search(r'"(?:POST|PUT|PATCH|DELETE) |/hls', Path('fixture.log').read_text())
     print('Complete replay restored the positive actions without invoking them.', flush=True)
+
+
+def fill_claim_active(home):
+    from contextlib import closing
+    import sqlite3
+
+    store = home / '.kodi/userdata/addon_data/script.channelsdvr.hub/guide-preview-v1.sqlite3'
+    with closing(sqlite3.connect(store.as_uri() + '?mode=ro', uri=True, timeout=.3)) as db:
+        return db.execute("SELECT count(*) FROM guide_fill_runs WHERE token<>''").fetchone() == (1,)
 
 
 def video_player(rpc):

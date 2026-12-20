@@ -3,7 +3,7 @@ set -euo pipefail
 umask 077
 
 if [[ $# -lt 1 || $# -gt 3 ]]; then
-    echo "Usage: bash $0 RELEASE_049_NATIVE_GUIDE_HARNESS [--repair|--retry] [--dry-run]" >&2
+    echo "Usage: bash $0 RELEASE_049_NATIVE_GUIDE_HARNESS [--repair|--retry|--watch-busy] [--dry-run]" >&2
     exit 2
 fi
 source=$(cd "$(dirname "$0")/.." && pwd)
@@ -13,7 +13,7 @@ mode=watch
 dry_run=false
 for option in "$@"; do
     case $option in
-        --repair|--retry)
+        --repair|--retry|--watch-busy)
             test "$mode" = watch
             mode=${option#--}
             ;;
@@ -84,9 +84,11 @@ if mode in ('repair', 'retry'):
 if mode == 'retry':
     from guide_fill_retry import shorten_disposable_sweep
     shorten_disposable_sweep(home / '.kodi/addons' / ADDON)
+if mode == 'watch-busy':
+    (home / 'watch-busy-fixture').touch()
 tree.write(path, encoding='utf-8')
 PY
-if [[ $mode == watch ]]; then
+if [[ $mode == watch || $mode == watch-busy ]]; then
     ffmpeg -hide_banner -loglevel error -nostdin \
     -f lavfi -i 'testsrc2=size=320x180:rate=25' -f lavfi -i 'sine=frequency=440:sample_rate=48000' \
     -t 20 -c:v libx264 -threads 1 -preset ultrafast -pix_fmt yuv420p -c:a aac -f mpegts "$run/media/watch.ts"
