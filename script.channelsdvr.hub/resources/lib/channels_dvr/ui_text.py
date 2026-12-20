@@ -460,6 +460,15 @@ _ROWS = (
     ('guide_choose_exact_source', 31978, 'Choose a Guide source to act on a specific channel.'),
     ('guide_number_limit', 31979, 'Some channel numbers show separate source rows. Choose a Guide source to use their actions.'),
     ('guide_gap_partial', 31980, 'Partial DVR coverage'),
+    ('guide_slot_cached', 31981, 'Saved Guide'),
+    ('guide_slot_preparing_detail', 31982, 'Preparing the Guide for this slot. Check again once the current listings are ready.'),
+    ('guide_slot_retained_detail', 31983, 'Showing earlier Guide data. Refresh to check what the DVR returns for this slot.'),
+    ('guide_slot_row_no_airing', 31984, 'DVR sent a matching row with no airing at this time.'),
+    ('guide_slot_row_unmatched', 31985, 'No matching row in this DVR response for the selected slot. Check the Guide in Channels DVR for the same source and time.'),
+    ('guide_slot_row_unusable', 31986, 'The DVR supplied matching data that Hub could not use for this slot. See the Guide counts in Connection status.'),
+    ('guide_slot_row_partial', 31987, 'Some sources sent matching rows with no airing here. Choose a source to check its row.'),
+    ('guide_slot_coverage_unknown', 31988, 'Current DVR row coverage is unknown for this slot. See Connection status.'),
+    ('guide_slot_conflict', 31989, 'Multiple DVR listings share this start time. Inspect the source-specific row.'),
     ('record_index_refresh', 31920, 'Refresh index'),
     ('record_index_count', 31922, 'Indexed {count} of {total} recordings'),
     ('record_index_count_unknown', 31923, 'Indexed {count} recordings'),
@@ -532,7 +541,7 @@ _ROWS = (
 IDS = MappingProxyType({key: number for key, number, _ in _ROWS})
 FALLBACK = MappingProxyType({key: value for key, _, value in _ROWS})
 RESERVED_IDS = BUILD_RESERVED_IDS | ARTWORK_RESERVED_IDS | frozenset((
-    30103, 30104, 30105, 30134, 30166, 30461, 30473, 30498, 30527, 30703, 30710))
+    30103, 30104, 30105, 30134, 30166, 30461, 30473, 30498, 30527, 30703, 30710, 30729))
 if set(IDS.values()) & RESERVED_IDS:
     raise ValueError('Retired localization IDs must never be reused')
 

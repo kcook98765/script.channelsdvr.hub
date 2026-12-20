@@ -10,7 +10,7 @@ from itertools import chain
 from . import guide_source_filter
 from .event_details_ui import MAX_EVENT_TIME
 from .guide import Cell, local_stamp
-from .guide_gap import station_label
+from .guide_gap import selected_delivery_gap, slot_scope, station_label
 from .guide_cache_policy import scroll_listings_pending
 from .guide_render import (AXIS_INSET, AXIS_TOP, JOB_ICON_SIZE, GRID_LEFT, GRID_WIDTH, GUIDE_PANEL_BOTTOM, GUIDE_ROWS,
                            GUIDE_STATUS_WIDTH, ROW_CAPTION_TOP, ROW_LANE_PITCH, ROW_PITCH, ROW_STATION_HEIGHT, ROW_TOP, draw, guide_inset, guide_panel_top, guide_poster)
@@ -246,7 +246,7 @@ def raise_selected_cell(painted):
             return
 
 
-def paint_guide(w, retained):
+def paint_guide(w, retained, data):
     guide = w.guide
     region = w._chrome.guide_region
     inset = guide_inset(region)
@@ -324,8 +324,11 @@ def paint_guide(w, retained):
     flags = flags_for(guide.current_product) if hittable and flags_for is not None else {}
     now = w.utc_now() if flags else None
     deadline = None
+    gap_scope = slot_scope(w, data) if live and guide.group_numbers else None
     for index, (cell, (x, y, width, height)) in enumerate(painted):
         title = display_text(cell.title, 160, w.strings) or w.t('untitled')
+        if gap_scope is not None and cell.event_id is None and not cell.overflow:
+            title = w.t(gap_scope[0]) if cell.selected else ''
         if live and not guide.group_numbers and cell.event_id is None and not cell.overflow:
             title = station_label(guide.channel(cell.channel), title, w.strings)
         marker = flags.get((cell.channel, cell.event_id, cell.start)) if now is not None and cell.start > now else None
@@ -341,11 +344,11 @@ def paint_guide(w, retained):
              job_icon=icon)
     w._guide_marker_deadline = deadline
     paint_clock(w, visible=True)
-    _context(w, retained)
+    _context(w, retained, gap_scope)
     status = getattr(getattr(w, '_guide_input', None), 'match_text', '')
     paint_match_badge(w, '' if retained else status)
     from .guide_response_ui import can_scroll_retained
-    if region == 'grid' and (not channels or retained and not can_scroll_retained(w, w._current_data())):
+    if region == 'grid' and (not channels or retained and not can_scroll_retained(w, data)):
         w._label(115, w.t('guide_empty_keys'))
     if guide.number_limit:
         w._label(113, w.t('guide_number_limit'))
@@ -377,7 +380,7 @@ def _local_facts(w, event):
     return result if type(result) is LocalFacts else None
 
 
-def _context(w, retained):
+def _context(w, retained, gap_scope):
     guide = w.guide
     channel = guide.channel(guide.selection.channel)
     title = station = metadata = episode = ''
@@ -390,7 +393,7 @@ def _context(w, retained):
         multiple = event is None and len(guide.members(channel.key)) > 1
         station = ' · '.join(filter(None, _station(w, channel, w.t('guide_multiple_sources') if multiple else None)))
         if event is None:
-            gap = (w.t(guide.gap_label(channel.key, guide.selection.anchor)) if guide.group_numbers
+            gap = (w.t((gap_scope or selected_delivery_gap(guide))[0]) if guide.group_numbers
                    else station_label(channel, strings=w.strings))
             title = gap or w.t('no_listing_selected')
             metadata = _listing_time(w, guide.selection.anchor, compact=True)
@@ -452,20 +455,27 @@ def paint_preview(w, retained=False):
     channel = guide.channel(guide.selection.channel) if not retained else None
     if channel is not None:
         event = guide.selected_event()
+        data = w._current_data() if guide.group_numbers and w._live_session is not None else None
+        scope = slot_scope(w, data) if data is not None else None
         if event is None:
-            gap = station_label(channel, strings=w.strings)
-            if w._guide_runtime.cached_display:
+            if data is not None:
+                body = w.t((scope or selected_delivery_gap(guide))[1])
+            elif w._guide_runtime.cached_display:
                 body = w.t('guide_cached_gap_detail')
             else:
+                gap = station_label(channel, strings=w.strings)
                 body = w.t('guide_station_detail' if gap else 'temporal_gap')
                 if w._live_session is not None:
                     body += '\n' + w.t('guide_coverage_hint')
-            if guide.group_numbers and len(guide.members(channel.key)) > 1:
-                body = w.t('guide_choose_exact_source')
+            if scope is None and guide.group_numbers and len(guide.members(channel.key)) > 1:
+                hint = w.t('guide_choose_exact_source')
+                body = body + '\n' + hint if data is not None else hint
         else:
             facts = _local_facts(w, event)
             ratings = _preview_ratings(w, event, facts)
             body = display_text(event.description, 820, w.strings) or w.t('no_description')
+            if data is not None and scope is None and guide.selected_listing_conflict(event):
+                body = w.t('guide_slot_conflict') + '\n\n' + body
             if guide.by_number and event.action_qualified and not guide.event_action_allowed(event):
                 body += '\n\n' + w.t('guide_choose_exact_source')
     _set(w, DESCRIPTION, 'setVisible', _set(w, DESCRIPTION, 'setText', body))

@@ -6,11 +6,13 @@ from time import monotonic
 from dataclasses import dataclass, field, replace
 from uuid import uuid4
 
+from .live_inputstreams import ADAPTIVE_ID, FFMPEGDIRECT_ID, LABEL_PREFIX
 from .models import ChannelKey
 from .normalization import DataState
 from .pass_browser import display_text
-from .playback_descriptors import (PlaybackDescriptor, PlaybackSelection, LibraryRecording,
-                                   LiveProviderScope, PlaybackError)
+from .playback_descriptors import (DEFAULT_HLS_PLAYER, DEFAULT_LIVE_FORMAT, HLS_PLAYERS, LIVE_STREAM_FORMATS,
+                                   LibraryRecording, LiveProviderScope, PlaybackDescriptor, PlaybackError,
+                                   PlaybackSelection)
 from .playback_worker import PlaybackResult, PlaybackWorker
 from .ui_modal import guarded_confirmation
 from .ui_text import text
@@ -18,7 +20,6 @@ from .ui_text import text
 
 _LIVE_INTENT_SECONDS = 300
 _LIVE_FAILURE_MESSAGES = {
-    'live_endpoint': 'live_read_endpoint',
     'live_limit': 'live_read_limit',
     'timeout': 'live_read_timeout',
     'unsupported_build': 'live_read_build',
@@ -28,6 +29,39 @@ _LIVE_FAILURE_MESSAGES = {
     'live_route_missing': 'live_read_route_missing',
     'live_route_ambiguous': 'live_read_route_ambiguous',
 }
+_LIVE_REASONS = {
+    'live_http': 'live_reason_http', 'live_transport': 'live_reason_transport',
+    'live_representation': 'live_reason_representation', 'live_json': 'live_reason_json',
+    'live_shape': 'live_reason_shape', 'live_limit': 'live_reason_limit',
+    'timeout': 'live_reason_timeout', 'unsupported_build': 'live_reason_build',
+    'live_playlist_invalid': 'live_reason_playlist', 'live_identity_missing': 'live_reason_identity_missing',
+    'live_identity_conflict': 'live_reason_identity_conflict', 'live_route_missing': 'live_reason_route_missing',
+    'live_route_ambiguous': 'live_reason_route_ambiguous', 'cancelled': 'live_result_cancelled',
+}
+_LIVE_TERMINAL = {
+    'stopped_observed': 'live_terminal_stopped', 'ended_observed': 'live_terminal_ended',
+    'error_observed': 'live_terminal_error',
+}
+_LIVE_HANDOFF = {
+    'handoff': 'live_handoff_sent', 'handoff_unknown': 'live_handoff_unknown',
+    'handoff_refused': 'live_handoff_refused', 'handoff_failed': 'live_handoff_preparation_failed',
+}
+
+
+@dataclass
+class _LiveDiagnostic:
+    session: object = field(repr=False)
+    stream_format: str
+    mode: str
+    addon_id: str | None = None
+    addon_status: str | None = None
+    inputstream_changed: bool = False
+    rechecking: bool = False
+    verified: bool = False
+    error: PlaybackError | None = None
+    handoff: str | None = None
+    av_started: bool = False
+    terminal: str | None = None
 
 
 @dataclass(frozen=True, eq=False)
@@ -41,6 +75,7 @@ class _LiveConsent:
     source_pinned: bool
     display_label: str = field(repr=False)
     provider_scope: LiveProviderScope = field(repr=False)
+    inputstream_state: tuple[str | None, int | None]
 
 
 class PlaybackUI:
@@ -59,6 +94,7 @@ class PlaybackUI:
         self._live_bookmark = None
         self.state = 'idle'
         self._error_stage = None
+        self._live_diagnostic = None
 
     def _config(self):
         w = self.window
@@ -75,6 +111,9 @@ class PlaybackUI:
 
     def _source(self):
         config = self._config()
+        live = self._live_diagnostic
+        if live is not None and live.session is not self.window._live_session:
+            self._live_diagnostic = None
         binding = None if config is None else (config, self.window._live_session,
             self.window._live_session._catalog_epoch)
         if binding != self._binding:
@@ -113,7 +152,13 @@ class PlaybackUI:
         if w.view in ('Guide', 'Search') and getattr(w._guide_runtime, 'cached_display', False):
             return None
         data = w._current_data()
-        if (not data.can_browse or data.loading or data.updated_at is None
+        # A gap in a source-specific row can identify a live channel even when
+        # the accepted Guide window is empty. Merged rows still need an airing
+        # that binds the source or a switch to an exact Guide source.
+        exact_gap = (w.view == 'Guide' and w.guide.group_numbers and not w.guide.by_number
+                     and w.guide.selection.event_id is None)
+        if (not (data.can_browse or exact_gap and data.state is DataState.EMPTY)
+                or data.loading or data.updated_at is None
                 or data.state not in (DataState.READY, DataState.EMPTY)
                 and not (w.view == 'Recordings' and data.state is DataState.PARTIAL)):
             return None
@@ -134,9 +179,19 @@ class PlaybackUI:
             if type(key) is not ChannelKey or key.namespace != config.namespace:
                 return None
             # Events (past/future included) never become a catch-up/startover ID.
+            stream_format = self._choice('live_stream_format', LIVE_STREAM_FORMATS, DEFAULT_LIVE_FORMAT)
+            hls_player = DEFAULT_HLS_PLAYER
+            if stream_format == 'hls':
+                hls_player = self._choice('live_hls_player', HLS_PLAYERS, DEFAULT_HLS_PLAYER)
+            if stream_format is None or hls_player is None:
+                return None
             return PlaybackSelection('live', key, self._epoch,
                 display_text(channel.number + ' ' + channel.name, 512, w.strings) or w.t('untitled'),
-                require_source=len(w.guide.members(key)) > 1)
+                require_source=stream_format == 'hls' or exact_gap or len(w.guide.members(key)) > 1,
+                live_format=stream_format, live_hls_player=hls_player,
+                live_timeshift=stream_format == 'ts' and self._preference('live_timeshift'),
+                live_hls_start_oldest=(stream_format == 'hls' and hls_player == DEFAULT_HLS_PLAYER
+                                       and self._preference('live_hls_start_oldest')))
         if w.view == 'Recordings':
             partial = data.state is DataState.PARTIAL
             if (data.state not in (DataState.READY, DataState.PARTIAL)
@@ -174,6 +229,17 @@ class PlaybackUI:
         except (AttributeError, RuntimeError, TypeError, ValueError):
             return False
 
+    def _choice(self, key, options, default):
+        try:
+            value = self.window.get_setting(key)
+        except (AttributeError, RuntimeError, TypeError, ValueError):
+            return None
+        if type(value) is not str:
+            return None
+        if value == '':
+            return default
+        return value if value in options else None
+
     def _recordings_root(self):
         try:
             if self.window.get_setting('recording_playback_method') == 'direct_file':
@@ -192,6 +258,16 @@ class PlaybackUI:
         self._detach_player()  # new attempt cannot sample or publish the old one
         self._error_stage = None
         selection = self.selection()
+        self._live_diagnostic = None
+        if selection is not None and selection.kind == 'live':
+            if selection.uses_adaptive:
+                addon_id = ADAPTIVE_ID
+                mode = 'adaptive_mode_oldest' if selection.live_hls_start_oldest else 'adaptive_mode'
+            elif selection.live_timeshift:
+                addon_id, mode = FFMPEGDIRECT_ID, 'timeshift_local'
+            else:
+                addon_id, mode = None, 'timeshift_standard'
+            self._live_diagnostic = _LiveDiagnostic(self.window._live_session, selection.live_format, mode, addon_id)
         if selection is None or (resume and (selection.kind != 'recording' or selection.partial)):
             self.state = 'selection_unavailable'
             gui.Dialog().ok(self.window.t('playback'), self.window.t('play_read_hint_required'))
@@ -257,8 +333,24 @@ class PlaybackUI:
                 and consent.selection == pending[0] and consent.attempt == pending[1]
                 and consent.context is pending[2] and self._current(pending))
 
+    def _inputstream_state(self, live):
+        if live.addon_id is None:
+            return None, None
+        status = self.window._inputstream_status(live.addon_id)
+        major = None
+        if live.addon_id == ADAPTIVE_ID and status == 'enabled':
+            major = self.window._kodi_major()
+            if major is None:
+                status = 'version_unknown'
+        live.addon_status = status
+        return status, major
+
+    def _same_inputstream(self, expected, live):
+        live.inputstream_changed = self._inputstream_state(live) != expected
+        return not live.inputstream_changed
+
     def _review_live(self, gui, pending: tuple[PlaybackSelection, str, tuple], descriptor,
-                     display_label: str, provider_scope: LiveProviderScope):
+                     display_label: str, provider_scope: LiveProviderScope, live: _LiveDiagnostic):
         """The first metadata result authorizes review. Playback requires a fresh result."""
         assert pending is not None
         w = self.window
@@ -272,7 +364,8 @@ class PlaybackUI:
             dialog = gui.Dialog()
             heading = w.t('play_live')
             body = (w.t('play_live_confirm', source=scope) + '\n\n'
-                    + w.t('live_recheck_notice', channel=display_label))
+                    + w.t('live_recheck_notice', channel=display_label,
+                          format=w.t(LIVE_STREAM_FORMATS[pending[0].live_format].label)))
             confirm = guarded_confirmation(gui, dialog)
             if not self._current(pending):
                 if self._pending is pending:
@@ -291,8 +384,27 @@ class PlaybackUI:
                 self.cancel()
                 self.state = 'selection_changed'
                 return
-            confirmed = confirm(heading, body)
+            inputstream_state = self._inputstream_state(live)
+            if not self._current(pending):
+                if self._pending is pending:
+                    self.cancel()
+                    self.state = 'selection_changed'
+                return
+            if live.addon_status not in (None, 'enabled'):
+                if live.addon_id == ADAPTIVE_ID:
+                    self.cancel()
+                    self.state = 'adaptive_unavailable'
+                    dialog.ok(heading, w.t('adaptive_' + live.addon_status) + '\n' + w.t('adaptive_watch_help'))
+                    return
+                if not self._choose_standard(gui, pending, descriptor, dialog, live, inputstream_state):
+                    return
+            confirmed = confirm(heading, body + '\n' + w.t('timeshift_mode_line', mode=w.t(live.mode)))
             current = confirmed is True and self._current(pending)
+            if current and live.addon_id is not None:
+                if not self._same_inputstream(inputstream_state, live):
+                    self._cancel_changed_inputstream(gui, pending, live)
+                    return
+                current = self._current(pending)
         except Exception:
             if self._pending is pending:
                 self.cancel()
@@ -312,7 +424,10 @@ class PlaybackUI:
         attempt = str(uuid4())
         consent = _LiveConsent(selection, attempt, context, self._binding,
                                 self._clock() + _LIVE_INTENT_SECONDS, descriptor.source_pinned,
-                                display_label, provider_scope)
+                                display_label, provider_scope, inputstream_state)
+        if self._live_diagnostic is not None:
+            self._live_diagnostic.rechecking = True
+            self._live_diagnostic.verified = False
         # Same serial worker, NEW client/attempt, original input lease. No GUI post
         # and no old URL/descriptor is carried into the fresh post-consent read.
         try:
@@ -326,6 +441,35 @@ class PlaybackUI:
         else:
             self.cancel()
             self.state = 'recheck_failed'
+
+    def _choose_standard(self, gui, pending, descriptor, dialog, live, expected):
+        answer = dialog.select(self.window.t('timeshift_' + live.addon_status),
+                               [self.window.t('timeshift_cancel'), self.window.t('timeshift_fallback')],
+                               preselect=0)
+        if self._pending is not pending:
+            return False
+        if (type(answer) is not int or answer != 1 or not self._current(pending)
+                or not self._fresh(descriptor)):
+            self.cancel()
+            self.state = 'cancelled'
+            return False
+        if not self._same_inputstream(expected, live):
+            self._cancel_changed_inputstream(gui, pending, live)
+            return False
+        if not self._current(pending):
+            if self._pending is pending:
+                self.cancel()
+                self.state = 'selection_changed'
+            return False
+        live.mode = 'timeshift_fallback_mode'
+        return True
+
+    def _cancel_changed_inputstream(self, gui, pending, live):
+        if self._pending is pending:
+            self.cancel()
+            prefix = LABEL_PREFIX[live.addon_id]
+            self.state = prefix + '_changed'
+            gui.Dialog().ok(self.window.t('playback'), self.window.t(prefix + '_retry_watch'))
 
     def poll(self, gui):
         w = self.window
@@ -355,6 +499,7 @@ class PlaybackUI:
         result = self.worker.poll() if self.worker is not None else None
         if result is not None and pending is not None and self._current(pending):
             selection, token, _ = pending
+            live = self._live_diagnostic if selection.kind == 'live' else None
             if type(result) is not PlaybackResult:
                 self.cancel()
                 self.state = 'metadata_rejected'
@@ -364,12 +509,16 @@ class PlaybackUI:
             descriptor = result.descriptor
             if (result.error is not None or descriptor is None):
                 self.cancel()
-                error = PlaybackError(result.error, result.error_stage)
+                error = PlaybackError(result.error, result.error_stage, http_status=result.http_status)
                 self.state = error.code
                 self._error_stage = error.stage
                 key = _LIVE_FAILURE_MESSAGES.get(error.code) if selection.kind == 'live' else None
+                if live is not None:
+                    live.error = error
                 if key is not None and error.stage is not None:
                     message = w.t(key, endpoint=w.t('live_stage_' + error.stage))
+                elif live is not None:
+                    message = w.t('live_read_failure', failure=self._live_failure(live))
                 else:
                     message = w.t('resume_unavailable' if self.state == 'resume_unavailable' else 'play_failed')
                 gui.Dialog().ok(w.t('playback'), message)
@@ -392,13 +541,16 @@ class PlaybackUI:
                 label, provider = descriptor.resolved_label, descriptor.live_scope
                 if (type(key) is not ChannelKey or type(label) is not str or not label.strip()
                         or type(provider) is not LiveProviderScope
-                        or (selection.require_source and not descriptor.source_pinned)
+                        or descriptor.mime != LIVE_STREAM_FORMATS[selection.live_format].mime
+                        or ((selection.require_source or selection.live_format == 'hls') and not descriptor.source_pinned)
                         or not provider.matches(key, descriptor.source_pinned)):
                     self.cancel()
                     self.state = 'metadata_rejected'
                     return
                 if consent is None:
-                    self._review_live(gui, pending, descriptor, label, provider)
+                    if live is not None:
+                        live.verified = True
+                    self._review_live(gui, pending, descriptor, label, provider, live)
                     return
                 if (not self._consent_matches(consent, pending) or label != consent.display_label
                         or provider != consent.provider_scope or descriptor.source_pinned != consent.source_pinned):
@@ -409,6 +561,8 @@ class PlaybackUI:
                 self.cancel()
                 self.state = 'cancelled'
                 return
+            if live is not None:
+                live.verified = True
             self.cancel(keep_input=True)
             lease = pending[2][2]
             try:
@@ -423,14 +577,22 @@ class PlaybackUI:
                     descriptor = replace(descriptor, art=(('thumb', reference),))
                 self.player = factory(w._dispatcher.assert_owner)
                 def admit():
-                    return (self._context_current(selection, pending[2])
+                    return ((consent is None or self._same_inputstream(consent.inputstream_state, live))
+                        and self._context_current(selection, pending[2])
                         and self._fresh(descriptor)
                         and (selection.kind != 'live' or (type(consent) is _LiveConsent
                              and consent.binding is self._binding and self._clock() < consent.expires_at))
                         and w._dispatcher.commit_playback(lease))
                 windowed = self._preference('playback_start_windowed')
                 focus = w._chrome.capture(w._chrome.focus()) if not windowed else None
-                outcome = self.player.handoff(descriptor, admit=admit, windowed=windowed)
+                mode = {}
+                if consent is not None:
+                    status, major = consent.inputstream_state
+                    if live.addon_id == ADAPTIVE_ID:
+                        mode['kodi_major'] = major
+                    elif live.addon_id == FFMPEGDIRECT_ID and status == 'enabled':
+                        mode['timeshift'] = True
+                outcome = self.player.handoff(descriptor, admit=admit, windowed=windowed, **mode)
                 if outcome is True and focus is not None and focus.command == 'playback.play':
                     # WindowXML reinitializes after Kodi returns from fullscreen.
                     # Keep only the exact published action, for presentation on return.
@@ -445,9 +607,13 @@ class PlaybackUI:
                     gui.Dialog().ok(w.t('playback'), w.t('play_failed'))
             finally:
                 w._dispatcher.cancel_playback_input(lease)
+            if live is not None:
+                live.handoff = _LIVE_HANDOFF.get(self.state)
             if (selection.kind == 'live' and self.state in ('handoff_failed', 'handoff_unknown', 'handoff_refused')
                     and not w._closed and w._owns_playback_foreground()):
-                gui.Dialog().ok(w.t('playback'), w.t('live_handoff_failed'))
+                message = (LABEL_PREFIX[live.addon_id] + '_retry_watch' if live.inputstream_changed
+                           else 'live_handoff_failed')
+                gui.Dialog().ok(w.t('playback'), w.t(message))
             if (self.state == 'handoff' and selection.kind == 'recording'
                     and result.direct_fallback is True):
                 try:
@@ -457,6 +623,12 @@ class PlaybackUI:
                     pass  # The stream was already handed off exactly once.
         if self.player is not None:
             for state in self.player.poll():
+                live = self._live_diagnostic
+                if live is not None and live.handoff in ('live_handoff_sent', 'live_handoff_unknown'):
+                    if state == 'av_started':
+                        live.av_started = True
+                    if state in _LIVE_TERMINAL:
+                        live.terminal = _LIVE_TERMINAL[state]
                 if self._pending is None and self.state != 'handoff_unknown':
                     self.state = state  # callbacks cannot resolve an ambiguous send
                     if state == 'av_started' and self._live_bookmark is not None:
@@ -469,8 +641,42 @@ class PlaybackUI:
                                 and w._saved_config() == config):
                             hub.remember_live(channel)
 
+    def _live_failure(self, live):
+        w = self.window
+        error = live.error
+        stage = w.t('live_stage_' + error.stage) if error.stage else w.t('live_stage_preflight')
+        reason = w.t(_LIVE_REASONS.get(error.code, 'live_reason_rejected'))
+        if error.http_status is not None:
+            reason = w.t('live_reason_http_status', status=error.http_status)
+        return w.t('live_preflight_failure',
+                   phase=w.t('live_after_confirmation' if live.rechecking else 'live_before_confirmation'),
+                   stage=stage, reason=reason)
+
     def diagnostic_text(self):
         self.window._dispatcher.assert_owner()
+        live = self._live_diagnostic
+        if live is not None and live.session is self.window._live_session:
+            w = self.window
+            if live.error is not None:
+                preflight = self._live_failure(live)
+            elif live.verified:
+                preflight = w.t('live_verified_after' if live.rechecking else 'live_verified_before')
+            elif self._pending is not None:
+                preflight = w.t('live_checking_after' if live.rechecking else 'live_checking_before')
+            else:
+                preflight = w.t('live_check_incomplete')
+            diagnostic = w.t('live_diagnostic', preflight=preflight,
+                       format=w.t(LIVE_STREAM_FORMATS[live.stream_format].label),
+                       handoff=w.t(live.handoff or 'live_handoff_not_attempted'),
+                       av=w.t('live_observed' if live.av_started else 'live_not_observed'),
+                       terminal=w.t(live.terminal or 'live_not_observed'))
+            diagnostic += '\n' + w.t('timeshift_mode_line', mode=w.t(live.mode))
+            if live.addon_status is not None:
+                prefix = LABEL_PREFIX[live.addon_id] + '_'
+                diagnostic += '\n' + w.t(prefix + live.addon_status)
+                if live.inputstream_changed:
+                    diagnostic += '\n' + w.t(prefix + 'changed')
+            return diagnostic
         # An explicit diagnostic checkpoint, not a poll loop or a control gate.
         sample = (self.player.recording_readback() if self.player is not None and self._pending is None
                   else None)

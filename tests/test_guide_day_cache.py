@@ -139,6 +139,38 @@ class DailyGuideTests(unittest.TestCase):
                 runtime.automatic_refresh()
             self.assertEqual(runtime.request.call_count,1)
 
+    def test_cached_empty_now_slot_refreshes_live_once_when_idle(self):
+        window = NS(_live_session=object(), view='Guide', _metadata_loader=NS(work_quiet=True),
+                    _route=NS(parent=None), _chrome=NS(guide_region='grid'),
+                    _owns_input=lambda: True, get_setting=Mock(return_value='0'),
+                    utc_now=lambda: NOW+60,
+                    guide=NS(viewport=NOW, selection=NS(anchor=NOW),
+                             selected_event=Mock(return_value=None)))
+        runtime = GuideRuntime(window)
+        runtime.request = Mock()
+        with patch.object(GuideRuntime, 'ready', new_callable=PropertyMock, return_value=True), \
+             patch.object(GuideRuntime, 'cached_display', new_callable=PropertyMock, return_value=True), \
+             patch('channels_dvr.guide_runtime.monotonic', return_value=100) as tick:
+            runtime.automatic_refresh()  # Automatic refresh disabled.
+            window.get_setting.return_value = ''
+            tick.return_value = 105
+            window.guide.selection.anchor = NOW + 1800
+            runtime.automatic_refresh()  # Future listing should stay on disk.
+            tick.return_value = 110
+            window.guide.selection.anchor = NOW
+            window.guide.selected_event.return_value = object()
+            runtime.automatic_refresh()  # Current slot already has a listing.
+            tick.return_value = 115
+            runtime.note_input()
+            window.guide.selected_event.return_value = None
+            runtime.automatic_refresh()  # Still navigating.
+            runtime.request.assert_not_called()
+            tick.return_value = 120
+            runtime.automatic_refresh()
+            tick.return_value = 125
+            runtime.automatic_refresh()
+            runtime.request.assert_called_once_with(NOW, focus=NOW, background=True)
+
     def test_warming_is_independent_of_the_due_refresh_setting(self):
         window = NS(_live_session=object(), view='Guide', _metadata_loader=NS(work_quiet=True),
                     _route=NS(parent=None), _chrome=NS(guide_region='grid'),

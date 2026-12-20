@@ -86,6 +86,38 @@ class PlaybackAdapterTests(unittest.TestCase):
         self.item.setPath.assert_called_once_with(path)
         self.item.setProperty.assert_any_call('StartOffset', '16')
 
+    def test_live_inputstreams_refuse_incompatible_handoffs_before_kodi(self):
+        live = PlaybackSelection('live', ChannelKey('fixture', 'source', 'station'), 1, 'Listing',
+                                 live_format='hls', live_timeshift=True, live_hls_start_oldest=True)
+        hls = replace(self.descriptor, selection=live, resolved_label='Fixture', source_pinned=True,
+                      mime='application/vnd.apple.mpegurl')
+        standard = replace(hls, selection=replace(live, live_hls_player='standard'))
+        ts = replace(hls, selection=replace(live, live_format='ts'))
+        for descriptor, kwargs in (
+                (hls, {'timeshift': True, 'kodi_major': 21}), (hls, {'timeshift': True}),
+                (hls, {}), (hls, {'kodi_major': '21'}),
+                (replace(hls, source_pinned=False), {'kodi_major': 21}),
+                (replace(hls, mime='video/mp2t'), {'kodi_major': 21}),
+                (standard, {'kodi_major': 21}), (standard, {'timeshift': True}),
+                (replace(standard, source_pinned=False), {}), (replace(standard, mime='video/mp2t'), {}),
+                (replace(hls, selection=replace(live, live_hls_player='ffmpegdirect')), {}),
+                (ts, {'timeshift': True}), (ts, {'kodi_major': 21}),
+                (self.descriptor, {'timeshift': True}), (self.descriptor, {'kodi_major': 21})):
+            with self.subTest(kwargs=kwargs, kind=descriptor.selection.kind, mime=descriptor.mime):
+                admit = Mock()
+                self.assertFalse(self.native.handoff(descriptor, admit=admit, **kwargs))
+                admit.assert_not_called()
+        self.list_item.assert_not_called()
+        self.play.assert_not_called()
+
+    def test_recording_ignores_hls_start_preference(self):
+        selection = replace(RECORDING, live_hls_start_oldest=True)
+        descriptor = replace(self.descriptor, selection=selection)
+        self.assertTrue(self.native.handoff(descriptor))
+        self.assertEqual([call.args for call in self.item.setProperty.call_args_list], [
+            ('StartOffset', '0'), ('ChannelsDvrHub.PlaybackAttempt', 'fixture-attempt')])
+        self.play.assert_called_once_with(LOCATOR, self.item, windowed=False)
+
     def test_recordings_root_is_used_only_for_explicit_direct_file_preference(self):
         root = '/mnt/fixture-recordings'
         for method, value, expected in (('', root, ''), ('streaming', root, ''),

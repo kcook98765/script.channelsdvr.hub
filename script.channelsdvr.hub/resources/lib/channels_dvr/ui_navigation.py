@@ -391,6 +391,9 @@ def _execute_workflow(w, gui, selected, origin):
         dialog_for(w, gui).textviewer(w.t('connection_diagnostics'), body)
     elif selected == 'settings.preferences':
         settings(w)
+    elif selected in ('playback.timeshift_setup', 'playback.adaptive_setup'):
+        from .live_inputstreams import ADAPTIVE_ID, FFMPEGDIRECT_ID
+        w._setup_inputstream(gui, ADAPTIVE_ID if selected == 'playback.adaptive_setup' else FFMPEGDIRECT_ID)
     elif selected in CONNECTION_ACTIONS:
         execute_connection(w, gui, selected)
     elif selected in ('appearance.library', 'appearance.scheduled', 'appearance.passes'):

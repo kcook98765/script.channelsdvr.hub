@@ -413,7 +413,7 @@ class GuideRuntime:
         self._disk_cache.cancel()
 
     def automatic_refresh(self) -> None:
-        """Refresh once due while Hub is open; no timer or background service."""
+        """Refresh from the active Hub only."""
         guide_cache_policy.warm(self,monotonic())
         tick = monotonic()
         if tick < self._next_auto_check:
@@ -428,6 +428,7 @@ class GuideRuntime:
                 or (w.view == 'Guide' and w._chrome.guide_region != 'grid')):
             return
         if self.cached_display:
+            guide_cache_policy.refresh_now_gap(self, tick)
             return
         interval = refresh_interval(w.get_setting('guide_refresh_hours'))
         product = w.guide.current_product

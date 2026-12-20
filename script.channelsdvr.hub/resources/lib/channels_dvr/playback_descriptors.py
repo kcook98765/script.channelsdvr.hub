@@ -18,21 +18,42 @@ from .pass_browser import display_text
 
 
 LIVE_PLAYLIST_BYTES = 4 * 1024 * 1024
-LIVE_STAGES = frozenset(('status', 'channels', 'devices', 'playlist'))
+LIVE_STAGES = frozenset(('status', 'channels', 'devices', 'playlist', 'status_recheck'))
+DEFAULT_LIVE_FORMAT = 'ts'
+DEFAULT_HLS_PLAYER = 'adaptive'
+HLS_PLAYERS = (DEFAULT_HLS_PLAYER, 'standard')
+
+
+@dataclass(frozen=True)
+class LiveStreamFormat:
+    path: tuple[str, ...]
+    mime: str
+    label: str
+
+
+LIVE_STREAM_FORMATS = {
+    'ts': LiveStreamFormat(('stream.mpg',), 'video/mp2t', 'live_format_ts'),
+    'hls': LiveStreamFormat(('hls', 'master.m3u8'), 'application/vnd.apple.mpegurl', 'live_format_hls'),
+}
+
+
 _PLAYLIST_NEWLINE = re.compile(r'\r\n|[\n\r\v\f\x1c-\x1e\x85\u2028\u2029]')
 _PLAYBACK_CODES = frozenset((
     'metadata_rejected', 'file_missing', 'cancelled', 'timeout', 'network_error',
-    'unsupported_build', 'resume_unavailable', 'live_endpoint', 'live_limit',
+    'unsupported_build', 'resume_unavailable', 'live_http', 'live_transport',
+    'live_representation', 'live_json', 'live_shape', 'live_limit',
     'live_playlist_invalid', 'live_identity_missing', 'live_identity_conflict',
     'live_route_missing', 'live_route_ambiguous',
 ))
 
 
 class PlaybackError(Exception):
-    """Closed diagnostic code only; never propagate URLs/response/exception text."""
-    def __init__(self, code='metadata_rejected', stage=None):
+    """Closed diagnostic fields. No URLs, response text or exception details."""
+    def __init__(self, code='metadata_rejected', stage=None, *, http_status=None):
         self.code = code if type(code) is str and code in _PLAYBACK_CODES else 'metadata_rejected'
         self.stage = stage if type(stage) is str and stage in LIVE_STAGES else None
+        self.http_status = (http_status if self.code == 'live_http' and self.stage is not None
+                            and type(http_status) is int and 100 <= http_status <= 599 else None)
         super().__init__(self.code)
 
 
@@ -75,6 +96,14 @@ class PlaybackSelection:
     partial: bool = False
     expected_build: str | None = None
     require_source: bool = False
+    live_format: str = DEFAULT_LIVE_FORMAT
+    live_timeshift: bool = False
+    live_hls_start_oldest: bool = False
+    live_hls_player: str = DEFAULT_HLS_PLAYER
+
+    @property
+    def uses_adaptive(self) -> bool:
+        return self.kind == 'live' and self.live_format == 'hls' and self.live_hls_player == DEFAULT_HLS_PLAYER
 
 
 @dataclass(frozen=True)
@@ -266,9 +295,9 @@ def resume_position(public, file, selected):
 
 
 def _live_rows(value, limit, stage):
-    require(type(value) is list, 'live_endpoint', stage)
+    require(type(value) is list, 'live_shape', stage)
     require(len(value) <= limit, 'live_limit', stage)
-    require(all(type(entry) is dict for entry in value), 'live_endpoint', stage)
+    require(all(type(entry) is dict for entry in value), 'live_shape', stage)
     return value
 
 
@@ -303,16 +332,28 @@ def live_channel_evidence(key, channels, devices):
     except PlaybackError:
         raise PlaybackError('live_identity_conflict', 'channels') from None
     catalog = _live_rows(channels, 10000, 'channels')
-    try:
-        for entry in catalog:
-            component(entry.get('id'))
-            component(entry.get('source_id'))
-    except PlaybackError:
-        raise PlaybackError('live_endpoint', 'channels') from None
     public = _unique_live_match(catalog,
         lambda r: r.get('id') == key.channel_id and r.get('source_id') == key.source_id, 'channels')
     number = public.get('number')
     require(type(number) is str and bool(number.strip()), 'live_identity_conflict', 'channels')
+    route_ids = (key.channel_id, number)
+    usable_catalog = []
+    for entry in catalog:
+        entry_id = entry.get('id')
+        try:
+            component(entry_id)
+            component(entry.get('source_id'))
+        except PlaybackError:
+            # Catalog identity strings can be unusable in URLs. Exclude such a
+            # row only when both identifiers rule out a collision with the
+            # selected backend ID and its possible GuideNumber route.
+            entry_number = entry.get('number')
+            if (type(entry_id) is not str or not entry_id.strip() or entry_id in route_ids
+                    or type(entry_number) is not str or not entry_number.strip() or entry_number in route_ids):
+                raise PlaybackError('live_identity_conflict', 'channels') from None
+            continue
+        usable_catalog.append(entry)
+    catalog = usable_catalog
     inventories = _live_rows(devices, 256, 'devices')
     source = _unique_live_match(inventories, lambda r: r.get('DeviceID') == key.source_id, 'devices')
     source_channels = _live_rows(source.get('Channels'), 10000, 'devices')
@@ -348,26 +389,46 @@ def live_url(origin, key, channels, devices, playlist, *, check=lambda: None):
     return live_playlist_url(origin, evidence, playlist, check=check)
 
 
-def live_playlist_url(origin, evidence, playlist, *, scoped=False, check=lambda: None):
+def live_playlist_url(origin, evidence, playlist, *, scoped=False, stream_format=DEFAULT_LIVE_FORMAT,
+                      check=lambda: None):
     key, number = evidence.key, evidence.number
+    require(type(stream_format) is str and stream_format in LIVE_STREAM_FORMATS)
+    stream = LIVE_STREAM_FORMATS[stream_format]
+    require(stream_format != 'hls' or scoped, 'live_route_missing', 'playlist')
     require(scoped or not evidence.number_needs_source, 'live_identity_conflict', 'devices')
     require(not scoped or key.source_id != 'ANY', 'live_identity_conflict', 'channels')
 
     accepted = None
     unambiguous_alias = None
+    route_ids = (key.channel_id, number) if evidence.number_alias else (key.channel_id,)
+    sources = (key.source_id,) if scoped else (key.source_id, 'ANY')
+    allowed_options = ('codec=copy', 'format=' + stream_format)
     for attrs, value in m3u(playlist, check=check):
+        advertised_id = attrs.get('channel-id') in route_ids
+        try:
+            raw = urlsplit(value)
+            parts = path_segments(raw.path)
+        except (PlaybackError, ValueError):
+            require(not scoped and not advertised_id, 'live_route_missing', 'playlist')
+            continue
+        path = tuple(raw.path.split('/')[1:])
+        channel_route = path[0:3:2] == ('devices', 'channels') and path[4:] == stream.path
+        selected_route = len(parts) >= 4 and parts[0:3:2] == ('devices', 'channels') and parts[3] in route_ids
+        if not (scoped or advertised_id or selected_route):
+            continue
+        # The export request specifies original video. Older exports can omit
+        # either query parameter on their advertised links.
+        _, separator, query = value.partition('?')
+        options = query.split('&', 2) if separator else []
+        require(channel_route and parts[1] in sources
+                and (not raw.scheme or raw.netloc)
+                and len(options) == len(set(options))
+                and all(option in allowed_options for option in options),
+                'live_route_missing', 'playlist')
         try:
             url = media_url(origin, value)
-            parts = path_segments(urlsplit(url).path)
         except PlaybackError:
-            require(not scoped, 'live_route_missing', 'playlist')
-            continue
-        native_route = (len(parts) == 5 and parts[0] == 'devices' and parts[2] == 'channels'
-                        and parts[4] == 'stream.mpg')
-        if scoped:
-            require(native_route and parts[1] == key.source_id, 'live_route_missing', 'playlist')
-        elif not native_route or parts[1] not in (key.source_id, 'ANY'):
-            continue
+            raise PlaybackError('live_route_missing', 'playlist') from None
         route_id = parts[3]
         if route_id == key.channel_id:
             # tvg-id is an external guide ID, not a backend-channel authority.
@@ -392,9 +453,8 @@ def live_playlist_url(origin, evidence, playlist, *, scoped=False, check=lambda:
                 if not unambiguous_alias:
                     continue
         else:
-            if scoped:
-                require(attrs.get('channel-id') != key.channel_id and attrs.get('tvg-chno') != number,
-                        'live_identity_conflict', 'playlist')
+            require(not advertised_id and (not scoped or attrs.get('tvg-chno') != number),
+                    'live_identity_conflict', 'playlist')
             continue
         if parts[1] == 'ANY':
             require(not evidence.duplicate_id, 'live_route_ambiguous', 'playlist')
@@ -408,7 +468,7 @@ def live_playlist_url(origin, evidence, playlist, *, scoped=False, check=lambda:
 def live_label(key, channels):
     """Fresh station display only; never selected EPG title or tune identity."""
     matches = [r for r in rows(channels) if r.get('id') == key.channel_id and r.get('source_id') == key.source_id]
-    require(len(matches) == 1)
+    require(len(matches) == 1, 'live_identity_conflict', 'channels')
     def label(value):
         if type(value) is not str:
             return None
@@ -416,6 +476,6 @@ def live_label(key, channels):
         safe = ''.join(f'\\u{ord(c):04X}' if 0xD800 <= ord(c) <= 0xDFFF else c for c in value[:512])
         return display_text(safe, 512)
     number = label(matches[0].get('number'))
-    require(number is not None)
+    require(number is not None, 'live_identity_conflict', 'channels')
     name = label(matches[0].get('name'))
     return display_text(number + (' ' + name if name and name != number else ''), 512)

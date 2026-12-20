@@ -4,9 +4,40 @@ Groups do not establish backend mapping state, guide-row presence or the raw
 reason a station value is unusable. Accepted events always take precedence.
 """
 
+from .normalization import DataState
 from .ui_text import FALLBACK, text
 
 _GAPS = ('Guide station unqualified', 'Guide station missing')
+_DELIVERY_DETAILS = {
+    'no_listing': 'guide_slot_row_no_airing',
+    'guide_gap_omitted': 'guide_slot_row_unmatched',
+    'guide_gap_unusable': 'guide_slot_row_unusable',
+    'guide_gap_partial': 'guide_slot_row_partial',
+    'guide_gap_unknown': 'guide_slot_coverage_unknown',
+}
+
+
+def slot_scope(window, data):
+    """Qualify the selected display before explaining any response evidence."""
+    runtime = window._guide_runtime
+    if runtime.cached_display:
+        return 'guide_slot_cached', 'guide_cached_gap_detail'
+    if data.loading:
+        return 'preparing_guide', 'guide_slot_preparing_detail'
+    if runtime.error or runtime.guide_size is not None:
+        return 'guide_unavailable', 'guide_slot_coverage_unknown'
+    if data.stale:
+        return 'guide_slot_cached', 'guide_slot_retained_detail'
+    if not runtime.ready:
+        return 'preparing_guide', 'guide_slot_preparing_detail'
+    if data.state not in (DataState.READY, DataState.EMPTY):
+        return 'guide_unavailable', 'guide_slot_coverage_unknown'
+    return None
+
+
+def selected_delivery_gap(guide):
+    label = guide.gap_label(guide.selection.channel, guide.selection.anchor)
+    return label, _DELIVERY_DETAILS[label]
 
 
 def station_label(channel, default='', strings=FALLBACK):

@@ -19,7 +19,7 @@ from .guide import GuideController, Selection
 from .guide_runtime import GuideRuntime, display_repository
 from .guide_response_ui import can_scroll_retained
 from .guide_fixture_data import FixtureMode as FixtureMode
-from .guide_gap import show_station_gap
+from .guide_gap import selected_delivery_gap, show_station_gap, slot_scope
 from .guide_render import RenderMemo, draw, ensure_pool
 from .guide_screen import (
     hide_guide, paint_empty_guide, paint_guide, paint_guide_notice, paint_source_notice,
@@ -51,7 +51,7 @@ from .kodi_favourites import add_shortcut
 from .ui_navigation import execute_command
 from .ui_routes import Route, SearchOrigin, SearchReturn, VIEW_KEYS, enter, launch_view, presentation_scope
 from .ui_hits import Hit
-from .ui_modal import ModalGui, dialog_for, modal_input
+from .ui_modal import ModalGui, dialog_for, modal_call, modal_input
 from . import dvr_list_ui, library_list_ui, list_layouts, settings_grid
 from .ui_search import SearchUI
 from .ui_status import STATUS_KEYS
@@ -59,6 +59,7 @@ from .ui_recordings import progress_notice
 from .sync_status import recordings_line, status_tick
 from .artwork_ui import ArtworkUI, show_media_details
 from .playback_ui import PlaybackUI
+from . import live_inputstreams
 from .dashboard_ui import DashboardUI
 from .time_display import DEFAULT as DEFAULT_TIME, TimeDisplay
 from .hub_theme import DEFAULT as DEFAULT_THEME, select_theme
@@ -354,9 +355,10 @@ class ChannelsWindow(xbmcgui.WindowXML):
 
     def get_setting(self, key: str) -> str | bool:
         toggles = ('development_metadata_enabled', 'ShowDeveloperTools',
-                   'playback_start_windowed', 'guide_local_library_match', 'hub_header_clock', 'hub_header_temperature', 'guide_match_sources', 'show_sync_progress', *WRITE_KEYS)
-        if key not in (*toggles, 'server_origin', 'server_expected_version', 'recording_playback_method',
-                       'recordings_root', 'dashboard_refresh_minutes', 'guide_refresh_hours', 'guide_cache_days',
+                   'playback_start_windowed', 'live_timeshift', 'live_hls_start_oldest', 'guide_local_library_match',
+                   'hub_header_clock', 'hub_header_temperature', 'guide_match_sources', 'show_sync_progress', *WRITE_KEYS)
+        if key not in (*toggles, 'server_origin', 'server_expected_version', 'recording_playback_method', 'live_stream_format',
+                       'live_hls_player', 'recordings_root', 'dashboard_refresh_minutes', 'guide_refresh_hours', 'guide_cache_days',
                        'guide_response_limit', 'guide_channel_order',
                        'hub_startup_view', 'hub_channel_preferences', 'hub_theme', 'hub_guide_source', 'hub_guide_origin_labels'):
             raise ValueError("Unknown owned setting")
@@ -365,6 +367,21 @@ class ChannelsWindow(xbmcgui.WindowXML):
         if key in toggles:
             return self._addon.getSettingBool(key)
         return self._addon.getSettingString(key)
+
+    def _inputstream_status(self, addon_id):
+        self._dispatcher.assert_owner()
+        return live_inputstreams.availability(getattr(xbmc, 'executeJSONRPC', None), addon_id)
+
+    def _kodi_major(self):
+        self._dispatcher.assert_owner()
+        return live_inputstreams.kodi_major(getattr(xbmc, 'executeJSONRPC', None))
+
+    def _setup_inputstream(self, gui, addon_id):
+        self._dispatcher.assert_owner()
+        route, layout = self._route, self._chrome.layout
+        live_inputstreams.setup(addon_id, dialog_for(self, gui), lambda: self._inputstream_status(addon_id), self.strings,
+            current=lambda: self._route is route and self._chrome.layout is layout and self._owns_playback_foreground(),
+            execute=lambda builtin: modal_call(self, xbmc.executebuiltin, builtin, True))
 
     def _refresh_dvr_permissions(self):
         self._dispatcher.assert_owner()
@@ -854,7 +871,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
                         self.t('demo_hint') if self.demo_allowed() else self.t('connection_prompt')))
             return
         if self.view == 'Guide':
-            paint_guide(self, retained)
+            paint_guide(self, retained, data)
             return retained
         library_list_ui.render(self, xbmcgui, self._rows(), data)
 
@@ -886,6 +903,12 @@ class ChannelsWindow(xbmcgui.WindowXML):
             self._dvr.show(dialog_for(self, xbmcgui))
             return
         data = self._current_data()
+        if (self.view == 'Guide' and self._live_session is not None and self._development_blocked is None
+                and self.guide.group_numbers and self.guide.selected_event() is None
+                and self.guide.channel(self.guide.selection.channel) is not None):
+            title, detail = slot_scope(self, data) or selected_delivery_gap(self.guide)
+            dialog_for(self, xbmcgui).ok(self.t(title), self.t(detail))
+            return
         if (self._live_session is not None and self._development_blocked is None
                 and self.view == "Guide" and self._guide_runtime.ready
                 and self.guide.selected_event() is None and not self.guide.group_numbers):

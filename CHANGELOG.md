@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.9 Alpha
+
+- Refresh an empty cached Now slot from the DVR and distinguish pending, missing, and empty Guide listings.
+- Allow Watch on an explicitly selected source even when no programme is listed. Unrelated malformed channel entries no longer block checks for the intended channel.
+- Improve large-lineup tuner inventory handling and report redacted diagnostics for Guide coverage, tuner inventory, and each stage of starting playback.
+- Keep Original (MPEG-TS) with Kodi's standard player as the default. HLS can use InputStream Adaptive (when available) or Kodi's standard player. Optional local MPEG-TS timeshift uses FFmpeg Direct. Buffer and seek behavior vary by stream and device.
+
 ## 0.4.8 Alpha
 
 - In the Guide, **Guide source → All sources** and **Collection → All channels** group listings by exact channel number and keep each airing tied to its source. Choose **By source** or a specific Guide source for source-specific actions.

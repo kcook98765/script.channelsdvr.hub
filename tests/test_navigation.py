@@ -27,7 +27,7 @@ from channels_dvr.guide_index import IndexInput, build_index
 from channels_dvr.guide_limits import MIB, response_preset
 from channels_dvr.guide_render import (GRID_LEFT, GUIDE_PANEL_TOP, GUIDE_TAB_INSET, ROW_PITCH, ROW_TOP)
 from channels_dvr.guide_screen import (CLOCK, DAY, DESCRIPTION, GUIDE_SURFACE, HEADING, LOCAL_MATCH, METADATA,
-                                       NOW, RANGE, RATINGS, TITLE, day_choices, paint_clock, timeline_x)
+                                       NOW, RANGE, RATINGS, TITLE, day_choices, paint_clock, paint_preview, timeline_x)
 from channels_dvr.guide_source_filter import SETTING as GUIDE_SOURCE, updated as saved_guide_source
 from channels_dvr.hub_bookmarks import (
     BookmarkScope, HubBookmarks, MAX_BOOKMARK_BYTES, MAX_RECENT_TERMS,
@@ -1676,7 +1676,7 @@ class NavigationTests(unittest.TestCase):
 
         def configure(w):
             w._addon.getSettingString = lambda key: prefs.get(key, '')
-            w._addon.getSettingBool = lambda key: key == 'development_metadata_enabled'
+            w._addon.getSettingBool = lambda key: key == 'development_metadata_enabled' or prefs.get(key, False)
             w.utc_now = lambda: start + 60
             w._hub_session.poll = Mock(return_value=False)
             w._dashboard_ui.worker.request = self.forbidden('Dashboard transport')
@@ -1743,26 +1743,169 @@ class NavigationTests(unittest.TestCase):
         from channels_dvr.playback_worker import PlaybackWorker
         from test_native_playback import LivePlaylistFixture
 
-        for answer, state in ((False, 'cancelled'), (True, 'handoff'), (True, 'live_route_missing')):
-            with self.subTest(state=state):
-                self.w, publish, _ = self.source_filter_window({'server_origin': '192.0.2.10'}, group_numbers=True)
+        for stream_choice, answer, state, gap, mutation, inputstream, kodi_major in (
+                ('ts', False, 'cancelled', False, None, None, None),
+                ('ts', True, 'handoff', False, None, None, None),
+                ('ts', True, 'handoff', False, 'oldest_on', None, None),
+                ('ts', True, 'handoff', False, 'oldest_on', 'enabled', None),
+                ('ts', True, 'live_route_missing', False, 'source', None, None),
+                ('ts', True, 'handoff', True, None, None, None),
+                ('ts', True, 'live_identity_conflict', True, 'identity', None, None),
+                ('ts', True, 'handoff', True, None, 'enabled', None),
+                ('ts', True, 'handoff', True, None, 'missing', None),
+                ('ts', False, 'cancelled', False, 'decline_fallback', 'missing', None),
+                ('ts', True, 'timeshift_changed', False, 'availability_in_fallback', 'disabled', None),
+                ('ts', True, 'timeshift_changed', False, 'availability_in_review', 'enabled', None),
+                ('ts', True, 'cancelled', False, 'timeshift_in_review', 'enabled', None),
+                ('hls', True, 'handoff', True, None, None, 19),
+                ('hls', True, 'handoff', False, None, None, 20),
+                ('hls', True, 'handoff', False, None, None, 21),
+                ('hls', True, 'handoff', False, None, 'enabled', 22),
+                ('hls', True, 'handoff', False, 'oldest_off', None, 21),
+                ('hls', True, 'handoff', False, 'oldest_invalid', None, 21),
+                ('hls', True, 'handoff', False, 'oldest_on', None, 21),
+                ('hls', True, 'selection_changed', False, 'oldest_in_prepare', None, 21),
+                ('hls', True, 'cancelled', False, 'oldest_in_review', None, 21),
+                ('hls', True, 'selection_changed', False, 'oldest_in_recheck', None, 21),
+                ('hls', True, 'handoff_refused', False, 'oldest_in_item', None, 21),
+                ('hls', True, 'adaptive_unavailable', False, 'adaptive_missing', None, 21),
+                ('hls', True, 'adaptive_unavailable', False, 'adaptive_disabled', 'enabled', 21),
+                ('hls', True, 'adaptive_unavailable', False, 'adaptive_unknown', None, 21),
+                ('hls', True, 'adaptive_unavailable', False, 'adaptive_version_unknown', None, '21'),
+                ('hls', True, 'live_route_missing', False, 'format', None, 21),
+                ('hls', True, 'cancelled', False, 'setting_in_review', None, 21),
+                ('hls', True, 'selection_changed', False, 'setting_in_recheck', None, 21),
+                ('hls', True, 'adaptive_changed', False, 'availability_in_review', None, 21),
+                ('hls', True, 'handoff_refused', False, 'availability_in_item', 'enabled', 21),
+                ('hls', True, 'handoff_refused', False, 'version_in_item', None, 21),
+                ('hls', True, 'handoff_unknown', True, 'sdk_error', 'enabled', 21),
+                ('hls', True, 'handoff', False, 'timeshift_in_recheck', 'enabled', 21),
+                ('hls:standard', True, 'handoff', False, 'oldest_on', 'enabled', None),
+                ('hls:standard', True, 'handoff', False, 'oldest_in_review', None, None),
+                ('hls:standard', False, 'cancelled', False, None, None, None),
+                ('hls:standard', True, 'live_route_missing', False, 'source_in_prepare', None, None),
+                ('hls:standard', True, 'live_route_missing', False, 'source', None, None),
+                ('hls:standard', True, 'live_route_missing', False, 'format', None, None),
+                ('hls:standard', True, 'selection_changed', False, 'player_in_prepare', None, None),
+                ('hls', True, 'cancelled', False, 'player_in_review', None, 21),
+                ('hls:standard', True, 'selection_changed', False, 'player_in_recheck', None, None),
+                ('hls:standard', True, 'handoff_refused', False, 'player_in_item', None, None)):
+            with self.subTest(stream_choice=stream_choice, state=state, gap=gap, mutation=mutation,
+                              inputstream=inputstream, kodi_major=kodi_major):
+                stream_format, _, hls_player = stream_choice.partition(':')
+                hls = stream_format == 'hls'
+                adaptive = hls and not hls_player
+                prefs = {'server_origin': '192.0.2.10'}
+                if hls:
+                    prefs['live_stream_format'] = stream_format
+                if hls_player:
+                    prefs['live_hls_player'] = hls_player
+                if inputstream is not None:
+                    prefs['live_timeshift'] = True
+                if mutation == 'oldest_off':
+                    prefs['live_hls_start_oldest'] = False
+                elif mutation == 'oldest_invalid':
+                    prefs['live_hls_start_oldest'] = 'true'
+                elif mutation in ('oldest_on', 'oldest_in_review'):
+                    prefs['live_hls_start_oldest'] = True
+                self.w, publish, _ = self.source_filter_window(prefs, group_numbers=True)
                 w = self.w
+                self.addCleanup(w.shutdown)
+                addon_id = 'inputstream.adaptive' if hls else 'inputstream.ffmpegdirect'
+                addon = {'status': 'enabled' if hls else inputstream, 'major': kodi_major}
+                if mutation in ('adaptive_missing', 'adaptive_disabled', 'adaptive_unknown'):
+                    addon['status'] = mutation.partition('_')[2]
+
+                def query_addon(request):
+                    self.assertTrue(adaptive or (not hls and inputstream is not None))
+                    query = json.loads(request)
+                    if query['method'] == 'Application.GetProperties':
+                        self.assertTrue(hls)
+                        self.assertEqual(query['params'], {'properties': ['version']})
+                        return json.dumps({'id': query['id'], 'result': {'version': {'major': addon['major']}}})
+                    self.assertEqual(query['method'], 'Addons.GetAddonDetails')
+                    self.assertEqual(query['params'], {'addonid': addon_id, 'properties': ['enabled']})
+                    if addon['status'] == 'missing':
+                        return json.dumps({'id': query['id'], 'error': {'code': -32602}})
+                    if addon['status'] == 'unknown':
+                        return 'private malformed SDK response'
+                    return json.dumps({'id': query['id'], 'result': {'addon': {
+                        'addonid': addon_id, 'enabled': addon['status'] == 'enabled'}}})
+
+                rpc, builtin = Mock(side_effect=query_addon), Mock()
                 config = w._development_config
-                fixture = LivePlaylistFixture(number_only=True)
-                channels = tuple(Channel(ChannelKey(config.namespace, source, fixture.number),
+                fixture = LivePlaylistFixture(number_only=not gap, stream_format=stream_format)
+                if mutation == 'source_in_prepare':
+                    fixture.scoped_body = fixture.playlist(SOURCE_A)
+                channels = tuple(Channel(ChannelKey(config.namespace, source, fixture.ids[source]),
                                          fixture.number, 'Fixture station', ('Visible',), f'Fixture {source}')
                                  for source in (SOURCE_A, SOURCE_B))
                 target = channels[1].key
                 start = w.utc_now() - 60
-                publish(channels, event_batch=MetadataBatch((
-                    Event('B-airing', target, start, start + 1800, 'Fixture B airing'),), DataState.READY))
+                fixture.channels.append(dict(id='custom/regional', source_id='M3U-Regional', number='90', hidden=True))
+                if gap:
+                    publish(channels, event_batch=MetadataBatch((), DataState.EMPTY))
+                    self.assertTrue(w._guide_runtime.ready)
+                    self.assertFalse(w._current_data().can_browse)
+                    self.assertIsNone(command_label(w, 'playback.play'))
+                    self.assertFalse(execute_command(w, self.gui, 'playback.play'))
+                    self.dialog.select.side_effect = lambda heading, labels, **kwargs: labels.index(
+                        w.t('guide_source') if heading == w.t('more') else f'Fixture {SOURCE_B}')
+                    self.click(CONTENT)
+                    self.click(GUIDE_MORE)
+                    self.assertIsNone(w.guide.selected_event())
+                    self.assertEqual(w.guide.source_filter, (config.namespace, SOURCE_B))
+                    self.assertIsNone(command_label(w, 'guide.record'))
+                    self.assertIsNone(w._recording_ui.preview._selection())
+                    self.assertIsNone(w._series_selection())
+                    gap_selection = w._playback_ui.selection(rebind=False)
+                    self.assertIsNotNone(gap_selection)
+                    self.assertTrue(gap_selection.require_source)
+                    with patch.object(w._live_session, '_loading', True):
+                        self.assertIsNone(command_label(w, 'playback.play'))
+                    self.action(NAV_BACK)  # Return from the pane to open the source-specific gap.
+                else:
+                    publish(channels, event_batch=MetadataBatch((
+                        Event('B-airing', target, start, start + 1800, 'Fixture B airing'),), DataState.READY))
                 self.assertEqual(w.guide.selection.channel, target)
 
                 item, send = Mock(), Mock()
+                if mutation == 'sdk_error':
+                    send.side_effect = RuntimeError('private fixture SDK failure')
+                if mutation == 'availability_in_item':
+                    def prepare_item(_):
+                        addon['status'] = 'disabled'
+                    item.setContentLookup.side_effect = prepare_item
+                if mutation == 'version_in_item':
+                    def change_version(_):
+                        addon['major'] = 22
+                    item.setContentLookup.side_effect = change_version
+                if mutation == 'oldest_in_item':
+                    def change_start(_):
+                        prefs['live_hls_start_oldest'] = True
+                    item.setContentLookup.side_effect = change_start
+                if mutation == 'player_in_item':
+                    def change_player(_):
+                        prefs['live_hls_player'] = 'adaptive'
+                    item.setContentLookup.side_effect = change_player
 
                 class Player:
                     def play(self, *args, **kwargs):
                         send(*args, **kwargs)
+
+                    def isPlaying(self):
+                        return True
+
+                    isPlayingVideo = isPlaying
+
+                    def isExternalPlayer(self):
+                        return False
+
+                    def getPlayingFile(self):
+                        return rechecked_url
+
+                    def getPlayingItem(self):
+                        return item
 
                 path = ADAPTER.with_name('playback_native.py')
                 spec = spec_from_file_location('channels_dvr._fake_live_player', path)
@@ -1771,48 +1914,237 @@ class NavigationTests(unittest.TestCase):
                                               'xbmcgui': SimpleNamespace(ListItem=Mock(return_value=item))}):
                     spec.loader.exec_module(native)
 
-                reader = Mock(side_effect=lambda config, cancelled: PlaybackMetadataClient(
-                    config, cancelled, opener=fixture))
+                def make_client(config, cancelled):
+                    if ((mutation == 'oldest_in_prepare' and reader.call_count == 1)
+                            or (mutation == 'oldest_in_recheck' and reader.call_count == 2)):
+                        prefs['live_hls_start_oldest'] = True
+                    if mutation == 'setting_in_recheck' and reader.call_count == 2:
+                        prefs['live_stream_format'] = 'ts'
+                    if mutation == 'timeshift_in_recheck' and reader.call_count == 2:
+                        prefs['live_timeshift'] = False
+                    if ((mutation == 'player_in_prepare' and reader.call_count == 1)
+                            or (mutation == 'player_in_recheck' and reader.call_count == 2)):
+                        prefs['live_hls_player'] = 'adaptive'
+                    return PlaybackMetadataClient(config, cancelled, opener=fixture)
+
+                reader = Mock(side_effect=make_client)
                 w._playback_ui = PlaybackUI(w, worker_factory=lambda config: PlaybackWorker(config, client_factory=reader),
                                            player_factory=native.NativePlayer)
                 prepared = fixture.metadata_paths + [fixture.scoped_export, '/status']
-                rechecked_url = fixture.media(SOURCE_B).replace('format=ts&codec=copy', 'codec=copy&format=ts')
+                rechecked_url = fixture.media(SOURCE_B).replace(f'format={stream_format}&codec=copy',
+                                                               f'codec=copy&format={stream_format}')
+                format_label = 'HLS' if hls else 'Original (MPEG-TS)'
+                if adaptive:
+                    expected_mode = 'adaptive_mode_oldest' if mutation in ('oldest_on', 'oldest_in_review') else 'adaptive_mode'
+                elif hls or inputstream is None:
+                    expected_mode = 'timeshift_standard'
+                else:
+                    expected_mode = 'timeshift_local' if inputstream == 'enabled' else 'timeshift_fallback_mode'
 
                 def review(_, body, *, defaultbutton):
                     self.assertEqual(defaultbutton, self.gui.DLG_YESNO_NO_BTN)
                     self.assertIn(f'Fixture {SOURCE_B}', body)
+                    self.assertIn(format_label, body)
                     self.assertEqual(fixture.paths, prepared)
                     send.assert_not_called()
-                    if state == 'live_route_missing':
+                    self.assertIn(w.t(expected_mode), body)
+                    if not adaptive:
+                        self.assertNotIn('oldest', body)
+                        self.assertNotIn('start near live', body)
+                    if mutation == 'source':
                         fixture.scoped_body = fixture.playlist(SOURCE_A)
+                    elif mutation == 'format':
+                        fixture.scoped_body = LivePlaylistFixture(number_only=True).scoped_body
+                    elif mutation == 'identity':
+                        fixture.channels.append(dict(id=target.channel_id, source_id='M3U-Regional/Fixture', number='90'))
+                    elif mutation == 'setting_in_review':
+                        prefs['live_stream_format'] = 'ts'
+                    elif mutation == 'oldest_in_review':
+                        prefs['live_hls_start_oldest'] = False
+                        fixture.scoped_body = fixture.scoped_body.replace(fixture.media(SOURCE_B).encode(),
+                                                                        rechecked_url.encode())
+                    elif mutation == 'player_in_review':
+                        prefs['live_hls_player'] = 'standard'
+                    elif mutation == 'timeshift_in_review':
+                        prefs['live_timeshift'] = False
+                    elif mutation == 'availability_in_review':
+                        addon['status'] = 'disabled'
                     else:
                         fixture.scoped_body = fixture.scoped_body.replace(fixture.media(SOURCE_B).encode(),
                                                                         rechecked_url.encode())
                     return answer
 
+                def choose_fallback(heading, options, *, preselect):
+                    self.assertEqual(heading, w.t('timeshift_' + inputstream))
+                    self.assertEqual(options, [w.t('timeshift_cancel'), w.t('timeshift_fallback')])
+                    self.assertEqual(preselect, 0)
+                    send.assert_not_called()
+                    if mutation == 'availability_in_fallback':
+                        addon['status'] = 'enabled'
+                    return 0 if mutation == 'decline_fallback' else 1
+
                 self.dialog.yesno.reset_mock()
                 self.dialog.yesno.side_effect = review
+                self.dialog.select.reset_mock()
+                self.dialog.select.side_effect = choose_fallback
+                self.dialog.ok.reset_mock()
                 self.click(CONTENT)
                 self.assertEqual(w.getFocusId(), GUIDE_WATCH)
                 reader.assert_not_called()
                 self.assertTrue(w._playback_ui.selection(rebind=False).require_source)
-                self.click(GUIDE_WATCH)
-                deadline = monotonic() + 2
-                while w._playback_ui.state in ('preparing', 'rechecking_live') and monotonic() < deadline:
+                self.assertEqual(w._playback_ui.selection(rebind=False).live_hls_player, hls_player or 'adaptive')
+                self.assertIs(w._playback_ui.selection(rebind=False).live_hls_start_oldest,
+                              adaptive and mutation in ('oldest_on', 'oldest_in_review'))
+                if hls and mutation == 'oldest_on':
+                    watch = w._chrome.capture(GUIDE_WATCH)
+                    menu_watch = w._chrome.command_activation('playback.play', watch.label_key)
+                    key, alternate = ('live_hls_start_oldest', False) if adaptive else ('live_hls_player', 'adaptive')
+                    saved = prefs[key]
+                    prefs[key] = alternate
+                    self.assertFalse(w._chrome.command_current(menu_watch))
+                    w._chrome.click(watch, self.gui)
+                    reader.assert_not_called()
+                    prefs[key] = saved
+                    w.render()
+                w._addon.setSettingBool.reset_mock()
+                w._addon.setSettingString.reset_mock()
+                with patch.object(self.adapter.xbmc, 'executeJSONRPC', rpc, create=True), \
+                        patch.object(self.adapter.xbmc, 'executebuiltin', builtin, create=True):
+                    self.click(GUIDE_WATCH)
+                    deadline = monotonic() + 2
+                    while w._playback_ui.state in ('preparing', 'rechecking_live') and monotonic() < deadline:
+                        w.process_pending()
+                        sleep(0.001)
                     w.process_pending()
-                    sleep(0.001)
                 self.assertEqual(w._playback_ui.state, state)
-                self.dialog.yesno.assert_called_once()
-                self.assertEqual(reader.call_count, 2 if answer else 1)
-                w.process_pending()
+                self.assertEqual(self.dialog.select.call_count, int(not hls and inputstream in ('missing', 'disabled')))
+                confirmation = state != 'adaptive_unavailable' and mutation not in (
+                    'decline_fallback', 'availability_in_fallback', 'oldest_in_prepare', 'player_in_prepare',
+                    'source_in_prepare')
+                self.assertEqual(self.dialog.yesno.call_count, int(confirmation))
+                rechecks = confirmation and answer and mutation not in (
+                    'setting_in_review', 'timeshift_in_review', 'availability_in_review', 'player_in_review')
+                rechecks = rechecks and not (adaptive and mutation == 'oldest_in_review')
+                self.assertEqual(reader.call_count, 2 if rechecks else 1)
+                w._addon.setSettingBool.assert_not_called()
+                w._addon.setSettingString.assert_not_called()
+                builtin.assert_not_called()
+                if hls_player or (not hls and inputstream is None):
+                    rpc.assert_not_called()
+                if hls_player:
+                    self.assertNotIn(fixture.scoped_export.replace('format=hls', 'format=ts'), fixture.paths)
+                if state == 'adaptive_unavailable':
+                    self.assertIn(w.t(mutation), self.dialog.ok.call_args.args[1])
+                    self.assertIn(w.t('adaptive_watch_help'), self.dialog.ok.call_args.args[1])
+                    self.assertNotIn('private malformed', str(self.dialog.ok.mock_calls))
+                if mutation in ('availability_in_review', 'availability_in_fallback',
+                                'availability_in_item', 'version_in_item'):
+                    diagnostic = w._playback_ui.diagnostic_text()
+                    self.assertIn(w.t('adaptive_changed' if hls else 'timeshift_changed'), diagnostic)
+                    self.assertNotIn(rechecked_url, diagnostic)
                 if state == 'handoff':
                     self.assertEqual(fixture.paths, prepared * 2)
                     send.assert_called_once_with(rechecked_url, item, windowed=False)
                     item.setContentLookup.assert_called_once_with(False)
-                    item.setMimeType.assert_called_once_with('video/mp2t')
-                else:
-                    self.assertEqual(fixture.paths, prepared + (prepared[:-1] if answer else []))
+                    item.setPath.assert_called_once_with(rechecked_url)
+                    item.setMimeType.assert_called_once_with(
+                        'application/vnd.apple.mpegurl' if stream_format == 'hls' else 'video/mp2t')
+                    props = dict(call.args for call in item.setProperty.call_args_list)
+                    expected = {'StartOffset': '0',
+                                'ChannelsDvrHub.PlaybackAttempt': w._playback_ui.player._descriptor.attempt}
+                    if adaptive:
+                        expected['inputstream'] = addon_id
+                        if kodi_major in (19, 20):
+                            expected['inputstream.adaptive.manifest_type'] = 'hls'
+                        if mutation == 'oldest_on':
+                            expected['inputstream.adaptive.play_timeshift_buffer'] = 'true'
+                    elif not hls and inputstream == 'enabled':
+                        expected.update({'inputstream': 'inputstream.ffmpegdirect',
+                                         'inputstream.ffmpegdirect.is_realtime_stream': 'true',
+                                         'inputstream.ffmpegdirect.stream_mode': 'timeshift'})
+                    self.assertEqual(props, expected)
+                    diag = w._playback_ui.diagnostic_text()
+                    self.assertIn('Live preflight: Verified after confirmation', diag)
+                    self.assertIn(f'Live TV stream format: {format_label}', diag)
+                    self.assertIn(w.t(expected_mode), diag)
+                    if not adaptive:
+                        self.assertNotIn('oldest', diag)
+                        self.assertNotIn('start near live', diag)
+                    self.assertNotIn(rechecked_url, diag)
+                    self.assertIn('Kodi handoff: Sent', diag)
+                    self.assertIn('AV started: Not observed', diag)
+                    item.getProperty.return_value = w._playback_ui.player._descriptor.attempt
+                    observer = w._playback_ui.player._player
+                    observer.onAVStarted()
+                    w.process_pending()
+                    observer.onPlayBackEnded()
+                    w.process_pending()
+                    self.assertIn('AV started: Observed', w._playback_ui.diagnostic_text())
+                    self.assertIn('Terminal callback: Ended (advisory)', w._playback_ui.diagnostic_text())
+                    send.assert_called_once()
+                elif state == 'live_identity_conflict':
+                    self.assertEqual(w._playback_ui._error_stage, 'channels')
+                    self.assertEqual(fixture.paths, prepared + fixture.metadata_paths)
+                    diag = w._playback_ui.diagnostic_text()
+                    self.assertIn('After confirmation · Channel catalog · Identity conflict', diag)
+                    self.assertIn('Kodi handoff: Not attempted', diag)
+                    self.assertNotIn(target.channel_id, diag)
                     send.assert_not_called()
+                elif mutation in ('oldest_in_prepare', 'player_in_prepare'):
+                    item.setProperty.assert_not_called()
+                    send.assert_not_called()
+                elif mutation == 'source_in_prepare':
+                    self.assertEqual(fixture.paths, prepared[:-1])
+                    item.setProperty.assert_not_called()
+                    send.assert_not_called()
+                elif mutation in ('setting_in_recheck', 'oldest_in_recheck', 'player_in_recheck'):
+                    self.assertEqual(fixture.paths[:len(prepared)], prepared)
+                    self.assertNotIn(fixture.scoped_export.replace('format=hls', 'format=ts'), fixture.paths)
+                    send.assert_not_called()
+                elif mutation in ('availability_in_item', 'version_in_item', 'oldest_in_item', 'player_in_item'):
+                    self.assertEqual(fixture.paths, prepared * 2)
+                    send.assert_not_called()
+                elif mutation == 'sdk_error':
+                    self.assertEqual(fixture.paths, prepared * 2)
+                    send.assert_called_once_with(rechecked_url, item, windowed=False)
+                    self.assertIn('Kodi handoff: Send outcome unknown', w._playback_ui.diagnostic_text())
+                    self.assertNotIn('private fixture SDK failure', w._playback_ui.diagnostic_text())
+                else:
+                    self.assertEqual(fixture.paths, prepared + (prepared[:-1] if rechecks else []))
+                    send.assert_not_called()
+
+    def test_grouped_guide_selected_gap_reports_current_evidence_and_preparing(self):
+        from channels_dvr.metadata_repository import load_metadata
+        from guide_parity_fixture import MetadataFixture, SOURCE_A
+
+        self.w, publish, _ = self.source_filter_window({'server_origin': '192.0.2.10'}, group_numbers=True)
+        w = self.w
+        snapshot = load_metadata(MetadataFixture(w._development_config.namespace),
+                                 time_s=w.utc_now()-60, guide_windows=4)
+        publish(snapshot.channels.items, event_batch=snapshot.events, delivery=snapshot.guide_delivery)
+        conflicted = next(event for event in snapshot.events.items if event.title == 'Fixture B wins')
+        self.assertTrue(w.guide.focus_event(conflicted))
+        paint_preview(w)
+        self.assertIn('Multiple DVR listings share this start time',
+                      w.controls[DESCRIPTION].properties['setText'][0])
+        w.guide.set_source_filter((w._development_config.namespace, SOURCE_A))
+        for number, message in (('88.1', 'No matching row in this DVR response'),
+                                ('2.5', 'DVR sent a matching row with no airing at this time')):
+            with self.subTest(number=number):
+                channel = next(c for c in w.guide.channels if c.number == number)
+                self.assertTrue(w.guide.focus_channel(channel.key))
+                self.assertIsNone(w.guide.selected_event())
+                self.assertTrue(execute_command(w, self.gui, 'selection.open'))
+                body = self.dialog.ok.call_args.args[1]
+                self.assertIn(message, body)
+                self.assertNotIn(channel.key.channel_id, body)
+        with patch.object(w._live_session, '_loading', True):
+            w.render()
+            self.assertIn(w.t('preparing_guide'), w.controls[TITLE].properties['setLabel'][0])
+            w._details()
+            body = self.dialog.ok.call_args.args[1]
+            self.assertIn('Preparing the Guide', body)
+            self.assertNotIn('DVR sent a matching row', body)
 
     def test_grouped_guide_actions_and_search_reveal_return_to_exact_bookmark(self):
         from channels_dvr.metadata_repository import load_metadata
@@ -2006,6 +2338,7 @@ class NavigationTests(unittest.TestCase):
 
     def test_cached_scroll_adoption_rejects_regression_and_keeps_the_live_session(self):
         from channels_dvr.guide_archive_page import ArchiveSource
+        from channels_dvr.guide_delivery import GuideDelivery
 
         self.w, publish, stations = self.source_filter_window({'server_origin': '192.0.2.10'}, group_numbers=True)
         w = self.w
@@ -2021,10 +2354,12 @@ class NavigationTests(unittest.TestCase):
         def deliver(horizon):
             ident = object()
             receipt = MetadataSubmission(2, 2, live.incarnation, ident, 0)
-            events = tuple(Event('preview', c.key, horizon[0], horizon[1], c.name, action_qualified=False)
+            events = tuple(Event('preview', c.key, horizon[0], horizon[0]+1800, c.name, action_qualified=False)
                            for c in reversed(stations))
+            delivery = (GuideDelivery(horizon[0]+1800, horizon[0]+3600, frozenset(), frozenset()),)
             src = IndexInput(events, archive.channels, w._development_config.namespace,
-                             archive.version, horizon, start, 2, ident, live.incarnation, group_numbers=True)
+                             archive.version, horizon, start, 2, ident, live.incarnation,
+                             delivery=delivery, group_numbers=True)
             rt.context = rt._context(receipt)
             rt.context.viewport_scroll = True
             rt.context.archive = archive
@@ -2047,6 +2382,14 @@ class NavigationTests(unittest.TestCase):
         self.assertEqual(w.guide.selection.channel, stations[1].key)
         self.assertFalse(rt.selected())
         self.assertIsNone(w._playback_ui.selection(rebind=False))
+        with patch.object(rt, '_archive_source', return_value=archive):
+            w.guide.jump(viewport+1800)
+            self.assertIsNone(w.guide.selected_event())
+            w.render()
+            paint_preview(w)
+            self.assertEqual(w.controls[TITLE].properties['setLabel'], (w.t('guide_slot_cached'),))
+            self.assertIn('saved Guide', w.controls[DESCRIPTION].properties['setText'][0])
+            self.assertNotIn('DVR row not received', w.controls[DESCRIPTION].properties['setText'][0])
 
     def test_guide_source_picker_preserves_focus_collection_and_time_across_reopen(self):
         prefs = {'server_origin': '192.0.2.10'}
@@ -2467,6 +2810,52 @@ class NavigationTests(unittest.TestCase):
         self.action(NAV_BACK)
         self.assertEqual((w._route, w.getFocusId()), (Route('Dashboard'), 205))
         self.assertTrue(all(icon.properties['setVisible'] == (False,) for icon in w._settings_icons.values()))
+
+    def test_live_inputstream_setup_requires_an_explicit_current_choice(self):
+        def report(status):
+            if status == 'missing':
+                return json.dumps({'id': 1, 'error': {'code': -32602}})
+            if status == 'unknown':
+                return 'private malformed SDK response'
+            return json.dumps({'id': 1, 'result': {'addon': {
+                'addonid': addon_id, 'enabled': status == 'enabled'}}})
+
+        w = self.w
+        self.settings_group('maintenance')
+        for addon_id, command in (('inputstream.ffmpegdirect', 'playback.timeshift_setup'),
+                                  ('inputstream.adaptive', 'playback.adaptive_setup')):
+            setup_tile = self.hits('row')[(command,)]
+            for status, choice, after, expected in (
+                ('enabled', 1, 'enabled', 'Addon.OpenSettings'),
+                ('disabled', 1, 'disabled', 'EnableAddon'),
+                ('missing', 1, 'missing', 'InstallAddon'),
+                ('disabled', 0, None, None),
+                ('missing', -1, None, None),
+                ('unknown', 1, None, None),
+                ('missing', 1, 'disabled', None),
+            ):
+                with self.subTest(addon_id=addon_id, status=status, choice=choice, after=after):
+                    self.dialog.select.reset_mock()
+                    self.dialog.ok.reset_mock()
+                    self.dialog.select.return_value = choice
+                    rpc = Mock(side_effect=[report(status), report(after)])
+                    builtin = Mock()
+                    with patch.object(self.adapter.xbmc, 'executeJSONRPC', rpc, create=True), \
+                            patch.object(self.adapter.xbmc, 'executebuiltin', builtin, create=True):
+                        self.click(setup_tile)
+                    self.assertEqual(rpc.call_count, 1 if after is None else 2)
+                    for invocation in rpc.call_args_list:
+                        query = json.loads(invocation.args[0])
+                        self.assertEqual(query['method'], 'Addons.GetAddonDetails')
+                        self.assertEqual(query['params'], {'addonid': addon_id, 'properties': ['enabled']})
+                    if expected:
+                        builtin.assert_called_once_with(f'{expected}({addon_id})', True)
+                    else:
+                        builtin.assert_not_called()
+                    self.assertNotIn('private malformed', str(self.dialog.ok.mock_calls))
+                    w._addon.setSettingBool.assert_not_called()
+                    w._addon.setSettingString.assert_not_called()
+                    self.assertEqual(w.getFocusId(), CONTENT)
 
     def test_layouts_startup_and_developer_gate_are_owned_by_settings(self):
         from channels_dvr import list_layout_picker
@@ -3171,6 +3560,40 @@ class NavigationTests(unittest.TestCase):
         self.assertTrue({'recording_playback_method', 'recordings_root'}.isdisjoint(
             call.args[0] for call in w._addon.getSettingString.call_args_list))
 
+    def test_watch_validates_hls_player_only_for_hls(self):
+        worker, _, _ = self.playback_fixture('Guide')
+        w = self.w
+        prefs = {'live_stream_format': 'hls'}
+        settings = Mock(side_effect=lambda key: prefs.get(key, ''))
+        w._addon.getSettingString = settings
+        for value in ('ffmpegdirect', 'Adaptive', True, None):
+            with self.subTest(value=value):
+                prefs['live_hls_player'] = value
+                self.assertIsNone(w._playback_ui.selection(rebind=False))
+                w._playback_ui.request(self.gui)
+                worker.submit.assert_not_called()
+        prefs['live_stream_format'] = 'ts'
+        settings.reset_mock()
+        self.assertEqual(w._playback_ui.selection(rebind=False).live_format, 'ts')
+        self.assertNotIn('live_hls_player', [call.args[0] for call in settings.call_args_list])
+
+    def test_recording_play_ignores_live_player_and_oldest_preferences(self):
+        worker, _, start = self.playback_fixture()
+        w = self.w
+        for getter, settings in (
+                ('getSettingString', {'live_stream_format': 'hls', 'live_hls_player': 'standard'}),
+                ('getSettingBool', {'development_metadata_enabled': True, 'live_hls_start_oldest': True})):
+            setattr(w._addon, getter, Mock(side_effect=lambda key, prefs=settings: prefs.get(key, '')))
+        w.render()
+        self.click(301)
+        descriptor = self.prepare_playback_result(worker)
+        w.process_pending()
+        start.assert_called_once_with(descriptor)
+        self.assertFalse(descriptor.selection.live_hls_start_oldest)
+        self.assertTrue({'live_stream_format', 'live_hls_player', 'live_hls_start_oldest'}.isdisjoint(
+            call.args[0] for getter in (w._addon.getSettingString, w._addon.getSettingBool)
+            for call in getter.call_args_list))
+
     def test_guide_two_exact_mouse_hits_focus_details_for_the_clicked_airing(self):
         worker, player, _ = self.guide_pane_fixture()
         w = self.w
@@ -3669,8 +4092,30 @@ class NavigationTests(unittest.TestCase):
         player.handoff.assert_not_called()
         worker.submit.assert_called_once()
         self.assertIn('Live playlist exceeded', self.dialog.ok.call_args.args[1])
-        self.assertIn('live_limit (playlist)', self.w._playback_ui.diagnostic_text())
+        self.assertIn('Before confirmation · Live playlist · Response limit exceeded',
+                      self.w._playback_ui.diagnostic_text())
         self.assertNotIn('Fixture station', self.w._playback_ui.diagnostic_text())
+
+    def test_watch_live_http_stage_is_visible_in_connection_status_after_refresh_starts(self):
+        worker, player, _ = self.watch_live_fixture()
+        w = self.w
+        chosen, attempt = worker.submit.call_args.args
+        worker.poll.return_value = PlaybackResult(chosen, attempt, error='live_http', error_stage='channels',
+                                                  http_status=503)
+        w.process_pending()
+        self.assertIn('Before confirmation · Channel catalog · HTTP 503', self.dialog.ok.call_args.args[1])
+        self.dialog.yesno.assert_not_called()
+        player.handoff.assert_not_called()
+        w._live_session.warning_details = lambda: ''
+        w._artwork_ui.diagnostic_text = lambda: ''
+        with patch.object(w._live_session, 'loading', True), patch('channels_dvr.pass_ui._programme_scope') as viewer:
+            w._playback_ui.poll(self.gui)
+            self.settings_group('connection')
+            self.click(self.hits('row')[('connection.status',)])
+            body = viewer.call_args.args[2]
+            self.assertIn('Live preflight: Before confirmation · Channel catalog · HTTP 503', body)
+            self.assertIn('Kodi handoff: Not attempted', body)
+            self.assertNotIn('Fixture station', body)
 
     def test_watch_live_reports_kodi_handoff_after_consent_and_fresh_metadata(self):
         worker, player, start = self.watch_live_fixture()
@@ -3685,7 +4130,7 @@ class NavigationTests(unittest.TestCase):
         start.assert_not_called()
         self.assertIn('handoff to Kodi', self.dialog.ok.call_args.args[1])
         self.assertNotIn('private', self.dialog.ok.call_args.args[1])
-        self.assertIn('handoff_failed', self.w._playback_ui.diagnostic_text())
+        self.assertIn('Kodi handoff: Could not prepare the Kodi handoff', self.w._playback_ui.diagnostic_text())
 
     def test_watch_live_cannot_use_preflight_when_sdk_cannot_select_default_no(self):
         worker, player, start = self.watch_live_fixture()

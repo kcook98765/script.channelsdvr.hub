@@ -1,14 +1,15 @@
 """Fixed, bounded metadata GETs only. Never opens a media descriptor URL."""
 import json
+from socket import timeout as SocketTimeout
 from time import monotonic
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from urllib.request import Request, ProxyHandler, build_opener
 
-from .metadata_http import _NoRedirect, _origin, _unique_object, _finite_float, _reject_constant
+from .metadata_http import MetadataError, _NoRedirect, _origin, _unique_object, _finite_float, _reject_constant
 from .newbuild_compatibility import supported_build
 from .playback_descriptors import (PlaybackError, PlaybackDescriptor, LibraryRecording, LiveProviderScope,
-    LIVE_PLAYLIST_BYTES, component, require, media_url, recording_episode, require_recording_file,
-    resume_position, live_channel_evidence, live_playlist_url, live_label)
+    HLS_PLAYERS, LIVE_PLAYLIST_BYTES, LIVE_STREAM_FORMATS, component, require, media_url, recording_episode,
+    require_recording_file, resume_position, live_channel_evidence, live_playlist_url, live_label)
 
 
 _ROUTE_UNSUPPORTED = object()
@@ -19,7 +20,11 @@ _LIVE_JSON_TOKENS = {'channels': 180000, 'devices': 300000}
 
 
 class _MetadataBudget(PlaybackError):
-    """A reading budget ended the attempt, not a parsed contradiction."""
+    """The response exhausted the byte or token budget."""
+
+
+class _MetadataStructureBudget(PlaybackError):
+    """The response exceeded a JSON depth or node limit."""
 
 
 def _json_preflight(text, token_limit=_DEFAULT_JSON_TOKENS):
@@ -52,7 +57,8 @@ def _json_preflight(text, token_limit=_DEFAULT_JSON_TOKENS):
             tokens += 1
         elif char in '[{':
             depth += 1
-            require(depth <= 32)
+            if depth > 32:
+                raise _MetadataStructureBudget()
             tokens += 1
             atom = False
         elif not atom:
@@ -73,7 +79,8 @@ def _validate_json(value, node_limit=_DEFAULT_JSON_TOKENS):
             frames.pop()
             continue
         count += 1
-        require(count <= node_limit and len(frames)-1 <= 32)
+        if count > node_limit or len(frames)-1 > 32:
+            raise _MetadataStructureBudget()
         if type(node) is dict:
             frames.append(iter(node.values()))
         elif type(node) is list:
@@ -104,16 +111,22 @@ class PlaybackMetadataClient:
         cap = LIVE_PLAYLIST_BYTES if playlist else 4 * 1024 * 1024
         token_limit = _LIVE_JSON_TOKENS.get(live_stage, _DEFAULT_JSON_TOKENS)
         request_deadline = min(self.deadline, self.clock() + 5)
+        reason = 'live_transport'
         try:
             response = self.opener.open(Request(self.origin + path, method='GET', headers={
                 'Accept': 'audio/x-mpegurl, application/vnd.apple.mpegurl, text/plain' if playlist else 'application/json',
                 'Accept-Encoding': 'identity'}), timeout=min(5, self.deadline-self.clock()))
-            require(response.status == 200)
+            if response.status != 200:
+                if live_stage:
+                    raise PlaybackError('live_http', live_stage, http_status=response.status)
+                raise PlaybackError()
+            reason = 'live_representation'
             require(all(v.strip().lower() == 'identity' for v in response.headers.get_all('Content-Encoding', [])))
             types = response.headers.get_all('Content-Type', [])
             mime = types[0].split(';', 1)[0].strip().lower() if len(types) == 1 else ''
             require(mime in ({'audio/x-mpegurl', 'application/x-mpegurl', 'application/vnd.apple.mpegurl',
                              'audio/mpegurl', 'text/plain'} if playlist else {'application/json'}))
+            reason = 'live_transport'
             chunks, size = [], 0
             while True:
                 self.check(live_stage)
@@ -132,6 +145,7 @@ class PlaybackMetadataClient:
             wire = b''.join(chunks)
             if playlist:
                 return wire
+            reason = 'live_json'
             text = wire.decode('utf-8')
             _json_preflight(text, token_limit)
             self.check(live_stage)
@@ -146,29 +160,38 @@ class PlaybackMetadataClient:
             if optional_route and exc.code in (404, 405, 501):
                 exc.close()
                 return _ROUTE_UNSUPPORTED
-            code = ('live_endpoint' if live_stage else
+            code = ('live_http' if live_stage else
                     'file_missing' if exc.code == 404 and path.startswith('/dvr/files/') else 'network_error')
             exc.close()
+            raise PlaybackError(code, live_stage, http_status=exc.code) from None
+        except MetadataError as exc:
+            if live_stage and exc.code == 'redirect_refused':
+                raise PlaybackError('live_http', live_stage, http_status=exc.http_status) from None
+            raise PlaybackError(reason if live_stage else 'network_error', live_stage) from None
+        except (URLError, TimeoutError, SocketTimeout) as exc:
+            cause = exc.reason if isinstance(exc, URLError) else exc
+            timed_out = isinstance(cause, (TimeoutError, SocketTimeout))
+            code = ('timeout' if timed_out else 'live_transport') if live_stage else 'network_error'
             raise PlaybackError(code, live_stage) from None
-        except _MetadataBudget:
+        except (_MetadataBudget, _MetadataStructureBudget):
             if live_stage:
                 raise PlaybackError('live_limit', live_stage) from None
             raise
         except PlaybackError as exc:
             if live_stage and exc.stage is None:
-                code = 'live_endpoint' if exc.code == 'metadata_rejected' else exc.code
+                code = reason if exc.code == 'metadata_rejected' else exc.code
                 raise PlaybackError(code, live_stage) from None
             raise
-        except TimeoutError:
-            raise PlaybackError('timeout' if live_stage else 'network_error', live_stage) from None
         except Exception:
-            raise PlaybackError('live_endpoint' if live_stage else 'network_error', live_stage) from None
+            raise PlaybackError(reason if live_stage else 'network_error', live_stage) from None
         finally:
             if response is not None:
                 response.close()
 
     def status(self, *, stage=None):
         value = self._get('/status', live_stage=stage)
+        if stage:
+            require(type(value) is dict, 'live_shape', stage)
         if type(value) is not dict or not supported_build(value.get('version')):
             raise PlaybackError('unsupported_build', stage)
         return value['version']
@@ -220,6 +243,11 @@ class PlaybackMetadataClient:
                 and (not selection.require_source or selection.kind == 'live')
                 and (not selection.partial or selection.kind == 'recording' and not selection.resume))
         stage = 'status' if selection.kind == 'live' else None
+        if stage:
+            stream_format = selection.live_format
+            require(type(stream_format) is str and stream_format in LIVE_STREAM_FORMATS)
+            require(stream_format != 'hls' or
+                    type(selection.live_hls_player) is str and selection.live_hls_player in HLS_PLAYERS)
         version = self.status(stage=stage)
         require(selection.expected_build is None or selection.expected_build == version,
                 'unsupported_build' if stage else 'metadata_rejected', stage)
@@ -257,21 +285,24 @@ class PlaybackMetadataClient:
             channels = self._get('/api/v1/channels', live_stage='channels')
             devices = self._get('/devices', live_stage='devices')
             evidence = live_channel_evidence(selection.identity, channels, devices)
-            scoped = selection.require_source or evidence.duplicate_id or evidence.number_needs_source
+            scoped = stream_format == 'hls' or selection.require_source or evidence.duplicate_id or evidence.number_needs_source
             require(not scoped or evidence.key.source_id != 'ANY', 'live_identity_conflict', 'channels')
             source = component(evidence.key.source_id) if scoped else 'ANY'
-            playlist = self._get(f'/devices/{source}/channels.m3u?format=ts&codec=copy',
+            playlist = self._get(f'/devices/{source}/channels.m3u?format={stream_format}&codec=copy',
                                  playlist=True, live_stage='playlist')
             # DVR activity is global, not a per-channel availability decision.
             # Kodi makes a single confirmed handoff. Channels arbitrates tuning.
             url, pinned = live_playlist_url(self.origin, evidence, playlist, scoped=scoped,
+                                            stream_format=stream_format,
                                             check=lambda: self.check('playlist'))
             resolved_label = live_label(selection.identity, channels)
             # The advertised route allows exactly this source or ANY.
             live_scope = LiveProviderScope(version, selection.identity.source_id if pinned else 'ANY')
-            mime = 'video/mp2t'
-        require(self.status(stage=stage) == version, 'unsupported_build' if stage else 'metadata_rejected', stage)
-        self.check()
+            mime = LIVE_STREAM_FORMATS[stream_format].mime
+        bookend = 'status_recheck' if stage else None
+        require(self.status(stage=bookend) == version,
+                'unsupported_build' if bookend else 'metadata_rejected', bookend)
+        self.check(bookend)
         qualified = (LibraryRecording(self.config.namespace, 'dvr', selection.identity.file_id)
                      if type(selection.identity) is LibraryRecording else None)
         return PlaybackDescriptor(selection, url, mime, attempt, self.clock(), source_pinned=pinned,

@@ -179,7 +179,7 @@ class DashboardUI:
         admitted = self.admitted and self._source() == self.binding
         summaries = self._summaries() if admitted else {}
         presentation = (admitted, self.state, self.state.revision, self._warning_key(),
-                        tuple(summaries.items()))
+                        admitted and self._source_stale(self.state.values.get('sources')), tuple(summaries.items()))
         changed = presentation != self._presentation
         self._presentation = presentation
         return changed
@@ -200,6 +200,28 @@ class DashboardUI:
     def _stale(self, resource):
         return resource.unavailable or (self.accepted_at is not None
             and monotonic() >= self.accepted_at + (self.interval or 300))
+
+    def _source_stale(self, resource):
+        return resource is not None and self._stale(resource) and not self._routine_refresh()
+
+    def _source_card(self, state):
+        w = self.window
+        key = {'absent': 'dashboard_sources_absent', 'limit': 'dashboard_sources_limit',
+               'unreadable': 'dashboard_sources_unreadable'}.get(state.source_issue)
+        resource = state.values.get('sources')
+        if resource is None:
+            return w.t(key or 'dashboard_sources_pending')
+        fields = dict(resource.values)
+        if fields['sources'] == 0:
+            summary = w.t('dashboard_sources_empty')
+        elif fields['reporting'] == 0:
+            summary = w.t('dashboard_sources_no_count', sources=fields['sources'])
+        else:
+            summary = w.t('dashboard_sources_counts', **fields)
+        if self._source_stale(resource):
+            observed = w.t('dashboard_sources_observed', timestamp=self.timestamp(resource.fetched_at))
+            return '\n'.join(filter(None, (w.t(key) if key else '', observed, summary)))
+        return summary
 
     def status_line(self):
         w = self.window
@@ -271,7 +293,7 @@ class DashboardUI:
         return (
             w.t('dashboard_server_summary', **server),
             w.t('dashboard_dvr_summary', **dvr),
-            w.t('dashboard_sources_summary', **value('sources', ('sources', 'tuners', 'reporting', 'unknown'))),
+            self._source_card(state),
             w.t('dashboard_passes_summary', **value('passes', ('total', 'paused', 'active', 'unknown'))),
             w.t('dashboard_loaded', channels=loaded('channels'), hidden=counts.get('hidden', unknown),
                 events=loaded('events'), recordings=loaded('recordings'),

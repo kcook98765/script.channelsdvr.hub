@@ -10,10 +10,15 @@ from urllib.error import HTTPError
 
 from .metadata_http import _NoRedirect, _origin, _unique_object, _finite_float, _reject_constant
 from .newbuild_compatibility import supported_build
-from .playback_http import _json_preflight, _validate_json
-from .dashboard_models import parse_resource, short_text
+from .playback_http import (_DEFAULT_JSON_TOKENS, _LIVE_JSON_TOKENS, _MetadataBudget,
+                            _MetadataStructureBudget, _json_preflight, _validate_json)
+from .dashboard_models import SourceInventoryLimit, parse_resource, short_text
 
 ROUTES = (('dvr', '/dvr'), ('activity', '/dvr/activity'), ('sources', '/devices'), ('passes', '/dvr/rules'))
+
+
+class _SourceInventoryAbsent(ValueError):
+    """The inventory route returned a definitive missing resource status."""
 
 
 @dataclass(frozen=True)
@@ -26,6 +31,7 @@ class DashboardResult:
     # status bookend verdict. Error alone also includes optional-resource failure.
     coherent: bool | None = None
     unsupported: bool = False
+    source_issue: str | None = None
 
 
 class DashboardStatusReadClient:
@@ -53,6 +59,8 @@ class DashboardStatusReadClient:
         try:
             response = self.opener.open(Request(self.origin+path, method='GET', headers={
                 'Accept': 'application/json', 'Accept-Encoding': 'identity'}), timeout=min(5, end-self.clock()))
+            if path == '/devices' and response.status in (404, 410):
+                raise _SourceInventoryAbsent()
             if response.status != 200:
                 raise ValueError('status')
             types = response.headers.get_all('Content-Type', [])
@@ -69,22 +77,28 @@ class DashboardStatusReadClient:
                 size += len(chunk)
                 self.remaining_bytes -= len(chunk)
                 if size > 4*1024*1024 or self.remaining_bytes < 0:
-                    raise ValueError('size')
+                    raise _MetadataBudget()
                 if not chunk:
                     break
                 chunks.append(chunk)
             raw = b''.join(chunks).decode('utf-8')
-            _json_preflight(raw)
+            # /devices includes embedded channel lineups, even though this card
+            # only needs device-level counters. Match the existing device read
+            # budget without relaxing the Dashboard byte, time or route limits.
+            token_limit = _LIVE_JSON_TOKENS['devices'] if path == '/devices' else _DEFAULT_JSON_TOKENS
+            _json_preflight(raw, token_limit)
             self.check()
             value = json.loads(raw, object_pairs_hook=_unique_object, parse_float=_finite_float,
                                parse_constant=_reject_constant)
-            _validate_json(value)
+            _validate_json(value, token_limit)
             self.check()
             if self.clock() >= end:
                 raise ValueError('timeout')
             return value
         except HTTPError as exc:
             exc.close()
+            if path == '/devices' and exc.code in (404, 410):
+                raise _SourceInventoryAbsent() from None
             raise ValueError('http_error') from None
         finally:
             if response is not None:
@@ -93,6 +107,7 @@ class DashboardStatusReadClient:
     def read(self, *, progress=None):
         resources: list[tuple[str, tuple | None]] = []
         version = None
+        source_issue = None
         names = ('server',) + tuple(n for n, _ in ROUTES)
         try:
             first = self._get('/status')
@@ -107,6 +122,11 @@ class DashboardStatusReadClient:
                 self.check()
                 try:
                     values = tuple(parse_resource(name, self._get(path), self.wall()).items())
+                except (_SourceInventoryAbsent, _MetadataBudget, _MetadataStructureBudget,
+                        SourceInventoryLimit) as exc:
+                    if name == 'sources':
+                        source_issue = 'absent' if isinstance(exc, _SourceInventoryAbsent) else 'limit'
+                    values = None
                 except Exception:
                     values = None
                 resources.append((name, values))
@@ -116,6 +136,7 @@ class DashboardStatusReadClient:
             if type(last) is not dict or last.get('version') != version:
                 raise ValueError('changed_version')
             self.check()
-            return DashboardResult(version, self.wall(), tuple(resources), any(v is None for _, v in resources), coherent=True)
+            return DashboardResult(version, self.wall(), tuple(resources),
+                                   any(v is None for _, v in resources), coherent=True, source_issue=source_issue)
         except Exception:
             return DashboardResult(version, self.wall(), tuple((n, None) for n in names), True, coherent=False)

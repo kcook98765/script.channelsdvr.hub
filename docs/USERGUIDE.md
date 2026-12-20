@@ -138,6 +138,65 @@ return to Dashboard and stale statistics with automatic refresh disabled still w
 - Hub ignores saved values for the retired Guide OK settings. **Programme
   actions → Watch** starts the live playback flow and opens the confirmation
   with **No** selected by default.
+
+### Choose a Live TV playback mode
+
+Start with **Live TV stream format → Original (MPEG-TS)** and leave
+**Local live timeshift (MPEG-TS only)** off. This is the simplest option and
+does not need an InputStream add-on or a local buffer directory.
+
+- **If a channel fails to start:** try **HLS**. If Adaptive is missing, or
+  Watch opens and closes without picture, set **HLS player → Kodi standard
+  player** and try the same channel and source again. That can fix playback
+  without making Pause or Rewind available.
+- **If pause and rewind matter more than starting quickly:** try **Original
+  (MPEG-TS)** with **Local live timeshift (MPEG-TS only)** enabled. Start with
+  15 minutes in FFmpeg Direct’s settings and check actual disk usage before
+  increasing it, particularly on streaming sticks.
+- **If you want to use the DVR's HLS history instead of a local buffer:** try
+  **HLS → InputStream Adaptive**. If it plays but there is little to rewind,
+  that export may supply little history. **Start at oldest available HLS
+  segment** changes where a tune begins, not how far back you can go.
+- **If both stream formats fail:** check the same channel and source in
+  Channels itself. If it works there, note your Kodi version, device,
+  source type, chosen format and HLS player, and Hub’s error or diagnostics
+  stage. Do not share stream URLs, credentials, or unredacted logs.
+
+| Symptom or goal | What to choose in Playback |
+| --- | --- |
+| Start with the default or return to basic playback | **Original (MPEG-TS)** with **Local live timeshift (MPEG-TS only)** off uses the Kodi standard player. |
+| Use the selected source’s HLS export | Choose **HLS** and keep **HLS player → InputStream Adaptive**, the HLS default. Install and enable the official InputStream Adaptive add-on. The default start is near live. |
+| Adaptive is unavailable, disabled or has playback problems | Explicitly choose **HLS player → Kodi standard player** to try the same source’s HLS export, or choose **Original (MPEG-TS)** with local timeshift off. Pause and seek on standard HLS depend on the device, player and stream. |
+| Pause or seek using a local MPEG-TS buffer | Choose **Original (MPEG-TS)**, enable the official FFmpeg Direct add-on, then turn on **Local live timeshift (MPEG-TS only)**. Its own **Timeshift** settings control duration and the writable buffer directory. It uses local disk and duration gives no hard disk cap. If FFmpeg Direct is disabled or absent, set it up, turn the Hub option off, or explicitly choose standard playback for that Watch. |
+| Start farther behind live with Adaptive | Turn on **Start at oldest available HLS segment**. Adaptive asks for the oldest segment already in the playlist. An earlier start depends on the available segments. The setting adds no catch-up, programme restart or additional history. |
+
+In **Hub Settings → Maintenance**, choose **Set up InputStream Adaptive…**
+or **Set up FFmpeg Direct…**, then choose the install, enable or settings
+action Kodi offers. After installation, revisit the setup item to enable or
+configure the add-on as needed. You can also open Kodi’s **Add-ons** browser,
+install each add-on from the official **Kodi Add-on repository** under
+**VideoPlayer InputStream**, then find it under **My add-ons** to **Enable**
+or **Configure** it. Availability depends on Kodi version, platform and device.
+Use a dedicated writable folder for FFmpeg Direct’s buffer. The add-on deletes
+nonhidden files ending in .idx and .seg there. Estimate space from the measured
+total stream bitrate: bitrate × duration ÷ 8. For example, 10 Mb/s is about
+1.1 GB for 15 minutes or 4.5 GB for an hour, before overhead. Check actual free
+space and leave generous headroom. A long pause can use more disk than the
+configured duration suggests; that setting is not a hard quota. Local buffering
+on the Fire Stick has not been qualified. Standard playback or a verified HLS
+history window does not need this local FFmpeg Direct buffer.
+[Buffer sizing and test evidence](FOUR-KODI-LANES.md#local-live-timeshift)
+
+Both formats request original video from the DVR’s advertised playlist.
+Both HLS players require the exact selected source’s export. Watch shows the
+format and player, opens with **No** selected, and rechecks the source and
+playlist after consent. Hub keeps the selected player, format and source for
+that Watch. HLS history depends on what the export exposes. Published Channels
+documentation provides no rewind duration for third-party exports.
+[Channels streaming documentation](https://getchannels.com/docs/apps/usage/streaming/) · [Channels export documentation](https://getchannels.com/docs/channels-dvr-server/how-to/export-channels/)
+
+### Recording playback
+
 - On an eligible DVR recording, **More → Resume from Channels position**
   tries the saved position reported by Channels. Choose **Play** to start from
   the beginning. If there is no usable position, Resume does not start playback.
