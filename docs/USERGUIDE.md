@@ -268,11 +268,13 @@ same-time listings when they are in the loaded Guide. **Show in Guide** opens
 the exact source row when a result was displaced in **All channels**. Back
 restores the previous collection and selection.
 
-On a multi-source row, Watch needs an unambiguous, station-qualified listing
-and a DVR playback URL scoped to its source. Choose a specific source or **By
-source** for channel-level actions and recording or pass tools. Saved previews
-and stationless listings support browsing. The usual playback and DVR checks
-still run when Hub offers an action.
+On a complete multi-source row, **Watch** uses an unambiguous, station-qualified
+listing and a DVR playback URL scoped to its source. While Guide listings are
+incomplete, **Watch** uses the connected DVR’s verified channel catalog. If
+several sources carry that channel number, choose a source or cancel. On a saved
+Guide page, look for **Watch** in the Guide context menu. Hub checks the exact
+channel and source with the DVR before playback. Recording and pass actions
+require a qualifying current Guide listing.
 
 Hub keeps the visible channel lineup as listings arrive. A gap can mean the
 DVR supplied no listing, omitted a channel row, supplied an unusable listing,

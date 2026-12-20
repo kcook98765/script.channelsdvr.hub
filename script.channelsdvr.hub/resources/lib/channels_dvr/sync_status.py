@@ -60,7 +60,7 @@ def status_tick(w):
         from .guide_screen import guide_markers_due, paint_clock, paint_guide_notice
         paint_guide_notice(w, w._current_data())
         paint_clock(w)
-        if w._chrome.guide_record_changed() or guide_markers_due(w):
+        if w._chrome.guide_record_changed() or w._chrome.guide_watch_changed() or guide_markers_due(w):
             w.render()
     elif w.view == 'DVR':
         w._label(114, w._current_data().banner)

@@ -35,8 +35,11 @@ tree = ET.parse(path)
 ET.SubElement(tree.getroot(), 'setting', id='guide_refresh_hours').text = '0'
 tree.write(path, encoding='utf-8')
 PY
+ffmpeg -hide_banner -loglevel error -nostdin \
+    -f lavfi -i 'testsrc2=size=320x180:rate=25' -f lavfi -i 'sine=frequency=440:sample_rate=48000' \
+    -t 20 -c:v libx264 -threads 1 -preset ultrafast -pix_fmt yuv420p -c:a aac -f mpegts "$run/media/watch.ts"
 if [[ ${2-} == --dry-run ]]; then
-    echo 'Staged generated source, a loopback-only fixture and a fresh profile.'
+    echo 'Staged the add-on, loopback fixture, generated media and a fresh profile.'
     exit 0
 fi
 

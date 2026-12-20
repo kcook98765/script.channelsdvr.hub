@@ -3948,7 +3948,7 @@ msgid "{group} · Cached listings (OK refreshes)"
 msgstr ""
 
 msgctxt "#31560"
-msgid "Incomplete Guide preview · Browse only"
+msgid "Incomplete Guide preview"
 msgstr ""
 
 msgctxt "#31531"
@@ -4749,6 +4749,10 @@ msgstr ""
 
 msgctxt "#30829"
 msgid "MPEG-TS"
+msgstr ""
+
+msgctxt "#30830"
+msgid "Choose a source for Live Watch"
 msgstr ""
 
 msgctxt "#31071"

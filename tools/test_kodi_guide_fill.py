@@ -4,10 +4,23 @@ import json
 from pathlib import Path
 import re
 import sys
-from time import time
+from time import sleep, time
 from urllib.parse import parse_qs, urlsplit
 
-from guide_fill_fixture import SLOT, VERSION, catalog, guide_rows
+from guide_fill_fixture import SLOT, SOURCE, VERSION, catalog, guide_rows
+
+ALT_SOURCE = 'HDHR-fixture-alt'
+ORIGIN = 'http://127.0.0.1:8089'
+EXPORT = f'/devices/{ALT_SOURCE}/channels.m3u?format=ts&codec=copy'
+MEDIA = f'/devices/{ALT_SOURCE}/channels/alt-2/stream.mpg'
+
+
+def native_catalog():
+    rows = catalog()
+    rows[1]['source_name'] = 'Fixture primary'
+    rows.append(dict(source_id=ALT_SOURCE, id='alt-2', number='2', name='Fixture alternate',
+                     source_name='Fixture alternate source'))
+    return rows
 
 
 def fixture_route(target, opening, incomplete):
@@ -23,7 +36,9 @@ def fixture_route(target, opening, incomplete):
         if query.get('raw') != ['false'] or start < 0 or duration not in (SLOT, 12 * SLOT):
             return 400, None
         return 200, guide_rows(start, duration, opening, incomplete=incomplete)
-    routes = {'/status': {'version': VERSION}, '/api/v1/channels': catalog,
+    routes = {'/status': {'version': VERSION}, '/api/v1/channels': native_catalog,
+              '/devices': [{'DeviceID': SOURCE, 'Channels': [{'ID': '2', 'GuideNumber': '2'}]},
+                           {'DeviceID': ALT_SOURCE, 'Channels': [{'ID': 'alt-2', 'GuideNumber': '2'}]}],
               '/api/v1/jobs': [], '/api/v1/episodes': [], '/dvr/jobs': [], '/dvr/rules': [],
               '/dvr/files': {'items': [], 'total': 0}, '/dvr': {},
               '/dvr/activity': {'streams': [], 'recordings': [], 'workers': [], 'other': []}}
@@ -37,18 +52,27 @@ def serve():
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
     home = Path.home()
-    if home != Path('/home/kodi') or (home / 'fixture-origin').read_text() != 'http://127.0.0.1:8089':
+    if home != Path('/home/kodi') or (home / 'fixture-origin').read_text() != ORIGIN:
         raise RuntimeError('Use the disposable loopback fixture profile.')
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
+            if self.path == EXPORT:
+                playlist = f'#EXTM3U\n#EXTINF:-1 channel-id="alt-2" tvg-chno="2",Fixture\n{ORIGIN}{MEDIA}\n'
+                self.send_body(200, 'audio/x-mpegurl', playlist.encode())
+                return
+            if self.path == MEDIA:
+                self.send_body(200, 'video/mp2t', Path('/media-fixture/watch.ts').read_bytes())
+                return
             # Anchor to the current half-hour. The driver rejects a replay
             # started too close to rollover.
             initial = int(time()) // SLOT * SLOT
             status, value = fixture_route(self.path, initial, not (home / 'positive').exists())
-            body = json.dumps(value).encode()
+            self.send_body(status, 'application/json', json.dumps(value).encode())
+
+        def send_body(self, status, content_type, body):
             self.send_response(status)
-            self.send_header('Content-Type', 'application/json')
+            self.send_header('Content-Type', content_type)
             self.send_header('Content-Length', str(len(body)))
             self.end_headers()
             self.wfile.write(body)
@@ -62,26 +86,58 @@ def serve():
 
 
 def drive(lane):
-    from ui import expect_focus, fixture, flag, key, label, launch, rpc, wait, window
+    from ui import expect_focus, fixture, flag, focused_label, key, label, launch, rpc, wait, window
+
+    def open_pane(hub):
+        for _ in range(4):
+            sleep(.5)
+            if flag('Control.IsVisible(304)'):
+                return
+            if window() == hub and flag('Control.HasFocus(100)'):
+                key('Select')
+        wait(lambda: flag('Control.IsVisible(304)'), 'Guide pane actually open')
 
     fixture(lane)
     assert SLOT - int(time()) % SLOT > 100, 'Run away from the half-hour boundary'
     launch('Guide')
     hub = window()
-    wait(lambda: label(114) == 'Incomplete Guide preview · Browse only', 'Cold preview notice')
+    wait(lambda: label(114) == 'Incomplete Guide preview', 'Cold preview notice')
     wait(lambda: label(150) == 'Fixture listing 1 at slot 0', 'First listing')
     expect_focus(100)
     key('Down')
     wait(lambda: label(150) == 'Fixture listing 2 at slot 0', 'Second channel')
     key('Right')
     wait(lambda: label(150) == 'Fixture listing 2 at slot 1', 'Later half-hour')
-    key('Select')
+    open_pane(hub)
     assert window() == hub
-    assert not flag('Control.IsVisible(301)') and not flag('Control.IsVisible(302)')
+    expect_focus(301)
+    assert not flag('Control.IsVisible(302)')
     log = Path('fixture.log').read_text()
     starts = re.findall(r'GET /devices/ANY/guide\?time=(\d+)&duration=1800&raw=false HTTP', log)
     assert len(starts) == 4 and all(int(b) - int(a) == SLOT for a, b in zip(starts, starts[1:]))
-    print('Cold preview reached four exact windows with read-only navigation.', flush=True)
+    assert not re.search('channels\\.m3u|stream\\.mpg', log)
+    print('Cold preview reached four exact windows and exposed only the Watch action.', flush=True)
+
+    key('Select')
+    wait(lambda: window() != hub and focused_label() == 'Cancel', 'Source choice defaults to Cancel')
+    key('Select')
+    expect_focus(301)
+    assert not rpc('Player.GetActivePlayers')
+    assert 'channels.m3u' not in Path('fixture.log').read_text()
+    key('Select')
+    wait(lambda: window() != hub and focused_label() == 'Cancel', 'New explicit source choice')
+    key('Down')
+    key('Down')
+    wait(lambda: 'Fixture alternate source' in focused_label(), 'Alternate exact source selected')
+    key('Select')
+    player = wait(lambda: video_player(rpc), 'Native video from the alternate source')
+    rpc('Player.Stop', playerid=player)
+    wait(lambda: not rpc('Player.GetActivePlayers'), 'Fixture player stopped')
+    trace = Path('fixture.log').read_text()[len(log):]
+    exports = re.findall(r'GET (\S+/channels\.m3u\?\S+) HTTP', trace)
+    streams = re.findall(r'GET (\S+/stream\.mpg) HTTP', trace)
+    assert exports == [EXPORT, EXPORT] and streams and set(streams) == {MEDIA}
+    print('Kodi decoded the explicitly selected source after two exact export reads.', flush=True)
 
     for _ in range(5):
         if window() == 10000:
@@ -89,17 +145,31 @@ def drive(lane):
         key('Back')
     Path('/home/kodi/positive').touch()
     launch('Guide')
-    wait(lambda: label(150) == 'Fixture listing 1 at slot 0'
-         and 'Incomplete Guide preview' not in label(114), 'Canonical Guide')
+    wait(lambda: label(150) == 'Fixture listing 1 at slot 0' and
+         not any(word in label(114) for word in ('Incomplete', 'Preparing', 'Updating', 'Loading')),
+         'Canonical Guide')
+    expect_focus(100)
     key('Right')
-    wait(lambda: label(150) == 'Fixture listing 1 at slot 1', 'Future listing')
-    key('Select')
+    wait(lambda: label(150) == 'Fixture listing 1 at slot 1', 'Next listing')
+    sleep(.5)
+    key('Right')
+    wait(lambda: label(150) == 'Fixture listing 1 at slot 2', 'Future listing with 30 minutes lead')
+    open_pane(window())
     wait(lambda: flag('Control.IsVisible(301)') and flag('Control.IsVisible(302)'),
          'Watch and Record controls')
     assert not rpc('Player.GetActivePlayers')
-    log = Path('fixture.log').read_text()
-    assert not re.search(r'"(?:POST|PUT|PATCH|DELETE) |channels\.m3u|stream\.mpg|/hls', log)
+    assert not re.search(r'"(?:POST|PUT|PATCH|DELETE) |/hls', Path('fixture.log').read_text())
     print('Complete replay restored the positive actions without invoking them.', flush=True)
+
+
+def video_player(rpc):
+    for player in rpc('Player.GetActivePlayers'):
+        if player['type'] == 'video':
+            ident = player['playerid']
+            item = rpc('Player.GetItem', playerid=ident, properties=['file'])['item']
+            position = rpc('Player.GetProperties', playerid=ident, properties=['time'])['time']
+            if item.get('file') == ORIGIN + MEDIA and (position['seconds'] or position['milliseconds'] > 300):
+                return ident
 
 
 if __name__ == '__main__':

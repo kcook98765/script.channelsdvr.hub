@@ -253,11 +253,12 @@ class _GuardedClient:
         return self._client.recording_episodes()
 
 
-def _default_client(config: DevelopmentConfig, *, guide_preset=DEFAULT_RESPONSE_PRESET) -> MetadataClient:
+def _default_client(config: DevelopmentConfig, *, guide_preset=DEFAULT_RESPONSE_PRESET,
+                    check=lambda: None) -> MetadataClient:
     return ChannelsMetadataClient(config.origin, namespace=config.namespace,
                                   expected_version=config.expected_version,
                                   request_budget=24, timeout=5, max_bytes=4 * 1024 * 1024,
-                                  guide_max_bytes=RESPONSE_LIMITS[guide_preset])
+                                  guide_max_bytes=RESPONSE_LIMITS[guide_preset], check=check)
 
 
 def _request_count(client: MetadataClient | None) -> int:

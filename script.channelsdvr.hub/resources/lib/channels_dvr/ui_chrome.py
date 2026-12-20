@@ -2,6 +2,8 @@
 from collections.abc import Mapping
 from types import MappingProxyType
 
+from . import guide_watch
+
 from .dvr_ui import TABS as DVR_TABS
 from .library_list_ui import poster_layout
 from .settings_grid import COLUMNS as SETTINGS_COLUMNS
@@ -161,6 +163,8 @@ class WindowChrome:
             if selection is not None and selection.kind == 'live':
                 scope += (selection.live_format, selection.live_timeshift, selection.live_hls_player,
                           selection.live_hls_start_oldest, w.developer_enabled())
+                if selection.expected_live_number is not None:
+                    scope += (guide_watch.offer(w),)
         if w.view == 'Search':
             w._search_ui.page()
             if target is None:
@@ -314,6 +318,15 @@ class WindowChrome:
         if current is None or label is None:
             return current is not None or label is not None
         return not current.matches(self._activation(GUIDE_RECORD, code, label))
+
+    def guide_watch_changed(self):
+        if self.guide_region != 'pane' or not self.w._owns_input():
+            return False
+        current = self.presented.get(GUIDE_WATCH)
+        label = command_label(self.w, 'playback.play')
+        if current is None or label is None:
+            return current is not None or label is not None
+        return not current.matches(self._activation(GUIDE_WATCH, 'playback.play', label))
 
     def render(self, gui=None, plan=()):
         w = self.w

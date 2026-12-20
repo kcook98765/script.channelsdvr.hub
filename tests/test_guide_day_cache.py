@@ -66,7 +66,7 @@ class DailyGuideTests(unittest.TestCase):
                         selection=NS(anchor=viewport))
         window = NS(view='Guide', guide=guide_view, repository=NS(channels=(None,)*7744),
                     _metadata_loader=NS(work_quiet=True), _chrome=NS(guide_region='grid'),
-                    _owns_input=lambda: True)
+                    _owns_input=lambda: True, _playback_ui=NS(live_pending=False))
         for direction in (1, -1):
             runtime = NS(window=window, _scroll_direction=direction, context=None, _request=None,
                          result=None, ready=True, _scroll_attempt=None)
@@ -82,7 +82,7 @@ class DailyGuideTests(unittest.TestCase):
                span=7200, selection=NS(anchor=viewport))
         w = NS(view='Guide', guide=g, repository=NS(channels=(None,)*7744),
                _metadata_loader=NS(work_quiet=True), _chrome=NS(guide_region='grid'),
-               _owns_input=lambda: True)
+               _owns_input=lambda: True, _playback_ui=NS(live_pending=False))
         runtime = NS(window=w, _scroll_direction=1, context=None, _request=None,
                      result=None, ready=True, _scroll_attempt=None)
         with patch('channels_dvr.guide_cache_policy.time_range', return_value=(NOW, NOW+DAY_SECONDS)), \
@@ -115,7 +115,7 @@ class DailyGuideTests(unittest.TestCase):
     def test_daily_default_refresh_waits_for_idle_and_preserves_future_focus(self):
         window = NS(_live_session=object(), view='Guide', _metadata_loader=NS(work_quiet=True),
                     _route=NS(parent=None), _chrome=NS(guide_region='grid'),
-                    _owns_input=lambda: True, get_setting=lambda _: '',
+                    _owns_input=lambda: True, get_setting=lambda _: '', _playback_ui=NS(live_pending=False),
                     utc_now=Mock(return_value=NOW+DAY_SECONDS-1),
                     guide=NS(current_product=NS(source=NS(fetched_at=NOW, horizon=(NOW, NOW+DAY_SECONDS))),
                              selection=NS(anchor=NOW+DAY_SECONDS+1200)))
@@ -142,7 +142,7 @@ class DailyGuideTests(unittest.TestCase):
     def test_cached_empty_now_slot_refreshes_live_once_when_idle(self):
         window = NS(_live_session=object(), view='Guide', _metadata_loader=NS(work_quiet=True),
                     _route=NS(parent=None), _chrome=NS(guide_region='grid'),
-                    _owns_input=lambda: True, get_setting=Mock(return_value='0'),
+                    _owns_input=lambda: True, get_setting=Mock(return_value='0'), _playback_ui=NS(live_pending=False),
                     utc_now=lambda: NOW+60,
                     guide=NS(viewport=NOW, selection=NS(anchor=NOW),
                              selected_event=Mock(return_value=None)))
@@ -174,7 +174,7 @@ class DailyGuideTests(unittest.TestCase):
     def test_warming_is_independent_of_the_due_refresh_setting(self):
         window = NS(_live_session=object(), view='Guide', _metadata_loader=NS(work_quiet=True),
                     _route=NS(parent=None), _chrome=NS(guide_region='grid'),
-                    _owns_input=lambda: True, get_setting=lambda _: '0',
+                    _owns_input=lambda: True, get_setting=lambda _: '0', _playback_ui=NS(live_pending=False),
                     utc_now=lambda: NOW+60,
                     guide=NS(current_product=NS(source=NS(fetched_at=NOW,
                                                          horizon=(NOW,NOW+7200))),
@@ -246,6 +246,7 @@ class DailyGuideTests(unittest.TestCase):
         repo.channels = (Channel(ChannelKey('synthetic', 'source-a', '001'), '07.1', 'First'),)
         ctrl = GuideController(repo)
         w = NS(_closed=False, _live_session=session, _development_config=config, view='Guide',
+               _playback_ui=NS(live_pending=False),
                guide=ctrl, repository=repo, _intended_anchor=None, _saved_config=lambda: config,
                get_setting=lambda _: True,
                _metadata_loader=NS(owns_result=lambda *_: True, commit_retirement=Mock()),
@@ -269,6 +270,17 @@ class DailyGuideTests(unittest.TestCase):
         rt.result = IndexedLoadResult(1, start, DAY_SLOTS, snap, None, len(c.calls), 1, receipt, src,
                                       None if incomplete else build_index(src))
         return w, rt, ctx
+
+    def test_staged_preload_holds_result_for_live_watch_then_resumes(self):
+        w, runtime, _ = self.staged()
+        result = runtime.result
+        w._playback_ui.live_pending = True
+        self.assertFalse(runtime._consume())
+        self.assertIs(runtime.result, result)
+        w._live_session.apply.assert_not_called()
+        w._playback_ui.live_pending = False
+        runtime._consume()
+        w._live_session.apply.assert_called_once_with(result)
 
     def test_staged_preload_never_moves_focus_after_reversal_outside_overlap(self):
         w, rt, _ = self.staged()

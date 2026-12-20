@@ -100,6 +100,8 @@ class PlaybackSelection:
     live_timeshift: bool = False
     live_hls_start_oldest: bool = False
     live_hls_player: str = DEFAULT_HLS_PLAYER
+    expected_live_number: str | None = None
+    expected_live_group: frozenset[ChannelKey] | None = None
 
     @property
     def uses_adaptive(self) -> bool:

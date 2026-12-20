@@ -60,6 +60,8 @@ def more_entries(w, *, context=False):
         'Recordings': ('playback.resume',),
         'DVR': ('dvr.cancel_recording', 'dvr.manage', 'dvr.advanced'),
     }.get(w.view, ())
+    if w.view == 'Guide' and (w._guide_runtime.cached_display or not w._guide_runtime.ready):
+        codes = ('playback.play', *codes)
     for code in codes:
         if (label := command_label(w, code)) is not None:
             yield code, label

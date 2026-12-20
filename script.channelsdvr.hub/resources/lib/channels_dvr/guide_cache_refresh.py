@@ -170,7 +170,7 @@ class IdleGuideCache:
                     raise ValueError('invalid profile')
                 cache = GuideDiskCache(profile, days, storage_mode=storage_mode)
                 client = (self._factory(config) if self._factory else
-                          _default_client(config, guide_preset=guide_preset))
+                          _default_client(config, guide_preset=guide_preset, check=check))
                 scope, block = refresh_one(cache, config, client, now, interval=interval, check=check)
             except Exception as exc:
                 pause = exc.reason if isinstance(exc, StoragePaused) else ''

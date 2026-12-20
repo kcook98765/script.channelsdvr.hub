@@ -4,6 +4,7 @@ ROWS = (
     ('resume_unavailable', 30717, 'Channels has no usable resume position for this recording. Nothing started. Choose Play to start from the beginning.'),
     ('playback', 30700, 'Playback'),
     ('play_live', 30701, 'Watch selected channel LIVE NOW'),
+    ('live_choose_source', 30830, 'Choose a source for Live Watch'),
     ('play_recording', 30702, 'Play selected recording from beginning'),
     ('play_failed', 30704, 'Could not prepare playback or send it to Kodi. No automatic retry. See Connection status.'),
     ('play_source_pin', 30705, 'Source-specific route'),

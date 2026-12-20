@@ -34,6 +34,7 @@ def warm(runtime, tick):
         return
     if (not runtime.ready or runtime.context is not None or not w._metadata_loader.work_quiet
             or runtime._request is not None
+            or w._playback_ui.live_pending
             or w.view not in ('Guide','Dashboard') or not w._owns_input()
             or w._route.parent is not None or tick-runtime._last_input<3
             or (w.view=='Guide' and w._chrome.guide_region!='grid')):
@@ -82,7 +83,7 @@ def cover_scroll(runtime) -> None:
     w = runtime.window
     if (not runtime._scroll_direction or w.view != 'Guide' or runtime.context is not None
             or runtime._request is not None or runtime.result is not None or not runtime.ready
-            or not w._metadata_loader.work_quiet or not w._owns_input()
+            or not w._metadata_loader.work_quiet or not w._owns_input() or w._playback_ui.live_pending
             or w._chrome.guide_region != 'grid'):
         return
     bounds = time_range(runtime)

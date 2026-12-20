@@ -187,7 +187,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
             return False
 
     def _owns_playback_foreground(self) -> bool:
-        """An unrelated native modal can cover Hub without changing its base ID."""
+        """Require the Hub and no native modal."""
         self._dispatcher.assert_owner()
         try:
             if self._closed or not self._owns_input():
@@ -893,7 +893,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
 
     def _details(self, allow_search_action: bool = True, *, origin=100) -> None:
         if self.view == 'Guide' and self._guide_runtime.preview_display:
-            return  # Preview information is already rendered in the Guide pane.
+            return  # The pane already shows the preview.
         if self.view == 'Dashboard':
             return
         if self.view == 'Settings':

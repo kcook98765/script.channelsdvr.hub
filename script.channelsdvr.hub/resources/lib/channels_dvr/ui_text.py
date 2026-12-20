@@ -293,7 +293,7 @@ _ROWS = (
     ('guide_archive_more', 31537, 'Showing {count} results. Narrow the search for other matches.'),
     ('guide_archive_none', 31538, 'No matching future listings in the saved cache.'),
     ('guide_cached_browse_label', 31530, '{group} · Cached listings (OK refreshes)'),
-    ('guide_cold_preview', 31560, 'Incomplete Guide preview · Browse only'),
+    ('guide_cold_preview', 31560, 'Incomplete Guide preview'),
     ('guide_empty_keys', 31268, 'Context: Guide actions  ·  Back: Hub tabs'),
     ('sources_channels', 31040, 'Sources & channels'),
     ('sources_unavailable', 31041, 'No DVR channel list is available. Connect or refresh listings first.'),

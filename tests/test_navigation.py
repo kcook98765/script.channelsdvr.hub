@@ -520,7 +520,11 @@ class NavigationTests(unittest.TestCase):
                 self.click(CONTENT)
                 self.assertEqual(w._chrome.guide_region, 'pane')
                 self.assertIsNone(w.selected_indexed_event())
-                self.assertNotIn(GUIDE_WATCH, w._chrome.available())
+                self.assertIn(GUIDE_WATCH, w._chrome.available())
+                watch = w._playback_ui.selection(rebind=False)
+                self.assertEqual(watch.identity, w.guide.selection.channel)
+                self.assertEqual(watch.title, '2 Fixture channel 2')
+                self.assertTrue(watch.require_source)
                 self.assertNotIn(GUIDE_RECORD, w._chrome.available())
                 self.assertNotIn('guide.manual_timer', dict(more_entries(w)))
                 self.dialog.ok.assert_not_called()
@@ -547,7 +551,7 @@ class NavigationTests(unittest.TestCase):
                 self.assertTrue(session.guide().stale)
                 self.assertEqual(session.guide().state, DataState.PARTIAL)
                 self.assertFalse(runtime.preview_display)
-                self.assertIsNone(w._playback_ui.selection(rebind=False))
+                self.assertTrue(w._playback_ui.selection(rebind=False).require_source)
                 self.assertIsNone(w.selected_indexed_event())
                 self.assertEqual(len(client.requested_windows), 12)
                 return True
@@ -1839,6 +1843,113 @@ class NavigationTests(unittest.TestCase):
                                  'Xfinity 98335') for ident, name in (('lineup-a', 'First'), ('lineup-b', 'Second')))
         return w, publish, stations
 
+    def incomplete_watch_fixture(self, *, developer=False):
+        prefs = {'server_origin': '192.0.2.10', 'ShowDeveloperTools': developer,
+                 'dvr_allow_record_create': True, 'dvr_allow_pass_create': True}
+        self.w, publish, stations = self.source_filter_window(prefs, group_numbers=True)
+        w = self.w
+        publish(stations)
+        publish(stations, event_state=DataState.PARTIAL)
+        runtime = w._guide_runtime
+        self.assertFalse(runtime.ready)
+        runtime._disk_cache.cancel = Mock()
+        self.assertIsNone(w.selected_indexed_event())
+        self.assertIsNone(w._recording_ui.preview._selection())
+        self.assertIsNone(w._series_selection())
+        worker = Mock(submit=Mock(return_value=True), poll=Mock(return_value=None))
+        sent = []
+
+        def handoff(descriptor, *, admit, windowed):
+            self.assertTrue(admit())
+            self.assertFalse(admit())
+            sent.append(descriptor)
+            return True
+
+        player = Mock(handoff=Mock(side_effect=handoff), poll=Mock(return_value=()))
+        w._playback_ui = PlaybackUI(w, worker_factory=lambda binding: worker,
+                                   player_factory=lambda assert_owner: player, clock=lambda: 10.0)
+        w._chrome.show_guide_region('pane', GUIDE_WATCH)
+        self.assertNotIn(GUIDE_RECORD, w._chrome.available())
+        self.assertEqual(w._chrome.capture(GUIDE_WATCH).command, 'playback.play')
+        worker.submit.assert_not_called()
+        return prefs, stations, worker, sent
+
+    def test_incomplete_guide_watch_explicit_source_and_two_reads_with_review(self):
+        _, stations, worker, sent = self.incomplete_watch_fixture(developer=True)
+        w = self.w
+        runtime = w._guide_runtime
+        self.dialog.select.return_value = 0
+        self.click(GUIDE_WATCH)
+        worker.submit.assert_not_called()
+        self.assertEqual(self.dialog.select.call_args.kwargs['preselect'], 0)
+        self.dialog.select.return_value = 2
+        self.dialog.yesno.return_value = True
+        self.click(GUIDE_WATCH)
+        runtime._disk_cache.cancel.assert_called()
+        scope = LiveProviderScope(w._development_config.expected_version, stations[1].key.source_id)
+        first = self.prepare_playback_result(worker, source_pinned=True, live_scope=scope)
+        self.assertEqual(first.selection.identity, stations[1].key)
+        self.assertEqual(first.selection.title, '1 Second')
+        self.assertEqual(first.selection.expected_live_group, frozenset(c.key for c in stations))
+        self.assertTrue(first.selection.require_source)
+        w.process_pending()
+        self.dialog.yesno.assert_called_once()
+        self.assertEqual(self.dialog.yesno.call_args.kwargs['defaultbutton'], self.gui.DLG_YESNO_NO_BTN)
+        self.assertEqual(worker.submit.call_count, 2)
+        second = self.prepare_playback_result(worker, source_pinned=True, live_scope=scope)
+        self.assertNotEqual(first.attempt, second.attempt)
+        self.assertEqual(sent, [])
+        w.process_pending()
+        w.process_pending()
+        self.assertEqual(sent, [second])
+        self.assertIsNone(w.selected_indexed_event())
+
+    def test_incomplete_guide_watch_revokes_source_choice_on_changed_scope(self):
+        for change in ('connection', 'source', 'row', 'stale', 'raw', 'foreground'):
+            with self.subTest(change=change):
+                self.front = 10000
+                prefs, stations, worker, sent = self.incomplete_watch_fixture()
+                w = self.w
+
+                def choose(*args, **kwargs):
+                    if change == 'connection':
+                        prefs['server_origin'] = '192.0.2.11'
+                    elif change == 'source':
+                        prefs[GUIDE_SOURCE] = saved_guide_source('', w._development_config,
+                                                               (stations[0].key.namespace, stations[0].key.source_id))
+                    elif change == 'row':
+                        w.guide.jump(w.guide.selection.anchor + 1800)
+                    elif change == 'stale':
+                        w._live_session._clock = lambda: w.utc_now() + 301
+                    elif change == 'raw':
+                        self.post_action(self.gui.ACTION_SELECT_ITEM)
+                    else:
+                        self.front = 10030
+                    # Reentrant owner poll cannot publish a choice or tune.
+                    w.process_pending()
+                    return 2
+
+                self.dialog.select.side_effect = choose
+                self.click(GUIDE_WATCH)
+                w.process_pending()
+                worker.submit.assert_not_called()
+                self.assertEqual(sent, [])
+
+    def test_incomplete_guide_watch_uses_single_explicit_source_filter(self):
+        _, stations, worker, sent = self.incomplete_watch_fixture()
+        w = self.w
+        key = stations[1].key
+        w.guide.set_source_filter((key.namespace, key.source_id))
+        w.render()
+        self.click(GUIDE_WATCH)
+        worker.submit.assert_called_once()
+        selection = worker.submit.call_args.args[0]
+        self.assertEqual(selection.identity, key)
+        self.assertTrue(selection.require_source)
+        self.assertIsNone(selection.expected_live_group)
+        self.dialog.select.assert_not_called()
+        self.assertEqual(sent, [])
+
     def test_grouped_guide_watch_rechecks_scoped_export_before_one_native_send(self):
         from guide_parity_fixture import SOURCE_A, SOURCE_B
         from channels_dvr.playback_http import PlaybackMetadataClient
@@ -2341,7 +2452,7 @@ class NavigationTests(unittest.TestCase):
         self.assertIs(w.guide.current_product, product)
         self.assertIs(w.guide.channels, rows)
         self.assertEqual(w.guide.bookmark(), before)
-        self.assertIsNone(w._playback_ui.selection(rebind=False))
+        self.assertTrue(w._playback_ui.selection(rebind=False).require_source)
         self.assertIsNone(w._recording_ui.preview._selection())
         publish(snapshot.channels.items, event_batch=snapshot.events, delivery=snapshot.guide_delivery)
         self.assertTrue(w._guide_runtime.ready)
@@ -2500,7 +2611,7 @@ class NavigationTests(unittest.TestCase):
         self.assertEqual(w.guide.channels, stations[:1])
         self.assertEqual(w.guide.selection.channel, stations[1].key)
         self.assertFalse(rt.selected())
-        self.assertIsNone(w._playback_ui.selection(rebind=False))
+        self.assertTrue(w._playback_ui.selection(rebind=False).require_source)
         with patch.object(rt, '_archive_source', return_value=archive):
             w.guide.jump(viewport+1800)
             self.assertIsNone(w.guide.selected_event())

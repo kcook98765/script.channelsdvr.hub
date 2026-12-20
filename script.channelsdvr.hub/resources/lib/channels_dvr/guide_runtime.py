@@ -269,6 +269,8 @@ class GuideRuntime:
             return
         session, config = w._live_session, w._development_config
         epoch, requested_config, anchor, focus, background = request
+        if background and w._playback_ui.live_pending:
+            return
         if (epoch is not self._source_epoch or session is None or config is None
                 or config != requested_config or w._development_blocked is not None
                 or w._recording_ui._current_config() != config):
@@ -317,7 +319,7 @@ class GuideRuntime:
         w._metadata_loader.commit_retirement(token)
 
     def refresh_cached_selection(self):
-        """One explicit live refresh; never replay Select as a DVR operation."""
+        """Refresh a saved page without replaying Select."""
         if not self.cached_display or not self.ready:
             return False
         anchor = self.window.guide.selection.anchor
@@ -434,7 +436,7 @@ class GuideRuntime:
             return
         self._next_auto_check = tick + 5
         w = self.window
-        if (w._live_session is None or not self.ready or self.preview_display
+        if (w._live_session is None or not self.ready or self.preview_display or w._playback_ui.live_pending
                 or tick < self._next_auto_attempt
                 or w.view not in ('Dashboard', 'Guide', 'Search', 'Settings')
                 or self.context is not None or not w._metadata_loader.work_quiet
@@ -577,6 +579,9 @@ class GuideRuntime:
         w = self.window
         result, context = self.result, self.context
         if result is None:
+            return False
+        # Keep speculative coverage leased while Watch owns the selection.
+        if context is not None and context.staged_focus is not None and w._playback_ui.live_pending:
             return False
         if isinstance(result, IndexedLoadResult) and result.archive is not None:
             return adopt_archive(self, result, context)

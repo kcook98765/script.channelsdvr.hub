@@ -6,6 +6,7 @@ from time import monotonic
 from dataclasses import dataclass, field, replace
 from uuid import uuid4
 
+from . import guide_watch
 from .live_inputstreams import ADAPTIVE_ID, FFMPEGDIRECT_ID, LABEL_PREFIX
 from .models import ChannelKey
 from .normalization import DataState
@@ -87,6 +88,7 @@ class PlaybackUI:
         self._binding = None
         self._epoch = 0
         self._pending: tuple[PlaybackSelection, str, tuple] | None = None
+        self._source_choice = None
         self._live_consent: _LiveConsent | None = None
         self._authorizing_live = False
         self.worker = None
@@ -128,12 +130,26 @@ class PlaybackUI:
             self._epoch += 1
         return config
 
-    def selection(self, *, rebind=True):
+    def selection(self, *, rebind=True, watch_key=None):
         w = self.window
         w._dispatcher.assert_owner()
         config = self._source() if rebind else self._config()
         if config is None:
             return None
+        if w.view == 'Guide' and guide_watch.needs_channel_watch(w):
+            offer = guide_watch.offer(w)
+            if offer is None:
+                return None
+            key = watch_key if watch_key is not None else w.guide.selection.channel
+            channel = next((c for c in offer.channels if c.key == key), None)
+            if channel is None or key.namespace != config.namespace:
+                return None
+            group = frozenset(c.key for c in offer.channels) if offer.grouped else None
+            return self._live_selection(channel, require_source=True,
+                                        expected_build=offer.catalog.version,
+                                        expected_live_number=channel.number, expected_live_group=group)
+        if watch_key is not None:
+            return None  # A changed Guide authority cannot inherit a channel-only intent.
         if w.view == 'Search':
             indexed = w._search_ui.indexed_recording()
             if indexed is not None:
@@ -178,20 +194,7 @@ class PlaybackUI:
             key = channel.key
             if type(key) is not ChannelKey or key.namespace != config.namespace:
                 return None
-            # Events (past/future included) never become a catch-up/startover ID.
-            stream_format = self._choice('live_stream_format', LIVE_STREAM_FORMATS, DEFAULT_LIVE_FORMAT)
-            hls_player = DEFAULT_HLS_PLAYER
-            if stream_format == 'hls':
-                hls_player = self._choice('live_hls_player', HLS_PLAYERS, DEFAULT_HLS_PLAYER)
-            if stream_format is None or hls_player is None:
-                return None
-            return PlaybackSelection('live', key, self._epoch,
-                display_text(channel.number + ' ' + channel.name, 512, w.strings) or w.t('untitled'),
-                require_source=stream_format == 'hls' or exact_gap or len(w.guide.members(key)) > 1,
-                live_format=stream_format, live_hls_player=hls_player,
-                live_timeshift=stream_format == 'ts' and self._preference('live_timeshift'),
-                live_hls_start_oldest=(stream_format == 'hls' and hls_player == DEFAULT_HLS_PLAYER
-                                       and self._preference('live_hls_start_oldest')))
+            return self._live_selection(channel, require_source=exact_gap or len(w.guide.members(key)) > 1)
         if w.view == 'Recordings':
             partial = data.state is DataState.PARTIAL
             if (data.state not in (DataState.READY, DataState.PARTIAL)
@@ -214,6 +217,23 @@ class PlaybackUI:
                                      display_text(record.title, 512, w.strings) or w.t('untitled'),
                                      partial=partial)
         return None
+
+    def _live_selection(self, channel, *, require_source, **catalog_checks):
+        # Past/future programme identifiers never become catch-up/startover IDs.
+        w = self.window
+        stream_format = self._choice('live_stream_format', LIVE_STREAM_FORMATS, DEFAULT_LIVE_FORMAT)
+        hls_player = DEFAULT_HLS_PLAYER
+        if stream_format == 'hls':
+            hls_player = self._choice('live_hls_player', HLS_PLAYERS, DEFAULT_HLS_PLAYER)
+        if stream_format is None or hls_player is None:
+            return None
+        return PlaybackSelection('live', channel.key, self._epoch,
+            display_text(channel.number + ' ' + channel.name, 512, w.strings) or w.t('untitled'),
+            require_source=stream_format == 'hls' or require_source,
+            live_format=stream_format, live_hls_player=hls_player,
+            live_timeshift=stream_format == 'ts' and self._preference('live_timeshift'),
+            live_hls_start_oldest=(stream_format == 'hls' and hls_player == DEFAULT_HLS_PLAYER
+                                   and self._preference('live_hls_start_oldest')), **catalog_checks)
 
     def menu_label(self):
         # A view label is presentation, not selection/connection admission.
@@ -279,9 +299,25 @@ class PlaybackUI:
             self.state = 'selection_unavailable'
             gui.Dialog().ok(self.window.t('playback'), self.window.t('play_read_hint_required'))
             return
-        receipt = self._playback_receipt(selection)
-        if receipt is not None:
-            self._submit(replace(selection, resume=resume), receipt)
+        offer = guide_watch.offer(self.window) if selection.expected_live_number is not None else None
+        if selection.expected_live_number is not None and offer is None:
+            return
+        receipt = offer.catalog if offer is not None else self._playback_receipt(selection)
+        if receipt is None:
+            return
+        review = self._live_review_preference() if selection.kind == 'live' else False
+        if review is None:
+            self.state = 'selection_unavailable'
+            return
+        w = self.window
+        context = (w.view, receipt, w._dispatcher.capture_playback_input(), review, offer)
+        if selection.kind == 'live':
+            w._guide_runtime.note_input()
+        if offer is not None and len(offer.channels) > 1:
+            self._source_choice = (selection, context)
+            self.state = 'choosing_live_source'
+        else:
+            self._submit(replace(selection, resume=resume), context)
 
     def _playback_receipt(self, selection):
         w = self.window
@@ -290,17 +326,11 @@ class PlaybackUI:
             return indexed[1] if indexed is not None else None
         return w._current_data().items
 
-    def _submit(self, selection, items):
-        review = self._live_review_preference() if selection.kind == 'live' else False
-        if review is None:
-            self.state = 'selection_unavailable'
-            return
+    def _submit(self, selection, context):
         if self.worker is None:
             assert self._binding is not None
             self.worker = self._factory(self._binding[0])
         token = str(uuid4())
-        # Include current view + exact snapshot lease; refresh/view changes revoke.
-        context = (self.window.view, items, self.window._dispatcher.capture_playback_input(), review)
         root = self._recordings_root() if selection.kind == 'recording' else ''
         if self.worker.submit(selection, token, recordings_root=root):
             self._pending = (selection, token, context)
@@ -309,7 +339,15 @@ class PlaybackUI:
             self.window._dispatcher.cancel_playback_input(context[2])
             self.state = 'prepare_refused'
 
+    @property
+    def live_pending(self):
+        return (self._source_choice is not None
+                or self._pending is not None and self._pending[0].kind == 'live')
+
     def cancel(self, *, keep_input=False):
+        if self._source_choice is not None:
+            self.window._dispatcher.cancel_playback_input(self._source_choice[1][2])
+            self._source_choice = None
         if self._pending is not None and not keep_input:
             self.window._dispatcher.cancel_playback_input(self._pending[2][2])
         if self.worker is not None:
@@ -326,15 +364,54 @@ class PlaybackUI:
 
     def _context_current(self, selection, context):
         w = self.window
-        current = self.selection()
+        offer = context[4]
+        current = self.selection(watch_key=selection.identity if offer is not None else None)
         if (current != replace(selection, resume=False) or not w._dispatcher.playback_input_current(context[2])
                 or w.view != context[0]):
             return False
-        if self._playback_receipt(selection) is not context[1]:
+        if offer is not None:
+            if guide_watch.offer(w) != offer:
+                return False
+        elif self._playback_receipt(selection) is not context[1]:
             return False
         if selection.kind == 'live' and self._live_review_preference() is not context[3]:
             return False
         return w._owns_playback_foreground()
+
+    def _choose_guide_source(self, gui):
+        w = self.window
+        choice = self._source_choice
+        selection, context = choice
+        lease, offer = context[2], context[4]
+        if not self._context_current(selection, context) or not w._dispatcher.arm_live_review(lease):
+            if self._source_choice is choice:
+                self.cancel()
+                self.state = 'selection_changed'
+            return
+        labels = [w.t('timeshift_cancel')]
+        for channel in offer.channels:
+            name = display_text(channel.number + ' ' + channel.name, 80, w.strings) or w.t('untitled')
+            source = offer.catalog.projection.source_label(channel.key)
+            labels.append(w.t('guide_source_group', group=name, source=source))
+        self._authorizing_live = True
+        try:
+            answer = gui.Dialog().select(w.t('live_choose_source'), labels, preselect=0)
+        except Exception:
+            answer = None
+        finally:
+            self._authorizing_live = False
+        if self._source_choice is not choice:
+            return
+        if (type(answer) is not int or not 1 <= answer <= len(offer.channels)
+                or not self._context_current(selection, context)):
+            if self._source_choice is choice:
+                self.cancel()
+                self.state = 'cancelled'
+            return
+        selected = self.selection(watch_key=offer.channels[answer-1].key)
+        if self._source_choice is choice and selected is not None:
+            self._source_choice = None
+            self._submit(selected, context)
 
     def _fresh(self, descriptor):
         return (type(descriptor.prepared_at) in (int, float)
@@ -507,6 +584,9 @@ class PlaybackUI:
         if w._closed or self._authorizing_live:
             return
         self._source()
+        if self._source_choice is not None:
+            self._choose_guide_source(gui)
+            return
         pending = self._pending
         consent = self._live_consent
         if consent is not None:
@@ -571,6 +651,7 @@ class PlaybackUI:
                 label, provider = descriptor.resolved_label, descriptor.live_scope
                 if (type(key) is not ChannelKey or type(label) is not str or not label.strip()
                         or type(provider) is not LiveProviderScope
+                        or (selection.expected_build is not None and provider.build != selection.expected_build)
                         or descriptor.mime != LIVE_STREAM_FORMATS[selection.live_format].mime
                         or ((selection.require_source or selection.live_format == 'hls') and not descriptor.source_pinned)
                         or not provider.matches(key, descriptor.source_pinned)):
