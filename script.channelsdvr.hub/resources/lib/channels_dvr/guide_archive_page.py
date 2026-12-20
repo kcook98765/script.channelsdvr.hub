@@ -11,6 +11,7 @@ from .guide_delivery import GuideDelivery
 from .guide_limits import COMPACT_SLOTS, SLOT
 from .guide_storage_budget import StoragePaused
 from .metadata_models import GuideChannelLookup, GuideWindowCoverage, merge_guide_duplicate, public_channels
+from .metadata_repository import GUIDE_COMPLETE_RESULTS, GUIDE_WINDOW_COUNTS
 from .normalization import DataState
 from .models import Event
 from .python_compat import dataclass
@@ -93,6 +94,53 @@ def read_page(config, source, start, check, *, delivery=None):
                         suppressed.add(key)
             delivery.append(GuideDelivery(begin, end, frozenset(received), frozenset(suppressed)))
     return tuple(events), (start, stop)
+
+
+def prefer_saved_preview(config, profile, snapshot, events, check):
+    """Keep a complete saved slot ahead of a damaged live response for that slot."""
+    keys = {(c.key.source_id, c.key.channel_id): c.key for c in snapshot.channels.items}
+    scope = cache_scope(config, {'identity_verified': True, 'version': snapshot.version}, keys.values())
+    cache = GuideDiskCache(profile)
+    saved = {}
+    conflicts = set()
+    protected = []
+    counts = dict(snapshot.events.counts)
+    for start, fields in zip(range(*snapshot.horizon, SLOT), GUIDE_WINDOW_COUNTS):
+        if counts.get(fields[-1]) in GUIDE_COMPLETE_RESULTS:
+            continue
+        check()
+        stop = start + SLOT
+        rows = cache.page(scope, start, stop, snapshot.fetched_at, check,
+                          include_art=True, complete_slot=True)
+        if rows is None:
+            continue
+        protected.append((start, stop))
+        for i, (device, channel, program, begin, end, title, description, poster) in enumerate(rows):
+            if i % 128 == 0:
+                check()
+            key = keys.get((device, channel))
+            if key is None:
+                continue
+            identity = key, program, begin
+            event = Event(program, key, begin, end, title, description,
+                          archive_art=cache_poster_reference(poster), action_qualified=False)
+            if identity in saved and saved[identity] != event:
+                conflicts.add(identity)
+            saved.setdefault(identity, event)
+    if not protected:
+        return events
+    output = [event for key, event in saved.items() if key not in conflicts]
+    for i, event in enumerate(events):
+        if i % 128 == 0:
+            check()
+        if (event.channel, event.id, event.start) in saved:
+            continue
+        if any(event.start < stop and event.end > start for start, stop in protected):
+            continue
+        if len(output) == _COMPACT_ROW_LIMIT:
+            break
+        output.append(event)
+    return tuple(output)
 
 
 def adopt_archive(self, result, context):

@@ -345,7 +345,7 @@ class GuideDiskCache:
         return tuple(sorted(out.values(), key=lambda row:(row[:2],row[3],row[2])))
 
     def page(self, scope, start, end, now, check=lambda: None, *, include_art=False, delivery=None,
-             fill_slots=False):
+             fill_slots=False, complete_slot=False):
         """Load two adjacent legacy blocks or four exact fill slots at most."""
         _scope(scope)
         first,last=cache_window(now,self.days)
@@ -358,6 +358,8 @@ class GuideDiskCache:
             raise ValueError('guide page too wide')
         if fill_slots and (start % SLOT or end-start > COMPACT_SLOTS*SLOT):
             raise ValueError('invalid half-hour page')
+        if complete_slot and (start % SLOT or end-start != SLOT or fill_slots):
+            raise ValueError('invalid complete half-hour page')
         out={}
         conflicting = set()
         observations = []
@@ -376,7 +378,17 @@ class GuideDiskCache:
                 fields += ',substr(i.poster,1,513)'
                 join = (' LEFT JOIN airing_art AS i ON i.block=a.block AND i.source=a.source'
                         ' AND i.channel=a.channel AND i.program=a.program AND i.start=a.start')
-            if fill_slots:
+            if complete_slot:
+                from .guide_fill_store import saved_slots
+                exact = saved_slots(db, scope, start, end, now, complete_only=True)
+                ids = (start-start%BLOCK, *(segment for _, segment in exact))
+                segments = tuple(row[0] for row in db.execute(
+                    'SELECT start FROM blocks WHERE start IN (?,?) AND scope=? AND observed BETWEEN ? AND ? '
+                    'ORDER BY observed DESC, start LIMIT 1',
+                    (ids[0], ids[-1], scope, max(0, now-2*DAY_SECONDS), now)))
+                if not segments:
+                    return None
+            elif fill_slots:
                 from .guide_fill_store import saved_slots
                 segments = tuple(segment for _, segment in saved_slots(db, scope, start, end, now))
                 if not segments:
@@ -385,7 +397,7 @@ class GuideDiskCache:
                 segments = range(start-start%BLOCK,end,BLOCK)
             for b in segments:
                 check()
-                if not fill_slots and not db.execute(
+                if not (fill_slots or complete_slot) and not db.execute(
                         'SELECT 1 FROM blocks WHERE start=? AND scope=? AND observed BETWEEN ? AND ?',
                         (b,scope,max(0,now-2*DAY_SECONDS),now)).fetchone():
                     return None
@@ -463,7 +475,8 @@ class GuideDiskCache:
                 supplement = tuple((segment,) for start, segment in saved_slots(db, scope, first, end, now)
                                    if start not in covered)
                 blocks.extend(supplement)
-                count = len(covered)+len(supplement)
+                count = len(covered.keys() | {start for start, _ in saved_slots(
+                    db, scope, first, end, now, complete_only=True)})
             # The global first N unique events must occur in the first N of at
             # least one block. Keep each SQLite sort and the merge bounded even
             # when a common title or synopsis matches across the whole archive.

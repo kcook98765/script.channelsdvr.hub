@@ -3,8 +3,52 @@ from time import monotonic
 
 from .guide_archive_page import ArchiveSource, COMPACT_ARCHIVE_MIN_CHANNELS
 from .guide_disk_cache import browse_until, guide_days
-from .guide_limits import SLOT, refresh_interval, response_preset
+from .guide_limits import COMPACT_SLOTS, SLOT, refresh_interval, response_preset
 from .guide_storage_budget import SETTING, storage_mode
+
+
+def same_view(runtime, context, allow_preview_route):
+    w = runtime.window
+    if context.view == w.view and context.revision == runtime.revision:
+        return True
+    # The cold read covers the same catalog when Settings returns directly to Guide.
+    return (allow_preview_route and context.preview_requested
+            and context.view == 'Settings' and w.view == 'Guide' and w._route.parent is None
+            and context.revision + 1 == runtime.revision)
+
+
+def preview_options(runtime, session, slots):
+    if (slots != COMPACT_SLOTS or session.actual_version is not None
+            or runtime.display is not None and not runtime.preview_display):
+        return {}
+    options = {'allow_cold_preview': True}
+    if runtime.standard_cache:
+        try:
+            options['preview_profile'] = runtime.window._recording_ui._programme_profile()
+        except (AttributeError, RuntimeError, ValueError):
+            pass
+    return options
+
+
+def _current_preview(runtime, source):
+    w = runtime.window
+    session = w._live_session
+    return (session is not None and not session.loading and session.actual_version is None
+            and session.incarnation is source.owner and session._generation == source.metadata_generation
+            and w._recording_ui._current_config() == w._development_config)
+
+
+def preview_ready(runtime, product):
+    w = runtime.window
+    return (not w._closed and runtime._mode is None and runtime.error is None
+            and runtime.result is None and w.view == 'Guide' and w._development_blocked is None
+            and product is runtime.display.index_product and _current_preview(runtime, product.source))
+
+
+def accepts_preview(runtime, context, source):
+    return (context.preview_accepted and _current_preview(runtime, source)
+            and (runtime.preview_display or
+                 (runtime.window.guide.current_product is None and runtime.display is None)))
 
 
 def archive_source(runtime, config, *, cold=False):

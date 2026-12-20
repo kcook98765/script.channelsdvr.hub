@@ -42,10 +42,22 @@ GUIDE_WINDOW_FIELDS = ("rows", "visible_with_rows", "events", "invalid_rows",
                        "invalid_airings", "unjoined", "result")
 GUIDE_WINDOW_COUNTS = tuple(tuple(f"window_{index}_{field}" for field in GUIDE_WINDOW_FIELDS)
                             for index in range(1, COMPACT_SLOTS + 1))
+_GUIDE_REJECTION_FIELDS = (
+    "row_shape", "channel_shape", "channel_device_id", "channel_id",
+    "channel_number", "channel_name", "channel_station", "row_airings",
+    "invalid_row_identity_unknown", "invalid_row_identity_joined", "invalid_row_identity_unmatched",
+    "airing_shape", "airing_program_id", "airing_title", "airing_time", "airing_duration",
+    "airing_summary", "airing_full_summary", "airing_metadata",
+)
+GUIDE_WINDOW_REJECTIONS = tuple(tuple(f"window_{index}_{field}" for field in _GUIDE_REJECTION_FIELDS)
+                                for index in range(1, COMPACT_SLOTS + 1))
 GUIDE_WINDOW_RESULTS = ("ready", "empty", "row_rejected", "envelope_rejected",
-                        "read_failed", "response_oversized")
+                        "read_failed", "response_oversized", "conflict", "time_budget", "not_attempted")
 (_WINDOW_READY, _WINDOW_EMPTY, _WINDOW_ROW_REJECTED, _WINDOW_ENVELOPE_REJECTED,
- _WINDOW_READ_FAILED, _WINDOW_OVERSIZED) = range(len(GUIDE_WINDOW_RESULTS))
+ _WINDOW_READ_FAILED, _WINDOW_OVERSIZED, _WINDOW_CONFLICT, _WINDOW_TIME_BUDGET,
+ _WINDOW_NOT_ATTEMPTED) = range(len(GUIDE_WINDOW_RESULTS))
+GUIDE_COMPLETE_RESULTS = frozenset((_WINDOW_READY, _WINDOW_EMPTY))
+GUIDE_PREVIEW_RESULTS = GUIDE_COMPLETE_RESULTS | {_WINDOW_ROW_REJECTED, _WINDOW_TIME_BUDGET}
 _GUIDE_CONTINUE_SECONDS = 5.0
 
 
@@ -273,6 +285,7 @@ def _guide(client: MetadataClient, all_channels: MetadataBatch[Channel],
         warnings.append("guide_channels_quarantined")
     if not visible.items:
         return _batch((), DataState.EMPTY, [*warnings, "guide_no_visible_channels"], counts)
+    counts.update((fields[-1], _WINDOW_NOT_ATTEMPTED) for fields in GUIDE_WINDOW_COUNTS[:len(starts)])
     visible_keys = {c.key for c in visible.items}
     delivered: set[ChannelKey] = set()
     accepted: set[ChannelKey] = set()
@@ -282,6 +295,7 @@ def _guide(client: MetadataClient, all_channels: MetadataBatch[Channel],
     def finish(state):
         counts.update(events=len(events), visible_with_rows=len(delivered),
                       visible_with_accepted_airings=len(accepted), visible_with_suppressed_airings=len(suppressed),
+                      incomplete_windows=len(starts) - counts["completed_windows"],
                       display_only_events=sum(not event.action_qualified for event in events.values()))
         if counts["delivered_windows"]:
             counts["visible_without_rows"] = len(visible_keys) - len(delivered)
@@ -295,10 +309,12 @@ def _guide(client: MetadataClient, all_channels: MetadataBatch[Channel],
     lookup = dto.GuideChannelLookup.from_channels(
         all_channels.items, client.namespace, all_channels.quarantined)
     for index, start in enumerate(starts):
+        fields = GUIDE_WINDOW_COUNTS[index]
         if compact and partial and time.monotonic() >= deadline:
             warnings.append("guide_time_limit")
+            for skipped in GUIDE_WINDOW_COUNTS[index:len(starts)]:
+                counts[skipped[-1]] = _WINDOW_TIME_BUDGET
             break
-        fields = GUIDE_WINDOW_COUNTS[index]
         try:
             payload = client.guide_window(start, duration=duration)
         except MetadataError as error:
@@ -357,17 +373,21 @@ def _guide(client: MetadataClient, all_channels: MetadataBatch[Channel],
             delivery.append(GuideDelivery.from_rows(start, duration, coverage, visible_keys))
         row_rejected = page.state not in _SUCCESS
         page_counts = dict(page.counts)
-        outcome = (_WINDOW_ROW_REJECTED if row_rejected or window_conflict else
+        outcome = (_WINDOW_CONFLICT if window_conflict or page_counts["conflicts"] else
+                   _WINDOW_ROW_REJECTED if row_rejected else
                    _WINDOW_EMPTY if page.state == DataState.EMPTY else _WINDOW_READY)
         counts.update(zip(fields, (page_counts["raw_rows"], len(present), visible_events,
                                    page_counts["invalid_rows"], page_counts["invalid_airings"],
                                    page_counts["unjoined"], outcome)))
+        counts.update((output, page_counts[reason])
+                      for output, reason in zip(GUIDE_WINDOW_REJECTIONS[index], _GUIDE_REJECTION_FIELDS)
+                      if reason in page_counts)
         if row_rejected and not compact:
             # Legacy day reads retain their original stop condition.
             state = DataState.PARTIAL if events else page.state
             break
         partial |= row_rejected or window_conflict
-        if not row_rejected:
+        if outcome in GUIDE_COMPLETE_RESULTS:
             counts["completed_windows"] += 1
         progress('sync_guide_count', counts['completed_windows'], len(starts))
         state = DataState.PARTIAL if partial else DataState.READY if events else DataState.EMPTY
@@ -450,7 +470,7 @@ _SAFE_WARNINGS = frozenset({
 })
 _SAFE_COUNTS = frozenset("""
     pages raw_rows unique total complete duplicates conflicts invalid_rows
-    requested_windows completed_windows delivered_windows rows events visible_filtered accepted
+    requested_windows completed_windows delivered_windows incomplete_windows rows events visible_filtered accepted
     lineup_entries visible_lineup_entries visible_with_rows visible_without_rows
     visible_with_accepted_airings visible_with_suppressed_airings display_only_events
     channels hidden filtered missing_names joined_rows rows_with_airings
@@ -458,7 +478,7 @@ _SAFE_COUNTS = frozenset("""
     airings_seen unknown_duration missing_program_id unjoined invalid_airings
     station_missing_rows station_unqualified_rows unqualified_airings recordings fractional_duration
     unknown_watched unknown_resume jobs unknown_channel_join unknown_padding
-""".split()).union(key for window in GUIDE_WINDOW_COUNTS for key in window)
+""".split()).union(key for window in (*GUIDE_WINDOW_COUNTS, *GUIDE_WINDOW_REJECTIONS) for key in window)
 
 
 def safe_snapshot_summary(snapshot: DevelopmentSnapshot) -> dict[str, object]:

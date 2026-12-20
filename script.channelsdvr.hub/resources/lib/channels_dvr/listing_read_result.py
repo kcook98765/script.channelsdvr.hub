@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from .guide_limits import COMPACT_SLOTS
+from .guide_limits import COMPACT_SLOTS, SLOT
 from .metadata_http import ChannelsMetadataClient
 from .metadata_repository import (DevelopmentSnapshot, MetadataClient, GUIDE_WINDOW_COUNTS,
+                                  GUIDE_PREVIEW_RESULTS, GUIDE_WINDOW_REJECTIONS,
                                   GUIDE_WINDOW_RESULTS, _SAFE_WARNINGS)
 from .models import Event
 from .normalization import DataState
@@ -30,10 +31,12 @@ def _read_details(snapshot: DevelopmentSnapshot | None, client: MetadataClient |
                                + [f'{key}={counts[key]}' for key in keys if type(counts.get(key)) is int])
             lines.append(f'{name}: {batch.state.value} ({detail})')
             if name == 'events' and 'visible_lineup_entries' in counts:
-                for *fields, result in GUIDE_WINDOW_COUNTS:
+                if type(counts.get('incomplete_windows')) is int:
+                    lines.append(f"incomplete_windows={counts['incomplete_windows']}")
+                for (*fields, result), reasons in zip(GUIDE_WINDOW_COUNTS, GUIDE_WINDOW_REJECTIONS):
                     code = counts.get(result)
                     if type(code) is int and 0 <= code < len(GUIDE_WINDOW_RESULTS):
-                        detail = ', '.join(f'{key}={counts[key]}' for key in fields
+                        detail = ', '.join(f'{key}={counts[key]}' for key in (*fields, *reasons)
                                            if type(counts.get(key)) is int)
                         lines.append(', '.join(filter(None, (f'{result}={GUIDE_WINDOW_RESULTS[code]}', detail))))
                 lines.append(', '.join(f'{key}={counts[key]}' for key in (
@@ -61,12 +64,16 @@ def _read_details(snapshot: DevelopmentSnapshot | None, client: MetadataClient |
 
 def _cold_preview_events(snapshot: DevelopmentSnapshot) -> tuple[Event, ...]:
     windows = snapshot.guide_delivery
+    start, end = snapshot.horizon
+    counts = dict(snapshot.events.counts)
     if (snapshot.channels.state is not DataState.READY or snapshot.events.state is not DataState.PARTIAL
-            or len(windows) != COMPACT_SLOTS or len(snapshot.events.items) > 32_000):
+            or end - start != COMPACT_SLOTS * SLOT or not windows
+            or len(snapshot.events.items) > 32_000
+            or any(counts.get(fields[-1]) not in GUIDE_PREVIEW_RESULTS for fields in GUIDE_WINDOW_COUNTS)):
         return ()
-    # A rejected row/airing with a known identity and a conflicting repeat
-    # both taint that channel for this preview. All other events already passed
-    # the normalizer and the exact visible-key join.
+    # A malformed row with a known key makes that channel unsafe to preview.
+    # Unassignable and unmatched rows never join. All surviving events passed
+    # exact-key validation, and gaps in a preview have no coverage authority.
     suppressed = set().union(*(window.suppressed for window in windows))
     return tuple(Event(event.id, event.channel, event.start, event.end, event.title,
                        event.description, action_qualified=False)

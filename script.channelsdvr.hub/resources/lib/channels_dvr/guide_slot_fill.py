@@ -54,8 +54,11 @@ def fill_next(cache, config, catalog, client, now, interval, preset, owner, chec
         events = tuple(e for e in result.items if e.channel in visible and
                        e.channel not in window.suppressed and e.end is not None)
         delivered = {(key.source_id, key.channel_id) for key in window.delivered - window.suppressed}
+        counts = dict(result.counts)
         if result.state not in (*_COMPLETE, DataState.PARTIAL):
             outcome = 'malformed'
+        elif counts['conflicts']:
+            outcome = 'partial'
         elif len(events) > MAX_ROWS:
             outcome = 'oversized'
         elif (result.state is DataState.PARTIAL or window.suppressed or
@@ -65,7 +68,8 @@ def fill_next(cache, config, catalog, client, now, interval, preset, owner, chec
             outcome = 'listings'
         else:
             outcome = 'row_gap' if payload else 'known_empty'
-        if events and outcome in ('listings', 'partial') or outcome in ('known_empty', 'row_gap'):
+        if ((events and not counts['conflicts'] and outcome in ('listings', 'partial'))
+                or outcome in ('known_empty', 'row_gap')):
             encoded = cache.encode_rows(plan.start, plan.start+SLOT, events, now, check,
                                         art=art.freeze(), delivery=(window,))
         store.finish(plan, now, outcome, check, encoded=encoded, delivered=delivered)

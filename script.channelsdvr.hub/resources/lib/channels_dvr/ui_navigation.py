@@ -149,10 +149,11 @@ def command_label(w, code):
             return None
         if code == 'guide.more':
             return label
+        if code == 'guide.info' and (w._guide_runtime.cached_display
+                                    or getattr(w._guide_runtime, 'preview_display', False)):
+            return 'refresh' if w._guide_runtime.ready else None
         if getattr(getattr(w, '_guide_runtime', None), 'preview_display', False):
             return None
-        if code == 'guide.info' and w._guide_runtime.cached_display:
-            return 'refresh' if w._guide_runtime.ready else None
         event = w.selected_indexed_event()
         if code in ('guide.record', 'guide.pass_check'):
             from .dvr_write_controls import GUIDE_RECORD_CANCEL, RECORD_CANCEL, PASS_REMOVE
@@ -377,7 +378,8 @@ def _execute_workflow(w, gui, selected, origin):
         if not open_series_info(w, gui) and w._owns_input():
             w._details(allow_search_action=True, origin=origin)
     elif selected in ('selection.activate', 'selection.open', 'selection.info', 'guide.info'):
-        if w.view == 'Guide' and getattr(w._guide_runtime, 'cached_display', False):
+        if w.view == 'Guide' and (getattr(w._guide_runtime, 'cached_display', False)
+                or selected == 'guide.info' and getattr(w._guide_runtime, 'preview_display', False)):
             w._guide_runtime.refresh_cached_selection()
             return
         w._details(allow_search_action=selected != 'selection.info', origin=origin)

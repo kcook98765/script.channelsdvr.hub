@@ -20,7 +20,7 @@ from .listing_read_result import _cold_preview_events, _read_details
 from .guide_limits import COMPACT_SLOTS, DEFAULT_RESPONSE_PRESET, RESPONSE_LIMITS, response_preset, valid_slots
 from .guide_archive_page import (COMPACT_ARCHIVE_MIN_CHANNELS, ArchiveSource,
                                  CompactPreviewConflict, CompactPreviewMemo,
-                                 compact_preview, fill_page, read_page)
+                                 compact_preview, fill_page, prefer_saved_preview, read_page)
 from .operation_storage import StorageError, sqlite3
 from .guide_index import IndexInput, IndexProduct, build_index, matches_input
 from .guide_fixture_data import FixtureMode, FixtureSnapshot, generate_fixture
@@ -117,6 +117,7 @@ class _Intent:
     archive: ArchiveSource | None = field(default=None, repr=False)
     guide_preset: str = DEFAULT_RESPONSE_PRESET
     allow_cold_preview: bool = False
+    preview_profile: str | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True, eq=False, slots=True)
@@ -310,13 +311,15 @@ class MetadataLoader:
     def request(self, config: DevelopmentConfig, time_s: int,
                 guide_windows: int = 4, *, index_owner: object | None = None,
                 index_ticket: object | None = None, archive: ArchiveSource | None = None,
-                guide_preset: str = DEFAULT_RESPONSE_PRESET, allow_cold_preview: bool = False) -> int:
+                guide_preset: str = DEFAULT_RESPONSE_PRESET, allow_cold_preview: bool = False,
+                preview_profile: str | None = None) -> int:
         # Validate/copy before touching tokens, pending work or the result slot.
         if (type(config) is not DevelopmentConfig or type(time_s) is not int
                 or time_s < 0 or not valid_slots(guide_windows)
                 or not self._tokens(index_owner, index_ticket, optional=True)
                 or type(allow_cold_preview) is not bool
                 or allow_cold_preview and (index_owner is None or guide_windows != COMPACT_SLOTS)
+                or preview_profile is not None and (type(preview_profile) is not str or not allow_cold_preview)
                 or archive is not None and (type(archive) is not ArchiveSource or index_owner is None)):
             raise MetadataError("invalid_argument") from None
         captured = DevelopmentConfig(config.origin, config.namespace, config.expected_version)
@@ -332,7 +335,7 @@ class MetadataLoader:
                          self._pending.discarded_source if type(self._pending) is _Intent else None)
             self._pending = _Intent(self._generation, captured, time_s, guide_windows,
                                     self._metadata_receipt, discarded, archive, response_preset(guide_preset),
-                                    allow_cold_preview)
+                                    allow_cold_preview, preview_profile)
             self._wake()
             return self._generation
 
@@ -827,11 +830,22 @@ class MetadataLoader:
                                     delivery=snapshot.guide_delivery, group_numbers=True)
             elif intent.allow_cold_preview:
                 events = _cold_preview_events(snapshot)
+                if events and intent.preview_profile is not None:
+                    try:
+                        events = prefer_saved_preview(intent.config, intent.preview_profile, snapshot, events,
+                                                      lambda: self._check(receipt.work_generation))
+                    except _Cancelled:
+                        return None
+                    except (OSError, StorageError, ValueError):
+                        pass
+                    except Exception as exc:
+                        if sqlite3 is None or not isinstance(exc, sqlite3.Error):
+                            raise
                 if events:
                     preview = True
                     source = IndexInput(events, snapshot.channels.items, snapshot.namespace, snapshot.version,
                                         snapshot.horizon, snapshot.fetched_at, receipt.work_generation,
-                                        receipt.ticket, receipt.owner, group_numbers=True)
+                                        receipt.ticket, receipt.owner, intent.generation, group_numbers=True)
             if source is not None:
                 try:
                     self._progress(intent, 'preparing_guide')

@@ -43,14 +43,15 @@ def has_slots(db):
     return db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='guide_fill_attempts'").fetchone()
 
 
-def saved_slots(db, scope, start, end, now):
+def saved_slots(db, scope, start, end, now, *, complete_only=False):
     """Return saved row IDs in time order, including exact empty observations."""
     if not has_slots(db):
         return ()
+    complete = "AND s.outcome IN ('listings','known_empty','row_gap') " if complete_only else ''
     return tuple(db.execute(
         'SELECT s.start,b.start FROM guide_fill_attempts s JOIN blocks b ON b.start=s.segment '
         'WHERE s.scope=? AND b.scope=s.scope AND b.start<0 AND s.start>=? AND s.start<? '
-        'AND b.observed BETWEEN ? AND ? ORDER BY s.start',
+        'AND b.observed BETWEEN ? AND ? ' + complete + 'ORDER BY s.start',
         (scope, start, end, max(0, now-MAX_AGE), now)))
 
 
@@ -180,9 +181,11 @@ class SlotFillStore:
             segment, populated, observed = previous if previous is not None else (None, 0, None)
             if observed is not None and observed > now:
                 return False
+            if segment is not None and outcome == 'partial':
+                encoded = None  # Preserve an earlier observation, including an exact empty slot.
             if encoded is not None and populated:
                 old_keys = db.execute('SELECT DISTINCT source,channel FROM airings WHERE block=?', (segment,))
-                if not encoded[0] or outcome == 'partial' or any(key not in delivered for key in old_keys):
+                if not encoded[0] or any(key not in delivered for key in old_keys):
                     outcome, encoded = 'partial', None
             if encoded is not None:
                 if len(encoded[0]) > MAX_ROWS:

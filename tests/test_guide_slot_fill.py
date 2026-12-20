@@ -93,6 +93,11 @@ class SlotFillTests(unittest.TestCase):
         self.assertEqual([item.start for item in deliveries], [START, START+SLOT, partial_start])
         self.assertEqual(deliveries[0].delivered, frozenset())
         self.assertEqual(deliveries[1].delivered, frozenset((KEY,)))
+        partial = self.cache.search_with_coverage(self.scope, 'Synthetic', START+2*CADENCE, fill_slots=True)
+        self.assertEqual(len(partial[0]), 1)
+        self.assertEqual(partial[2], 2)
+        self.assertIsNone(self.cache.page(self.scope, partial_start, partial_start+SLOT,
+                                          START+2*CADENCE, complete_slot=True))
 
     def test_legacy_page_and_indexed_search_survive_slot_publication(self):
         old = Event('old', KEY, START, START+SLOT, 'Legacy verified listing')
@@ -141,6 +146,29 @@ class SlotFillTests(unittest.TestCase):
         self.assertEqual(self.receipts()[0][2], 'partial')
         rows = self.cache.page(self.scope, START, START+SLOT, START+30, fill_slots=True)
         self.assertEqual(rows[0][5], event.title)
+
+    def test_partial_refresh_preserves_prior_empty_slot_and_a_newer_complete_slot(self):
+        check = lambda: None
+        store = SlotFillStore(self.cache, self.scope, 'test', 'standard')
+        empty = self.cache.encode_rows(START, START+SLOT, (), START, check)
+        first = store.claim(START, 0, 'initial', check)
+        self.assertTrue(store.finish(first, START, 'known_empty', check, encoded=empty))
+        self.assertEqual(self.cache.page(self.scope, START, START+SLOT, START, complete_slot=True), ())
+        from channels_dvr.guide_fill_store import SlotPlan
+
+        def plan(token):
+            with self.cache._open(write=True) as db:
+                db.execute("UPDATE guide_fill_runs SET token=? WHERE scope=?", (token, self.scope))
+            return SlotPlan(START, 0, token)
+
+        event = Event('fixture', KEY, START, START+SLOT, 'Validated listing')
+        rows = self.cache.encode_rows(START, START+SLOT, (event,), START+CADENCE, check)
+        self.assertTrue(store.finish(plan('partial'), START+CADENCE, 'partial', check, encoded=rows))
+        self.assertEqual(self.cache.page(self.scope, START, START+SLOT, START+CADENCE, fill_slots=True), ())
+        self.assertTrue(store.finish(plan('refresh'), START+2*CADENCE, 'listings', check, encoded=rows))
+        self.assertFalse(store.finish(plan('older'), START+CADENCE, 'partial', check, encoded=rows))
+        displayed = self.cache.page(self.scope, START, START+SLOT, START+2*CADENCE, complete_slot=True)
+        self.assertEqual(displayed[0][5], event.title)
 
     def test_unmatched_catalog_stops_before_guide_request(self):
         self.client.channels = [channel('source-b')]

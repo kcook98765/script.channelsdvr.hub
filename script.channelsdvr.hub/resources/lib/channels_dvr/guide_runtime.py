@@ -55,6 +55,7 @@ class TicketContext:
     receipt: MetadataSubmission | FixtureSubmission | IndexInput
     source: IndexInput | None = None
     applied: bool = False
+    preview_requested: bool = False
     preview_accepted: bool = False
     staged_focus: int | None = None
     staged_bookmark: tuple[str, Selection, int, int] | None = None
@@ -121,14 +122,14 @@ class GuideRuntime:
             pass
         return context
 
-    def _same_context(self, context: TicketContext) -> bool:
+    def _same_context(self, context: TicketContext, *, allow_preview_route: bool = False) -> bool:
         w = self.window
         return (not w._closed and context.window is self.incarnation
                 and self._mode is None and (w._live_session is not None or w.demo_allowed())
                 and context.repository is w.repository and context.controller is w.guide
                 and context.session is self._session() and context.config is w._development_config
-                and context.view == w.view and context.group == w.guide.group
-                and context.revision == self.revision)
+                and context.group == w.guide.group
+                and guide_cache_policy.same_view(self, context, allow_preview_route))
 
     @property
     def cached_display(self):
@@ -146,13 +147,7 @@ class GuideRuntime:
         w = self.window
         product = w.guide.current_product
         if self.preview_display:
-            session = w._live_session
-            return (not w._closed and self._mode is None and self.error is None
-                    and self.result is None and w.view == 'Guide'
-                    and w._development_blocked is None and session is not None and not session.loading
-                    and session.actual_version is None and product is self.display.index_product
-                    and session.incarnation is product.source.owner
-                    and w._recording_ui._current_config() == w._development_config)
+            return guide_cache_policy.preview_ready(self, product)
         if self.cached_display:
             display = self.display
             return (not w._closed and self._mode is None and self.error is None
@@ -210,7 +205,7 @@ class GuideRuntime:
         # Installed all-T indices remain valid for O(C) local collection changes.
         # A pending old-view preparation is cancelled without cancelling HTTP.
         self.revision += 1
-        if self.context is not None:
+        if self.context is not None and not self._same_context(self.context, allow_preview_route=True):
             self.window._metadata_loader.cancel_index(self.context.receipt.ticket)
         self._needs_prepare = True
 
@@ -295,12 +290,14 @@ class GuideRuntime:
             w._metadata_loader.commit_retirement(token)
             return
         options = {'archive': archive} if archive is not None else {}
-        if slots == COMPACT_SLOTS and session.actual_version is None and self.display is None:
-            options['allow_cold_preview'] = True
+        if not background:
+            options.update(guide_cache_policy.preview_options(self, session, slots))
         generation = w._metadata_loader.request(config, start, guide_windows=slots, index_owner=session.incarnation,
             index_ticket=ticket, guide_preset=guide_response_ui.current_preset(w), **options)
         receipt = w._metadata_loader.submitted(generation)
         self.context = self._context(receipt) if receipt is not None else None
+        if self.context is not None:
+            self.context.preview_requested = options.get('allow_cold_preview', False)
         if background and self.context is not None:
             self.context.staged_focus = focus
             self.context.staged_bookmark = w.guide.bookmark()
@@ -319,11 +316,15 @@ class GuideRuntime:
         w._metadata_loader.commit_retirement(token)
 
     def refresh_cached_selection(self):
-        """Refresh a saved page without replaying Select."""
-        if not self.cached_display or not self.ready:
+        """Refresh a browse-only page without replaying Select."""
+        if not (self.cached_display or self.preview_display) or not self.ready:
             return False
-        anchor = self.window.guide.selection.anchor
-        self.request(anchor, focus=anchor, background=True)
+        guide = self.window.guide
+        anchor = guide.selection.anchor
+        if self.preview_display:
+            self.request(guide.repository.horizon[0], focus=anchor)
+        else:
+            self.request(anchor, focus=anchor, background=True)
         return True
 
     def at_now_edge(self) -> bool:
@@ -559,7 +560,7 @@ class GuideRuntime:
             changed = self._consume() or changed
         # A native view can change through several menu/helper paths. Detect it
         # here as well as explicit collection callbacks; never cancel current HTTP.
-        if self.context is not None and not self._same_context(self.context):
+        if self.context is not None and not self._same_context(self.context, allow_preview_route=True):
             w._metadata_loader.cancel_index(self.context.receipt.ticket)
         if self._mode is not None:
             changed = self._change_mode() or changed
@@ -677,16 +678,12 @@ class GuideRuntime:
             return True  # retirement must drain before display swap
         product, source = result.index_product, result.index_source
         if context is not None and source is not None and product is not None:
-            valid = (self._same_context(context)
+            valid = (self._same_context(context, allow_preview_route=True)
                      and w._metadata_loader.owns_result(result, context.receipt)
                      and product.source is source and matches_input(product, source)
                      and (context.source is None or context.source is source))
             if valid and isinstance(result, IndexedLoadResult) and result.cold_preview:
-                session = w._live_session
-                if (context.preview_accepted and session is not None and session.actual_version is None
-                        and w.guide.current_product is None and self.display is None
-                        and session.incarnation is source.owner
-                        and w._recording_ui._current_config() == context.config):
+                if guide_cache_policy.accepts_preview(self, context, source):
                     return self._adopt(result, product, source)
                 valid = False
             elif valid and w._live_session is not None:
