@@ -275,7 +275,11 @@ def drive(lane):
     assert not flag('Control.IsVisible(302)')
     log = Path('fixture.log').read_text()
     starts = re.findall(r'GET /devices/ANY/guide\?time=(\d+)&duration=1800&raw=false HTTP', log)
-    assert len(starts) == 4 and all(int(b) - int(a) == SLOT for a, b in zip(starts, starts[1:]))
+    # The foreground cold preview is four consecutive requests. The durable
+    # idle fill can independently recheck the opening slot immediately after it.
+    assert [int(start) for start in starts[:4]] == [opening + SLOT*i for i in range(4)], starts
+    assert all(opening <= int(start) < opening + 14*24*60*60 and
+               (int(start)-opening) % SLOT == 0 for start in starts[4:]), starts
     assert not re.search('channels\\.m3u|stream\\.mpg', log)
     print('Cold preview reached four exact windows and exposed only the Watch action.', flush=True)
 
