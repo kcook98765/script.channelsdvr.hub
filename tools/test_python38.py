@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 ADDON = ROOT / 'script.channelsdvr.hub'
 LIB = ADDON / 'resources' / 'lib'
 TESTS = (
+    'test_guide_fill',
     'test_kodi_compat',
     'test_matrix_guide_recording',
     'test_stock_guide_recording',
@@ -24,6 +25,7 @@ TESTS = (
     'test_recordings_setup',
     'test_display_text',
     'test_navigation.NavigationTests.test_kodi_entry_keeps_cold_recordings_when_guide_is_incomplete',
+    'test_navigation.NavigationTests.test_post_31_cold_preview_navigation_and_positive_recovery',
     'test_navigation.NavigationTests.test_direct_file_fallback_notifies_once_without_losing_fullscreen_return_focus',
     'test_navigation.NavigationTests.test_fullscreen_live_return_restores_watch_pane_on_same_airing',
     'test_navigation.NavigationTests.test_grouped_guide_watch_rechecks_scoped_export_before_one_native_send',

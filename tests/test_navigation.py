@@ -446,7 +446,7 @@ class NavigationTests(unittest.TestCase):
             with self.subTest(destination=destination):
                 client = FakeClient()
                 client.namespace = config.namespace
-                client.windows = [[guide('temporarily-unlisted', start=int(time()))]]
+                client.windows = [[guide('temporarily-unlisted', start=int(time()))], [], [], []]
                 client.pages = [page(file_row('cold-file'), total=1)]
                 opened = []
                 deadline = monotonic() + 4
@@ -460,6 +460,108 @@ class NavigationTests(unittest.TestCase):
                     runpy.run_path(str(ADDON / 'default.py'), run_name='__main__')
                 self.dialog.textviewer.assert_called_once()
                 self.assertEqual(opened[0].native_close, 1)
+
+    def test_post_31_cold_preview_navigation_and_positive_recovery(self):
+        from guide_fill_fixture import FillFixture, SLOT, START, VALID_FIRST, VISIBLE
+        from channels_dvr.ui_navigation import more_entries
+
+        config = DevelopmentConfig.from_address('192.0.2.10')
+        client = FillFixture(config.namespace)
+        addon = SimpleNamespace(getAddonInfo=lambda _: str(ADDON),
+                               getSettingString=lambda key: config.origin if key == 'server_origin' else '',
+                               getSettingBool=lambda key: key in ('development_metadata_enabled',
+                                                                 'dvr_allow_record_create'))
+        opened = []
+        case = self
+        phase = 0
+        deadline = monotonic() + 10
+        saved = {}
+
+        class EntryWindow(self.adapter.ChannelsWindow):
+            utc_now = staticmethod(lambda: START)
+
+            def show(window):
+                opened.append(window)
+                case.front = 13017
+                window._metadata_loader._client_factory = lambda _: client
+                window._guide_runtime._disk_cache.tick = Mock()
+                window._dashboard_ui.worker.request = case.forbidden('Dashboard transport')
+                window._recording_ui.request = case.forbidden('recording mutation')
+                window._playback_ui.request = case.forbidden('unsolicited playback')
+                window.onInit()
+
+        def drive(_wait):
+            nonlocal phase
+            self.w, = opened
+            w = self.w
+            session, runtime = w._live_session, w._guide_runtime
+            self.assertLess(monotonic(), deadline, f'Guide phase {phase}')
+            if (session is None or not session.read_details or session.loading or runtime.context
+                    or runtime._request or runtime.result):
+                sleep(.005)
+                return False
+            if phase == 0:
+                self.assertEqual(w.view, 'Guide')
+                self.assertTrue(runtime.preview_display and runtime.ready)
+                self.assertEqual(len(w.guide.channels), VISIBLE)
+                self.assertEqual(len(w.guide.current_product.events), VALID_FIRST + 6)
+                self.assertEqual(w.controls[114].properties['setLabel'], (w.t('guide_cold_preview'),))
+                self.assertEqual((w.repository.channels, w.repository.events), ((), ()))
+                self.assertIsNone(session.guide_origin)
+                self.assertIsNone(session.actual_version)
+                self.assertFalse(session.guide().can_browse)
+                self.assertEqual(w.getFocusId(), CONTENT)
+                self.assertEqual(w.controls[TITLE].properties['setLabel'], ('Fixture listing 1 at slot 0',))
+                self.action(DOWN)
+                self.assertEqual(w.controls[TITLE].properties['setLabel'], ('Fixture listing 2 at slot 0',))
+                self.action(RIGHT)
+                self.assertEqual(w.guide.selection.anchor, START + SLOT)
+                self.assertEqual(w.controls[TITLE].properties['setLabel'], ('Fixture listing 2 at slot 1',))
+                self.click(CONTENT)
+                self.assertEqual(w._chrome.guide_region, 'pane')
+                self.assertIsNone(w.selected_indexed_event())
+                self.assertNotIn(GUIDE_WATCH, w._chrome.available())
+                self.assertNotIn(GUIDE_RECORD, w._chrome.available())
+                self.assertNotIn('guide.manual_timer', dict(more_entries(w)))
+                self.dialog.ok.assert_not_called()
+                self.dialog.notification.assert_not_called()
+                self.action(NAV_BACK)
+                client.incomplete = False
+                w._request_live(START)
+            elif phase == 1:
+                self.assertTrue(runtime.ready)
+                self.assertFalse(runtime.preview_display)
+                self.assertIsNotNone(session.guide_origin)
+                self.assertIsNotNone(w.selected_indexed_event())
+                self.assertIsNotNone(w._playback_ui.selection(rebind=False))
+                w.guide.jump(START + SLOT)
+                self.assertTrue(w._recording_ui.pane_action().enabled)
+                saved['product'], saved['events'] = w.guide.current_product, w.repository.events
+                saved['time'] = session.guide().updated_at
+                client.incomplete = True
+                w._request_live(START)
+            else:
+                self.assertIs(w.guide.current_product, saved['product'])
+                self.assertIs(w.repository.events, saved['events'])
+                self.assertEqual(session.guide().updated_at, saved['time'])
+                self.assertTrue(session.guide().stale)
+                self.assertEqual(session.guide().state, DataState.PARTIAL)
+                self.assertFalse(runtime.preview_display)
+                self.assertIsNone(w._playback_ui.selection(rebind=False))
+                self.assertIsNone(w.selected_indexed_event())
+                self.assertEqual(len(client.requested_windows), 12)
+                return True
+            phase += 1
+            return False
+
+        monitor = SimpleNamespace(abortRequested=lambda: False, waitForAbort=drive)
+        with patch.object(self.adapter, 'ChannelsWindow', EntryWindow), \
+                patch.object(self.adapter.xbmc, 'Monitor', return_value=monitor, create=True), \
+                patch.dict(sys.modules, {'xbmcaddon': SimpleNamespace(Addon=lambda _: addon),
+                                         'channels_dvr.kodi_ui': self.adapter}), \
+                patch.object(sys, 'path', sys.path.copy()), \
+                patch.object(sys, 'argv', ['default.py', 'Guide']):
+            runpy.run_path(str(ADDON / 'default.py'), run_name='__main__')
 
     def test_kodi_entry_guide_response_presets_on_large_lineup(self):
         from channels_dvr.guide_response_ui import diagnostic

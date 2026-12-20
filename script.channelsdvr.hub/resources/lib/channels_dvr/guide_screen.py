@@ -154,7 +154,9 @@ def paint_guide_notice(w, data):
     key = ''
     show = enabled(w)
     if w._development_blocked is None:
-        if data.state is not None and data.state.value not in ('ready', 'empty'):
+        if getattr(w._guide_runtime, 'preview_display', False) and w._guide_runtime.ready:
+            key = 'guide_cold_preview'
+        elif data.state is not None and data.state.value not in ('ready', 'empty'):
             key = STATUS_KEYS[data.state.value]
         elif data.stale:
             key = 'guide_saved_listings'

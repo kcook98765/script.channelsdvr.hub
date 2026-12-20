@@ -146,6 +146,8 @@ def command_label(w, code):
             return None
         if code == 'guide.more':
             return label
+        if getattr(getattr(w, '_guide_runtime', None), 'preview_display', False):
+            return None
         event = w.selected_indexed_event()
         if code in ('guide.record', 'guide.pass_check'):
             from .dvr_write_controls import GUIDE_RECORD_CANCEL, RECORD_CANCEL, PASS_REMOVE
@@ -175,6 +177,9 @@ def command_label(w, code):
         return label if code == 'guide.info' and command_label(w, 'selection.open') else None
     if code.startswith('guide.'):
         if view != 'Guide' or w._development_blocked is not None or (w._live_session is None and not w.demo_allowed()):
+            return None
+        if (getattr(w._guide_runtime, 'preview_display', False)
+                and code in ('guide.manual_timer', 'guide.source', 'guide.origin_labels')):
             return None
         if code == 'guide.manual_timer' and (getattr(w._guide_runtime, 'cached_display', False)
                                             or w.guide.timer_channel() is None):

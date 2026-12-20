@@ -25,7 +25,7 @@ from .artwork import ArtBuilder, ArtInventory
 from .guide_job_flags import Flags, NO_FLAGS, observations
 from .guide_delivery import GuideDelivery
 from .recordings_older import MAX_VISIBLE, SLICE_PAGES
-from .guide_limits import COMPACT_SLOTS, DAY_SLOTS, DAY_EVENT_LIMIT, guide_batches, valid_slots
+from .guide_limits import COMPACT_SLOTS, DAY_SLOTS, DAY_EVENT_LIMIT, SLOT, guide_batches, valid_slots
 
 T = TypeVar("T")
 _SUCCESS = (DataState.READY, DataState.EMPTY)
@@ -37,8 +37,16 @@ RECORDING_SCAN_SECONDS = 3.0
 _MALFORMED_CODES = frozenset({
     "content_type", "content_encoding", "malformed_json", "response_too_large",
 })
-GUIDE_WINDOW_COUNTS = tuple((f"window_{index}_rows", f"window_{index}_visible_with_rows")
+# Fixed diagnostic vocabulary and a soft stop for scheduling after row damage.
+GUIDE_WINDOW_FIELDS = ("rows", "visible_with_rows", "events", "invalid_rows",
+                       "invalid_airings", "unjoined", "result")
+GUIDE_WINDOW_COUNTS = tuple(tuple(f"window_{index}_{field}" for field in GUIDE_WINDOW_FIELDS)
                             for index in range(1, COMPACT_SLOTS + 1))
+GUIDE_WINDOW_RESULTS = ("ready", "empty", "row_rejected", "envelope_rejected",
+                        "read_failed", "response_oversized")
+(_WINDOW_READY, _WINDOW_EMPTY, _WINDOW_ROW_REJECTED, _WINDOW_ENVELOPE_REJECTED,
+ _WINDOW_READ_FAILED, _WINDOW_OVERSIZED) = range(len(GUIDE_WINDOW_RESULTS))
+_GUIDE_CONTINUE_SECONDS = 5.0
 
 
 class MetadataClient(Protocol):
@@ -281,31 +289,38 @@ def _guide(client: MetadataClient, all_channels: MetadataBatch[Channel],
 
     state = DataState.EMPTY
     partial = False
+    compact = duration == SLOT
+    deadline = time.monotonic() + _GUIDE_CONTINUE_SECONDS
     progress('sync_guide_count', 0, len(starts))
     lookup = dto.GuideChannelLookup.from_channels(
         all_channels.items, client.namespace, all_channels.quarantined)
     for index, start in enumerate(starts):
+        if compact and partial and time.monotonic() >= deadline:
+            warnings.append("guide_time_limit")
+            break
+        fields = GUIDE_WINDOW_COUNTS[index]
         try:
             payload = client.guide_window(start, duration=duration)
         except MetadataError as error:
+            counts[fields[-1]] = (_WINDOW_OVERSIZED if error.code == "response_too_large" else
+                                  _WINDOW_ENVELOPE_REJECTED if error.code in _MALFORMED_CODES else
+                                  _WINDOW_READ_FAILED)
             state, warning = ((DataState.OUTAGE, "guide_response_oversized")
                               if error.code == "response_too_large" else _failure(error))
             _warnings(warnings, (warning,))
-            if events:
+            if events or partial:
                 state = DataState.PARTIAL
             break
         coverage = dto.GuideWindowCoverage()
         page = lookup.display_window(payload, start, duration=duration, art=art, coverage=coverage)
         present = coverage.delivered & visible_keys
-        if isinstance(payload, list):
-            counts["delivered_windows"] += 1
-            row_count, visible_count = GUIDE_WINDOW_COUNTS[index]
-            counts[row_count] = len(payload)
-            counts[visible_count] = len(present)
-            if delivery is not None:
-                delivery.append(GuideDelivery.from_rows(start, duration, coverage, visible_keys))
+        if not isinstance(payload, list):
+            counts[fields[-1]] = _WINDOW_ENVELOPE_REJECTED
+            _warnings(warnings, page.warnings)
+            state = DataState.PARTIAL if events or partial else page.state
+            break
+        counts["delivered_windows"] += 1
         delivered.update(present)
-        suppressed.update(coverage.suppressed & visible_keys)
         del payload
         _warnings(warnings, page.warnings)
         for key, value in page.counts:
@@ -313,10 +328,13 @@ def _guide(client: MetadataClient, all_channels: MetadataBatch[Channel],
             # summed window counts do not represent unique channel coverage.
             target = "rows" if key == "raw_rows" else key
             counts[target] = counts.get(target, 0) + value
+        visible_events = 0
+        window_conflict = False
         for event in page.items:
             if event.channel not in visible_keys:
                 counts["visible_filtered"] += 1
                 continue
+            visible_events += 1
             identity = (event.channel, event.id, event.start)
             if identity in events:
                 counts["duplicates"] += 1
@@ -324,8 +342,8 @@ def _guide(client: MetadataClient, all_channels: MetadataBatch[Channel],
                 if merged is None:
                     counts["conflicts"] += 1
                     _warnings(warnings, ("conflicting_event",))
-                    partial = True
-                    suppressed.add(event.channel)
+                    window_conflict = True
+                    coverage.suppressed.add(event.channel)
                 else:
                     events[identity] = merged
             else:
@@ -334,11 +352,23 @@ def _guide(client: MetadataClient, all_channels: MetadataBatch[Channel],
                     return finish(DataState.PARTIAL)
                 events[identity] = event
                 accepted.add(event.channel)
-        if page.state not in _SUCCESS:
-            # A schema/join failure terminates the sequence without retrying.
+        suppressed.update(coverage.suppressed & visible_keys)
+        if delivery is not None:
+            delivery.append(GuideDelivery.from_rows(start, duration, coverage, visible_keys))
+        row_rejected = page.state not in _SUCCESS
+        page_counts = dict(page.counts)
+        outcome = (_WINDOW_ROW_REJECTED if row_rejected or window_conflict else
+                   _WINDOW_EMPTY if page.state == DataState.EMPTY else _WINDOW_READY)
+        counts.update(zip(fields, (page_counts["raw_rows"], len(present), visible_events,
+                                   page_counts["invalid_rows"], page_counts["invalid_airings"],
+                                   page_counts["unjoined"], outcome)))
+        if row_rejected and not compact:
+            # Legacy day reads retain their original stop condition.
             state = DataState.PARTIAL if events else page.state
             break
-        counts["completed_windows"] += 1
+        partial |= row_rejected or window_conflict
+        if not row_rejected:
+            counts["completed_windows"] += 1
         progress('sync_guide_count', counts['completed_windows'], len(starts))
         state = DataState.PARTIAL if partial else DataState.READY if events else DataState.EMPTY
     return finish(state)
@@ -405,7 +435,7 @@ _SAFE_WARNINGS = frozenset({
     "invalid_files_page", "files_total_changed", "files_no_progress",
     "files_early_empty", "files_page_limit", "files_time_limit", "guide_channels_unavailable",
     "guide_no_visible_channels", "guide_day_limit", "guide_channels_quarantined",
-    "guide_response_oversized",
+    "guide_response_oversized", "guide_time_limit",
     "invalid_channels_shape", "missing_channel_name", "conflicting_channel",
     "invalid_channel", "invalid_guide_window", "invalid_guide_shape",
     "invalid_guide_row", "unknown_guide_channel", "guide_station_missing",

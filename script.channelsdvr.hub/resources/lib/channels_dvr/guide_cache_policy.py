@@ -140,3 +140,23 @@ def scroll_listings_pending(window) -> bool:
         return False
     left, right = g.repository.horizon
     return g.viewport < left or min(end, g.viewport+g.span) > right
+
+
+def staged_anchor(runtime, context, horizon):
+    """A speculative window must not yank a viewer back toward its request."""
+    guide = runtime.window.guide
+    begin, end = horizon
+    current = guide.selection.anchor
+    bookmark = guide.bookmark()
+    if (context.queued_right_from == bookmark and context.right_boundary is not None
+            and begin <= context.right_boundary < end):
+        return context.right_boundary
+    if begin <= guide.viewport and begin <= current < end:
+        return current
+    focus = context.staged_focus
+    if (context.right_boundary is None and context.staged_bookmark == bookmark
+            and focus is not None and begin <= focus < end):
+        # Explicit edge/Now movement or a due refresh; use the planned
+        # focus only when the user has not moved since the request.
+        return focus
+    return None

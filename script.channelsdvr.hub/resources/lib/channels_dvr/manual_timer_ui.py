@@ -10,6 +10,8 @@ from .ui_modal import dialog_for, guarded_confirmation
 
 def show(w, gui):
     w._dispatcher.assert_owner()
+    if getattr(w._guide_runtime, 'preview_display', False):
+        return
     cfg = w._recording_ui._current_config()
     guide, session = w.guide, w._live_session
     channel = guide.timer_channel()

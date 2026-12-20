@@ -889,6 +889,8 @@ class ChannelsWindow(xbmcgui.WindowXML):
         return selected
 
     def _details(self, allow_search_action: bool = True, *, origin=100) -> None:
+        if self.view == 'Guide' and self._guide_runtime.preview_display:
+            return  # Preview information is already rendered in the Guide pane.
         if self.view == 'Dashboard':
             return
         if self.view == 'Settings':

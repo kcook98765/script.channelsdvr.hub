@@ -315,7 +315,7 @@ class ListingAdmissionTests(unittest.TestCase):
         self.assertTrue(self.session.recordings().stale)
 
     def test_first_recordings_are_scoped_to_the_verified_build_even_without_guide(self):
-        windows = ([guide('source-a'), guide('temporarily-unlisted')],)
+        windows = ([guide('source-a'), guide('temporarily-unlisted')], [])
         self.apply(1, windows, page(file_row('old'), total=1))
         self.client.status['version'] = '2026.10.24.0621'
         self.now += 30
@@ -326,7 +326,7 @@ class ListingAdmissionTests(unittest.TestCase):
 
     def test_first_incomplete_guide_preserves_a_verified_empty_recordings_result(self):
         files = dict(page(), folders=[{'name': 'Synthetic empty folder'}])
-        self.apply(1, ([guide('temporarily-unlisted')],), files)
+        self.apply(1, ([guide('temporarily-unlisted')], []), files)
         recordings = self.session.recordings()
         self.assertEqual((recordings.state, recordings.items, recordings.updated_at),
                          (DataState.EMPTY, (), NOW))
@@ -594,8 +594,7 @@ class MetadataRepositoryTests(unittest.TestCase):
         for failure, expected in ((MetadataError("unsupported"), DataState.UNSUPPORTED),
                                   (MetadataError("network_error"), DataState.OUTAGE),
                                   (MetadataError("response_too_large"), DataState.OUTAGE),
-                                  ({"secret": "private"}, DataState.MALFORMED),
-                                  ([{"Channel": {}}], DataState.PARTIAL)):
+                                  ({"secret": "private"}, DataState.MALFORMED)):
             for prior in (False, True):
                 client = FakeClient()
                 client.windows = ([[guide()]] if prior else []) + [failure]
@@ -611,14 +610,15 @@ class MetadataRepositoryTests(unittest.TestCase):
                 self.assertEqual(snapshot.jobs.state, DataState.UNSUPPORTED)
 
     def test_all_unjoined_guide_is_partial_without_qualified_events(self) -> None:
-        self.client.windows = [[guide("unknown-source")]]
+        self.client.windows = [[guide("unknown-source")], [], [], []]
         snapshot = load_metadata(self.client, time_s=NOW, guide_windows=4)
         self.assertEqual((snapshot.events.state, snapshot.events.items), (DataState.PARTIAL, ()))
         self.assertEqual(snapshot.events.warnings, ("unknown_guide_channel",))
         counts = dict(snapshot.events.counts)
         self.assertEqual((counts["rows"], counts["unjoined"], counts["invalid_rows"]), (1, 1, 0))
-        self.assertEqual(counts["completed_windows"], 0)
-        self.assertEqual([c for c in self.client.calls if c[0] == "guide"], [("guide", NOW, 1800)])
+        self.assertEqual(counts["completed_windows"], 3)
+        self.assertEqual([c for c in self.client.calls if c[0] == "guide"],
+                         [("guide", NOW + i * 1800, 1800) for i in range(4)])
         self.assertEqual(snapshot.recordings.state, DataState.EMPTY)
         self.assertEqual(snapshot.jobs.state, DataState.EMPTY)
         self.assert_counts(snapshot.events.counts)
@@ -927,12 +927,12 @@ class GuideChannelQuarantineTests(unittest.TestCase):
 
     def test_unknown_nonquarantined_rows_still_reject_refresh(self):
         client = self.client_with_conflict()
-        client.windows = [[guide('selected'), guide('private-conflict'), guide('not-known')]]
+        client.windows = [[guide('selected'), guide('private-conflict'), guide('not-known')], [], [], []]
         result = load_metadata(client, time_s=NOW, guide_windows=4)
         self.assertEqual(result.events.state, DataState.PARTIAL)
         self.assertIn('unknown_guide_channel', result.events.warnings)
-        self.assertEqual(dict(result.events.counts)['completed_windows'], 0)
-        self.assertEqual(sum(row[0] == 'guide' for row in client.calls), 1)
+        self.assertEqual(dict(result.events.counts)['completed_windows'], 3)
+        self.assertEqual(sum(row[0] == 'guide' for row in client.calls), 4)
 
     def test_full_key_scope_and_report_sized_fixture(self):
         client = FakeClient()

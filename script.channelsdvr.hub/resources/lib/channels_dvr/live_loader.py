@@ -15,9 +15,9 @@ from typing import Callable, Sized, Union
 from .python_compat import dataclass, field
 from .metadata_http import (ChannelsMetadataClient, GuideSizeRejection, MetadataError, StatusSample,
                             status_sample, _CODES, _origin)
-from .metadata_repository import (DevelopmentSnapshot, MetadataClient, GUIDE_WINDOW_COUNTS,
-                                  load_metadata, _SAFE_WARNINGS)
-from .guide_limits import DEFAULT_RESPONSE_PRESET, RESPONSE_LIMITS, response_preset, valid_slots
+from .metadata_repository import DevelopmentSnapshot, MetadataClient, load_metadata
+from .listing_read_result import _cold_preview_events, _read_details
+from .guide_limits import COMPACT_SLOTS, DEFAULT_RESPONSE_PRESET, RESPONSE_LIMITS, response_preset, valid_slots
 from .guide_archive_page import (COMPACT_ARCHIVE_MIN_CHANNELS, ArchiveSource,
                                  CompactPreviewConflict, CompactPreviewMemo,
                                  compact_preview, fill_page, read_page)
@@ -116,6 +116,7 @@ class _Intent:
     discarded_source: IndexInput | None = field(default=None, repr=False)
     archive: ArchiveSource | None = field(default=None, repr=False)
     guide_preset: str = DEFAULT_RESPONSE_PRESET
+    allow_cold_preview: bool = False
 
 
 @dataclass(frozen=True, eq=False, slots=True)
@@ -160,6 +161,7 @@ class IndexedLoadResult(LoadResult):
     _compact_memo: CompactPreviewMemo | None = field(default=None, kw_only=True, repr=False, compare=False)
     read_details: str = field(default='', kw_only=True, repr=False)
     guide_size: GuideSizeRejection | None = field(default=None, kw_only=True, repr=False)
+    cold_preview: bool = field(default=False, kw_only=True, repr=False)
 
 
 @dataclass(frozen=True, eq=False, slots=True)
@@ -234,7 +236,9 @@ class _GuardedClient:
 
     def guide_window(self, time_s: int, duration: int = 1800) -> object:
         self._check()
-        return self._client.guide_window(time_s, duration=duration)
+        result = self._client.guide_window(time_s, duration=duration)
+        self._check()
+        return result
 
     def files_page(self, limit: int = 100, offset: int = 0) -> object:
         self._check()
@@ -262,52 +266,6 @@ def _request_count(client: MetadataClient | None) -> int:
         return len(receipts) if isinstance(receipts, Sized) else 0
     except Exception:
         return 0
-
-
-def _read_details(snapshot: DevelopmentSnapshot | None, client: MetadataClient | None,
-                  error: str | None) -> str:
-    """Closed operation outcomes and allowlisted batch evidence for Connection status."""
-    lines = []
-    if snapshot is not None:
-        for name, batch, keys in (
-                ('channels', snapshot.channels, ('raw_rows', 'accepted', 'hidden', 'quarantined_channels')),
-                ('events', snapshot.events, ('completed_windows', 'requested_windows', 'delivered_windows', 'rows',
-                                             'quarantined_guide_rows', 'unjoined', 'invalid_rows',
-                                             'invalid_airings', 'missing_program_id', 'unknown_duration',
-                                             'station_missing_rows', 'station_unqualified_rows',
-                                             'unqualified_airings', 'display_only_events', 'filtered',
-                                             'visible_filtered')),
-                ('recordings', snapshot.recordings, ('pages', 'complete')),
-                ('jobs', snapshot.jobs, ())):
-            counts = dict(batch.counts)
-            detail = ', '.join([f'items={len(batch.items)}']
-                               + [f'{key}={counts[key]}' for key in keys if type(counts.get(key)) is int])
-            lines.append(f'{name}: {batch.state.value} ({detail})')
-            if name == 'events' and 'visible_lineup_entries' in counts:
-                for row_count, visible_count in GUIDE_WINDOW_COUNTS:
-                    if type(counts.get(row_count)) is int and type(counts.get(visible_count)) is int:
-                        lines.append(f'{row_count}={counts[row_count]}, {visible_count}={counts[visible_count]}')
-                lines.append(', '.join(f'{key}={counts[key]}' for key in (
-                    'visible_lineup_entries', 'visible_with_rows', 'visible_without_rows',
-                    'visible_with_accepted_airings', 'visible_with_suppressed_airings')
-                    if type(counts.get(key)) is int))
-            warnings = ', '.join(code for code in batch.warnings if code in _SAFE_WARNINGS
-                and (batch.state not in (DataState.READY, DataState.EMPTY)
-                     or code == 'guide_channels_quarantined'))
-            if warnings:
-                lines.append(warnings)
-    if type(client) is ChannelsMetadataClient:
-        for receipt in client.receipts:
-            # The exact transport creates these scalars from fixed operation
-            # names and codes. Omit routine successful resource requests.
-            if receipt['operation'] != 'verify_status' and receipt['outcome'] == 'ok':
-                continue
-            status = receipt['status']
-            suffix = f' (HTTP {status})' if type(status) is int and 100 <= status <= 599 else ''
-            lines.append(f"{receipt['operation']}: {receipt['outcome']}{suffix}")
-    if error == 'worker_error' or (not lines and error is not None):
-        lines.append(error)
-    return '\n'.join(dict.fromkeys(lines))
 
 
 class MetadataLoader:
@@ -351,11 +309,13 @@ class MetadataLoader:
     def request(self, config: DevelopmentConfig, time_s: int,
                 guide_windows: int = 4, *, index_owner: object | None = None,
                 index_ticket: object | None = None, archive: ArchiveSource | None = None,
-                guide_preset: str = DEFAULT_RESPONSE_PRESET) -> int:
+                guide_preset: str = DEFAULT_RESPONSE_PRESET, allow_cold_preview: bool = False) -> int:
         # Validate/copy before touching tokens, pending work or the result slot.
         if (type(config) is not DevelopmentConfig or type(time_s) is not int
                 or time_s < 0 or not valid_slots(guide_windows)
                 or not self._tokens(index_owner, index_ticket, optional=True)
+                or type(allow_cold_preview) is not bool
+                or allow_cold_preview and (index_owner is None or guide_windows != COMPACT_SLOTS)
                 or archive is not None and (type(archive) is not ArchiveSource or index_owner is None)):
             raise MetadataError("invalid_argument") from None
         captured = DevelopmentConfig(config.origin, config.namespace, config.expected_version)
@@ -370,7 +330,8 @@ class MetadataLoader:
             discarded = (self._pending if type(self._pending) is IndexInput else
                          self._pending.discarded_source if type(self._pending) is _Intent else None)
             self._pending = _Intent(self._generation, captured, time_s, guide_windows,
-                                    self._metadata_receipt, discarded, archive, response_preset(guide_preset))
+                                    self._metadata_receipt, discarded, archive, response_preset(guide_preset),
+                                    allow_cold_preview)
             self._wake()
             return self._generation
 
@@ -852,6 +813,7 @@ class MetadataLoader:
             return LoadResult(*args)
         source = product = None
         index_error = None
+        preview = False
         if snapshot is not None:
             if (snapshot.channels.state in (DataState.READY, DataState.EMPTY)
                     and snapshot.events.state in (DataState.READY, DataState.EMPTY)):
@@ -860,6 +822,14 @@ class MetadataLoader:
                                     snapshot.fetched_at, receipt.work_generation,
                                     receipt.ticket, receipt.owner, intent.generation,
                                     delivery=snapshot.guide_delivery, group_numbers=True)
+            elif intent.allow_cold_preview:
+                events = _cold_preview_events(snapshot)
+                if events:
+                    preview = True
+                    source = IndexInput(events, snapshot.channels.items, snapshot.namespace, snapshot.version,
+                                        snapshot.horizon, snapshot.fetched_at, receipt.work_generation,
+                                        receipt.ticket, receipt.owner, group_numbers=True)
+            if source is not None:
                 try:
                     self._progress(intent, 'preparing_guide')
                     product, index_error = self._prepare(source, receipt.index_revision)
@@ -870,7 +840,8 @@ class MetadataLoader:
         return IndexedLoadResult(*args, receipt.work_generation, receipt, source,
                                  product, index_error, status_observation=observation,
                                  read_details=_read_details(snapshot, client, code),
-                                 guide_size=client.guide_size if type(client) is ChannelsMetadataClient else None)
+                                 guide_size=client.guide_size if type(client) is ChannelsMetadataClient else None,
+                                 cold_preview=preview)
 
     def _pure(self, intent: IndexInput | FixtureSubmission) -> IndexResult | None:
         source = fixture = None

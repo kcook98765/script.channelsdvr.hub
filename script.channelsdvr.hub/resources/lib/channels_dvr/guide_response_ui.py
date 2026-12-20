@@ -18,6 +18,10 @@ def presentation(runtime, base):
     if runtime.cached_display and runtime.ready:
         return replace(base, items=runtime.display.index_product.events, loading=False,
                        stale=True, can_browse=True)
+    if runtime.preview_display and runtime.ready:
+        label = w.t('guide_cold_preview')
+        return replace(base, items=runtime.display.index_product.events, can_browse=True,
+                       banner=label, message=label)
     if runtime.ready:
         return replace(base, can_browse=False) if base.loading else base
     strings = w.strings
