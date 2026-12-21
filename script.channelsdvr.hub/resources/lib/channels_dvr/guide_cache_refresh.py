@@ -1,8 +1,14 @@
 """Advance one bounded six-hour block on an admitted read-only client."""
+from collections import deque
+from dataclasses import replace
+from threading import Lock
+
 from .artwork import ArtBuilder
+from .guide_coverage_status import read_coverage, read_only_error
 from .guide_disk_cache import BLOCK, MAX_ROWS, cache_scope
 from .guide_delivery import GuideDelivery
 from .guide_limits import DAY_SECONDS, DEFAULT_RESPONSE_PRESET, SLOT
+from .guide_slot_fill import IdleStorageRetries, StorageRetryPending, fill_next
 from .guide_storage_budget import StoragePaused
 from .metadata_http import MetadataError
 from .metadata_models import GuideChannelLookup, GuideWindowCoverage, public_channels
@@ -104,15 +110,21 @@ def refresh_one(cache, config, client, now, *, interval=DAY_SECONDS, check=lambd
 
 class IdleGuideCache:
     """Optional foreground-only warmer. Kodi objects never cross to its thread."""
-    def __init__(self, factory=None):
+    def __init__(self, factory=None, *, guide_sync=None):
         self._factory = factory
+        self._guide_sync = guide_sync
         self._thread = None
         self._stop = None
         self._next = 0.0
         self._binding = None
         self._size_failure = None
         self._storage_report = None
+        self._storage_retries = IdleStorageRetries()
         self._fill_catalog = None
+        self._coverage_lock = Lock()
+        self._coverage = None
+        self._growth = deque(maxlen=8)
+        self._growth_target = None
         self.fill_progress = None
         self._fill_owner = None
         self.status = 'off'
@@ -136,15 +148,26 @@ class IdleGuideCache:
             return report[3]
 
     def cancel(self):
-        if self._stop is not None:
-            self._stop.set()
+        with self._coverage_lock:
+            if self._stop is not None:
+                self._stop.set()
+
+    def coverage_status(self, config, profile, days, preset, mode, catalog, now):
+        snapshot = self._coverage
+        if (snapshot is None or self._binding != (config, profile, days, preset, mode)
+                or self._fill_catalog is None or self._fill_catalog[0] != catalog[0]
+                or self._fill_catalog[1] is not catalog[1]):
+            return None, ''
+        saved, pause = snapshot
+        if saved is not None and (now < saved.checked_at or now//SLOT != saved.checked_at//SLOT):
+            return None, pause
+        return snapshot
 
     def tick(self, tick, config, profile, now, interval, days=14, *, guide_preset=DEFAULT_RESPONSE_PRESET,
              storage_mode='auto', fill_catalog=None):
         from threading import Event, Thread
         from uuid import uuid4
         from .guide_disk_cache import GuideDiskCache
-        from .guide_slot_fill import fill_next
         binding = config, profile, days, guide_preset, storage_mode
         old_catalog = self._fill_catalog
         changed_catalog = (old_catalog is None or fill_catalog is None
@@ -155,6 +178,9 @@ class IdleGuideCache:
             self._size_failure = None
             self._storage_report = None
             self.fill_progress = None
+            self._coverage = None
+            self._growth.clear()
+            self._growth_target = None
             self._fill_catalog = fill_catalog
             self._next = 0.0
         if config is None:
@@ -174,14 +200,21 @@ class IdleGuideCache:
             if stop.is_set():
                 raise ValueError('cache refresh cancelled')
 
+        def report_attempt(attempt, stage, *, retry=None):
+            if self._guide_sync is not None and not stop.is_set():
+                self._guide_sync.idle(attempt, stage, retry=retry)
+
         def work():
             cache = None
             pause = ''
+            scope = []
+            growth = []
             try:
                 from .live_loader import _default_client
                 if not profile:
                     raise ValueError('invalid profile')
                 cache = GuideDiskCache(profile, days, storage_mode=storage_mode)
+                check()
                 client = (self._factory(config) if self._factory else
                           _default_client(config, guide_preset=guide_preset, check=check))
                 progress = size = None
@@ -191,14 +224,18 @@ class IdleGuideCache:
                     version, channels = fill_catalog
                     catalog = version, frozenset(c.key for c in channels)
                     block, progress, size = fill_next(cache, config, catalog, client, now,
-                                                     interval, guide_preset, owner, check)
+                                                     interval, guide_preset, owner, check, report=report_attempt,
+                                                     storage_retries=self._storage_retries, tick=tick,
+                                                     scope_out=scope, growth=growth)
             except Exception as exc:
                 pause = exc.reason if isinstance(exc, StoragePaused) else ''
+                if not pause and read_only_error(exc):
+                    pause = 'unavailable'
                 if not stop.is_set():
                     size = exc.guide_size if isinstance(exc, MetadataError) else None
                     self._size_failure = (config, guide_preset, size)
                     self.status = 'storage_paused' if pause else 'unavailable'
-                    self._next = tick+300
+                    self._next = exc.next_probe if isinstance(exc, StorageRetryPending) else tick+300
             else:
                 if not stop.is_set():
                     self._size_failure = (config, guide_preset, size) if size is not None else None
@@ -210,9 +247,33 @@ class IdleGuideCache:
                 try:
                     report = cache.storage_status(pause)
                 except (OSError, ValueError):
-                    return
+                    report = None
                 if not stop.is_set():
                     self._storage_report = (config, profile, storage_mode, report)
+                if scope:
+                    reason = report.reason if report is not None else pause or 'unavailable'
+                    with self._coverage_lock:
+                        if stop.is_set():
+                            return
+                        target = report.target if report is not None else None
+                        if reason or (self._growth_target is not None and target < self._growth_target):
+                            self._growth.clear()
+                        self._growth_target = target
+                        if growth and not reason:
+                            if self._growth and (self._growth[-1][0]+SLOT != growth[0][0]
+                                                 or self._growth[-1][3] != growth[0][3]):
+                                self._growth.clear()
+                            self._growth.extend(growth)
+                        samples = tuple(self._growth)
+                    try:
+                        saved = read_coverage(cache, scope[0], owner, now, samples, report)
+                    except Exception:
+                        previous = self._coverage
+                        saved = replace(previous[0], estimate=None) if previous and previous[0] else None
+                        reason = reason or 'unavailable'
+                    with self._coverage_lock:
+                        if not stop.is_set():
+                            self._coverage = saved, reason
 
         self._thread = Thread(target=work,name='channels-guide-archive',daemon=True)
         self._thread.start()

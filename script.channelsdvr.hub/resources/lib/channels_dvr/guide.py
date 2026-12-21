@@ -250,7 +250,22 @@ class GuideController:
         self._schedules = product.schedules
         self._snapshot = product.events
         if self.by_number:
-            self._rows_snapshot = None
+            if expected.viewport_keys is None or self.number_limit:
+                self._rows_snapshot = None
+            else:
+                # Catalog rows stay put across saved pages. Only their small
+                # set of loaded number overlays needs to be replaced.
+                self._overlays = {}
+                for key in expected.viewport_keys:
+                    row = self._rows.get(key)
+                    if row is None:
+                        continue
+                    channel = self.channels[row]
+                    members = self._members[row]
+                    overlay = (product.single_numbers.get(key) if len(members) == 1
+                               else product.numbers.get(number_identity(channel)))
+                    if overlay is not None and overlay.members == members:
+                        self._overlays[channel.key] = overlay
         members = fallback.members(self.selection.channel) if fallback is not None else ()
         self.refresh(fallback_members=members)
         return True
@@ -377,6 +392,16 @@ class GuideController:
         row = self._rows.get(key)
         return self._members[row] if row is not None else ()
 
+    def viewport_keys(self, extra=0):
+        first = max(0, self.top - extra)
+        last = self.top + self.rows + extra
+        return tuple(key for members in self._members[first:last] for key in members)
+
+    def _row_loaded(self, key):
+        product = self._current_product
+        keys = product.source.viewport_keys if product is not None else None
+        return keys is None or all(member in keys for member in self.members(key))
+
     def at_edge(self, direction):
         row = self._rows.get(self.selection.channel)
         if not self.channels:
@@ -391,6 +416,8 @@ class GuideController:
         return self._overlays.get(self.channels[row].key) if row is not None else None
 
     def _row_schedule(self, key):
+        if not self._row_loaded(key):
+            return self._empty
         overlay = self._overlay(key)
         return overlay.schedule if overlay is not None and self.prepared_ready else self._schedule(key)
 
@@ -432,6 +459,8 @@ class GuideController:
         """Report response evidence at a pivot or throughout one drawn gap."""
         if not self.group_numbers:
             return 'no_listing'
+        if not self._row_loaded(key):
+            return 'guide_gap_unknown'
         product = self._current_product if self.prepared_ready else None
         delivery = product.source.delivery if product is not None else ()
         cursor, limit = start, start + 1 if end is None else end

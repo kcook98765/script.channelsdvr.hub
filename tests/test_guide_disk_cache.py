@@ -132,8 +132,9 @@ class StorageBudgetTests(unittest.TestCase):
     def test_lowered_target_keeps_real_database_above_legacy_ceiling_readable(self):
         self.seed()
         with closing(sqlite3.connect(self.store.path)) as db, db:
-            db.execute('CREATE TABLE fixture_padding(payload)')
-            db.execute('INSERT INTO fixture_padding VALUES (zeroblob(?))', (129 * MIB,))
+            # Allocate and free pages using the actual current schema.
+            db.execute('UPDATE airings SET synopsis=zeroblob(?)', (129 * MIB,))
+            db.execute("UPDATE airings SET synopsis=''")
         before = self.store.path.stat().st_size
         self.assertGreater(before, 128 * MIB)
         limited = GuideDiskCache(str(self.store.path.parent), storage_mode='128')
@@ -313,10 +314,11 @@ class RollingCacheTests(unittest.TestCase):
         self.assertEqual(art(), {START:'https://images.example/cache.jpg',
                                  START+1800:'', START+3600:''})
         self.assertNotIn(b'secret=x', self.store.path.read_bytes())
-        # Old v1 caches have the same rows but no image table.
+        # The same format tag with a missing required table is invalid.
         with sqlite3.connect(self.store.path) as db:
             db.execute('DROP TABLE airing_art')
-        self.assertEqual(art(), {START:'', START+1800:'', START+3600:''})
+        self.assertIsNone(read_page(CFG, source, START, lambda: None))
+        self.assertFalse(self.store.path.exists())
         with self.store._open(write=True) as db:
             self.assertEqual(db.execute('SELECT count(*) FROM airing_art').fetchone(), (0,))
 

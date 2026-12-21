@@ -372,7 +372,10 @@ class ArchitectureTests(unittest.TestCase):
             tree = ast.parse((lib / name).read_text())
             for node in ast.walk(tree):
                 if isinstance(node, ast.ImportFrom):
-                    self.assertIn(node.module, allowed)
+                    if name == 'artwork_refs.py' and node.module == 'ipaddress':
+                        self.assertEqual([(item.name, item.asname) for item in node.names], [('IPv6Address', None)])
+                    else:
+                        self.assertIn(node.module, allowed)
                 if isinstance(node, ast.Import):
                     self.assertTrue(all(a.name in allowed for a in node.names))
                 if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):

@@ -14,6 +14,7 @@ from channels_dvr.guide_fill_store import CADENCE, REPAIR_DELAY, SlotFillStore, 
 from channels_dvr.guide_limits import DAY_SECONDS, SLOT
 from channels_dvr.guide_screen import paint_guide_notice
 from channels_dvr.guide_slot_fill import fill_next
+from channels_dvr.guide_sync_report import GuideSyncHistory
 from channels_dvr.live_loader import DevelopmentConfig
 from channels_dvr.metadata_http import MetadataError
 from channels_dvr.metadata_models import public_channels
@@ -37,11 +38,12 @@ class SlotFillTests(unittest.TestCase):
         self.cache = GuideDiskCache(profile.name, 2, storage_mode='128')
         self.scope = cache_scope(CONFIG, FakeClient().status, [KEY])
         self.client = FakeClient()
+        self.history = GuideSyncHistory()
 
     def advance(self, tick, response, *, owner='open-hub', interval=0):
         self.client.windows = [response]
         return fill_next(self.cache, CONFIG, CATALOG, self.client, START+tick, interval,
-                         'standard', owner, lambda: None)
+                         'standard', owner, lambda: None, report=self.history.idle)
 
     def receipts(self):
         with closing(sqlite3.connect(str(self.cache.path))) as db:
@@ -72,6 +74,8 @@ class SlotFillTests(unittest.TestCase):
         self.assertIsNone(self.advance(final_time+CADENCE, fault, owner='another-restart')[0])
         self.assertEqual(self.receipts()[0], (START, 2, 'transport', None))
         self.assertEqual(self.client.calls.count(('guide', START, SLOT)), 3)
+        self.assertIn('Final retry — Guide read failed', self.history.text())
+        self.assertIn('Retry exhausted', self.history.text())
 
     def test_known_empty_gap_and_partial_have_distinct_durable_observations(self):
         self.advance(0, [])
@@ -93,6 +97,11 @@ class SlotFillTests(unittest.TestCase):
         self.assertEqual([item.start for item in deliveries], [START, START+SLOT, partial_start])
         self.assertEqual(deliveries[0].delivered, frozenset())
         self.assertEqual(deliveries[1].delivered, frozenset((KEY,)))
+        partial = self.cache.search_with_coverage(self.scope, 'Synthetic', START+2*CADENCE, fill_slots=True)
+        self.assertEqual(len(partial[0]), 1)
+        self.assertEqual(partial[2], 2)
+        self.assertIsNone(self.cache.page(self.scope, partial_start, partial_start+SLOT,
+                                          START+2*CADENCE, complete_slot=True))
 
     def test_legacy_page_and_indexed_search_survive_slot_publication(self):
         old = Event('old', KEY, START, START+SLOT, 'Legacy verified listing')
@@ -137,10 +146,35 @@ class SlotFillTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'cancelled'):
             store.finish(plan, START+30, 'known_empty', cancel_final, encoded=empty)
         self.assertEqual(self.receipts()[0][2], 'listings')
-        self.assertTrue(store.finish(plan, START+30, 'known_empty', check, encoded=empty))
+        observed = Mock()
+        self.assertTrue(store.finish(plan, START+30, 'known_empty', check, encoded=empty, observed_result=observed))
+        observed.assert_called_once_with('coverage_rejected', True)
         self.assertEqual(self.receipts()[0][2], 'partial')
         rows = self.cache.page(self.scope, START, START+SLOT, START+30, fill_slots=True)
         self.assertEqual(rows[0][5], event.title)
+
+    def test_partial_refresh_preserves_prior_empty_slot_and_a_newer_complete_slot(self):
+        check = lambda: None
+        store = SlotFillStore(self.cache, self.scope, 'test', 'standard')
+        empty = self.cache.encode_rows(START, START+SLOT, (), START, check)
+        first = store.claim(START, 0, 'initial', check)
+        self.assertTrue(store.finish(first, START, 'known_empty', check, encoded=empty))
+        self.assertEqual(self.cache.page(self.scope, START, START+SLOT, START, complete_slot=True), ())
+        from channels_dvr.guide_fill_store import SlotPlan
+
+        def plan(token):
+            with self.cache._open(write=True) as db:
+                db.execute("UPDATE guide_fill_runs SET token=? WHERE scope=?", (token, self.scope))
+            return SlotPlan(START, 0, token)
+
+        event = Event('fixture', KEY, START, START+SLOT, 'Validated listing')
+        rows = self.cache.encode_rows(START, START+SLOT, (event,), START+CADENCE, check)
+        self.assertTrue(store.finish(plan('partial'), START+CADENCE, 'partial', check, encoded=rows))
+        self.assertEqual(self.cache.page(self.scope, START, START+SLOT, START+CADENCE, fill_slots=True), ())
+        self.assertTrue(store.finish(plan('refresh'), START+2*CADENCE, 'listings', check, encoded=rows))
+        self.assertFalse(store.finish(plan('older'), START+CADENCE, 'partial', check, encoded=rows))
+        displayed = self.cache.page(self.scope, START, START+SLOT, START+2*CADENCE, complete_slot=True)
+        self.assertEqual(displayed[0][5], event.title)
 
     def test_unmatched_catalog_stops_before_guide_request(self):
         self.client.channels = [channel('source-b')]
@@ -183,7 +217,7 @@ class SlotFillTests(unittest.TestCase):
                             _chrome=SimpleNamespace(guide_region='grid'), utc_now=lambda: START,
                             get_setting=lambda key: {'guide_cache_days': '2', 'guide_cache_storage': '128'}.get(key, ''))
         source = SimpleNamespace(version=VERSION, channels=channels)
-        runtime = SimpleNamespace(window=w, standard_cache=True, ready=True, preview_display=True,
+        runtime = SimpleNamespace(cache_resetting=False, _cache_invalid=False, window=w, standard_cache=True, ready=True, preview_display=True,
                                   display=SimpleNamespace(index_product=SimpleNamespace(source=source)),
                                   _next_disk_check=0, _last_input=95, _request=None, context=None,
                                   _disk_profile=str(self.cache.path.parent), _disk_cache=warmer)

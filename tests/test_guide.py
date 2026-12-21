@@ -6,7 +6,7 @@ from threading import Event as Signal, Thread
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
-from zoneinfo import ZoneInfo
+from channels_dvr.python_compat import ZoneInfo
 
 from channels_dvr.browser import library_rows, recording_row, scheduled_rows
 from channels_dvr.channel_preferences import GROUP_FAVOURITES, GROUP_HIDDEN
@@ -726,6 +726,7 @@ class GuideTests(unittest.TestCase):
         self.assertEqual(self.guide.selected_event(), long)
         self.assertEqual((self.guide.selection.anchor, self.guide.viewport), (3600, 3600))
 
+    @unittest.skipIf(ZoneInfo is None, "requires stdlib IANA timezone support")
     def test_day_choices_and_axis_preserve_dst_fold_and_skip_missing_hour(self):
         zone = ZoneInfo('America/Los_Angeles')
         fold = int(datetime(2026, 11, 1, 7, tzinfo=timezone.utc).timestamp())
@@ -742,6 +743,7 @@ class GuideTests(unittest.TestCase):
         self.assertIn('03:00 -0700', time_label(spring + 2 * 3600, zone))
         self.assertLessEqual(sum(len(slots) for _, _, slots in day_choices(1, 10**8, timezone.utc)), 145)
 
+    @unittest.skipIf(ZoneInfo is None, "requires stdlib IANA timezone support")
     def test_dst_fold_spring_forward_and_local_midnight(self):
         zone = ZoneInfo("America/Los_Angeles")
         def stamp(year, month, day, hour, minute=0):

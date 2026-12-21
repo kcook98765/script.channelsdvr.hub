@@ -10,6 +10,7 @@ from typing import Protocol
 import xbmc
 import xbmcgui
 
+from .cache_maintenance_ui import CacheMaintenance
 from .browser import Row, scheduled_rows
 from .dvr_ui import DvrUI, PassRows
 from .dvr_write_controls import WRITE_KEYS, gui_policy
@@ -139,6 +140,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
         self._series_ui = None
         self._dvr = DvrUI(self)
         self._guide_runtime = GuideRuntime(self, standard_cache=True)
+        self._cache_maintenance = CacheMaintenance(self, xbmcgui)
         self._artwork_ui = ArtworkUI(self)
         self._guide_input = GuideInteraction(self, xbmcgui, IdleLibraryMatch(getattr(xbmc, "executeJSONRPC", None)))
         self._library_actions = LibraryActions(getattr(xbmc, "executeJSONRPC", None), host=xbmc)
@@ -236,6 +238,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
             return
         if not self._closed:
             self._guide_input.flush_grid()
+            self._cache_maintenance.poll()
             changed = self._guide_runtime.poll()
             if self.initialized:
                 changed = self._hub_session.poll() or changed
@@ -862,7 +865,9 @@ class ChannelsWindow(xbmcgui.WindowXML):
             elif data.state == DataState.EMPTY:
                 state = 'empty_update'
             elif self.view == 'Guide' and not self._guide_runtime.ready:
-                state = 'guide_unavailable' if self._guide_runtime.error else 'preparing_guide'
+                error = self._guide_runtime.error
+                state = ('cache_validation_failed' if error == 'cache_validation_failed' else
+                         'guide_unavailable' if error else 'preparing_guide')
             else:
                 state = 'no_listings'
             accepted_empty = (self.view == 'Recordings' and state == 'empty_update'
@@ -1081,3 +1086,4 @@ def open_window(addon_path: str, addon: SettingsProtocol | None = None, *, start
                 break
     finally:
         window.shutdown()
+        window._cache_maintenance.drain_on_exit()

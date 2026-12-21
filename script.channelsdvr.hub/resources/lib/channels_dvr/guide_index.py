@@ -45,6 +45,7 @@ class IndexInput:
     metadata_generation: int | None = None
     delivery: tuple[GuideDelivery, ...] = ()
     group_numbers: bool = False
+    viewport_keys: frozenset[ChannelKey] | None = None
 
 
 @dataclass(frozen=True, eq=False, init=False, slots=True)
@@ -301,6 +302,8 @@ def build_index(source: IndexInput, *, check: Callable[[], None] = _noop) -> Ind
             or source.fetched_at < 0 or type(source.work_generation) is not int
             or source.work_generation < 0 or type(source.ticket) is not object
             or type(source.owner) is not object or type(source.group_numbers) is not bool
+            or (source.viewport_keys is not None and (
+                type(source.viewport_keys) is not frozenset or source.metadata_generation is not None))
             or type(source.delivery) is not tuple
             or (source.metadata_generation is not None and (
                 type(source.metadata_generation) is not int or source.metadata_generation < 0))):
@@ -313,6 +316,7 @@ def build_index(source: IndexInput, *, check: Callable[[], None] = _noop) -> Ind
                 or type(window.delivered) is not frozenset or type(window.suppressed) is not frozenset):
             raise ValueError("invalid_guide_delivery")
         previous_end = window.end
+    viewport_channels = []
     for index, channel in enumerate(source.channels):
         _tick(index, check)
         if (type(channel) is not Channel or not _key(channel.key)
@@ -323,6 +327,8 @@ def build_index(source: IndexInput, *, check: Callable[[], None] = _noop) -> Ind
             _tick(offset, check)
             if type(group) is not str:
                 raise ValueError("invalid_index_catalog")
+        if source.viewport_keys is not None and channel.key in source.viewport_keys:
+            viewport_channels.append(channel)
     grouped: dict[ChannelKey, list[Event]] = {}
     for index, event in enumerate(source.events):
         _tick(index, check)
@@ -331,6 +337,8 @@ def build_index(source: IndexInput, *, check: Callable[[], None] = _noop) -> Ind
                 or (event.end is not None and type(event.end) is not int)
                 or type(event.title) is not str or type(event.description) is not str):
             raise ValueError("invalid_index_event")
+        if source.viewport_keys is not None and (event.action_qualified or event.channel not in source.viewport_keys):
+            raise ValueError("invalid_viewport_event")
         grouped.setdefault(event.channel, []).append(event)
     schedules: dict[ChannelKey, Schedule] = {}
     indexed = tree_entries = 0
@@ -346,7 +354,8 @@ def build_index(source: IndexInput, *, check: Callable[[], None] = _noop) -> Ind
     object.__setattr__(product, "events", source.events)
     object.__setattr__(product, "channels", source.channels)
     object.__setattr__(product, "schedules", MappingProxyType(schedules))
-    numbers, singles = _number_schedules(source.channels, schedules, source.events, check) if source.group_numbers else ({}, {})
+    channels = source.channels if source.viewport_keys is None else viewport_channels
+    numbers, singles = _number_schedules(channels, schedules, source.events, check) if source.group_numbers else ({}, {})
     object.__setattr__(product, "numbers", MappingProxyType(numbers))
     object.__setattr__(product, "single_numbers", MappingProxyType(singles))
     object.__setattr__(product, "input_events", len(source.events))

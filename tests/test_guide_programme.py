@@ -66,8 +66,8 @@ class GuideProgrammeTests(unittest.TestCase):
                             time_display=SimpleNamespace(stamp=lambda n, **_: f'time:{n}'), path='fixture')
         dialog = Mock()
         dialog.select.return_value = 1
-        with (patch('channels_dvr.guide_programme_ui.dialog_for', return_value=dialog),
-              patch('channels_dvr.guide_programme_ui.show_scope', return_value=True) as scope):
+        get_dialog = patch('channels_dvr.guide_programme_ui.dialog_for', return_value=dialog)
+        with get_dialog, patch('channels_dvr.guide_programme_ui.show_scope', return_value=True) as scope:
             show_other_times(w, object())
             labels = dialog.select.call_args.args[1]
             self.assertEqual(len(labels), 3)

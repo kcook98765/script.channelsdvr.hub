@@ -17,9 +17,11 @@ ICONS = {
     'appearance.theme': 'palette', 'connection.status': 'status', 'connection.disconnect': 'unlink',
     'sources.inspect': 'sources', 'connection.storage': 'disk',
     'connection.diagnostics': 'diagnostics', 'kodi.favourites': 'star', 'connection.health': 'health',
+    'connection.export_guide_sync': 'disk',
     'pass.draft': 'pass', 'dvr.status': 'pass', 'recording.status': 'status', 'developer.menu': 'diagnostics',
     'playback.timeshift_setup': 'sliders',
     'playback.adaptive_setup': 'sliders',
+    'cache.clear_guide': 'refresh', 'cache.clear_all': 'disk',
 }
 
 TITLES = {

@@ -64,6 +64,13 @@ class GuideFillTests(unittest.TestCase):
         result = load_metadata(client, time_s=START, guide_windows=4)
         self.assertEqual(result.events.state, DataState.EMPTY)
         self.assertEqual(_cold_preview_events(result), ())
+        self.assertEqual(dict(result.events.counts)['completed_windows'], 4)
+
+        client = FakeClient()
+        client.windows = [[guide('unknown', start=START)], [], [], []]
+        result = load_metadata(client, time_s=START, guide_windows=4)
+        self.assertEqual(result.events.state, DataState.PARTIAL)
+        self.assertEqual(_cold_preview_events(result), ())
 
         client = FakeClient()
         client.windows = [[guide(start=START), None],
@@ -72,6 +79,7 @@ class GuideFillTests(unittest.TestCase):
         result = load_metadata(client, time_s=START, guide_windows=4)
         self.assertEqual(len(result.events.items), 1)
         self.assertEqual(_cold_preview_events(result), ())
+        self.assertIn('window_2_result=conflict', _read_details(result, client, None))
 
     def test_row_damage_with_slow_read_stops_scheduling_new_windows(self):
         client = FakeClient()
@@ -80,7 +88,13 @@ class GuideFillTests(unittest.TestCase):
             result = load_metadata(client, time_s=START, guide_windows=4)
         self.assertEqual(result.events.state, DataState.PARTIAL)
         self.assertIn('guide_time_limit', result.events.warnings)
-        self.assertEqual(_cold_preview_events(result), ())
+        preview = _cold_preview_events(result)
+        self.assertEqual(len(preview), 1)
+        self.assertFalse(preview[0].action_qualified)
+        details = _read_details(result, client, None)
+        self.assertIn('window_1_row_shape=1', details)
+        self.assertIn('window_1_invalid_row_identity_unknown=1', details)
+        self.assertTrue(all(f'window_{slot}_result=time_budget' in details for slot in (2, 3, 4)))
         self.assertEqual(sum(call[0] == 'guide' for call in client.calls), 1)
 
     def test_known_channel_with_malformed_row_is_excluded_from_preview(self):

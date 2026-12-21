@@ -1,6 +1,7 @@
 """Localized Guide size notices from preset keys and numeric transport evidence."""
 from dataclasses import replace
 
+from .guide_disk_cache import guide_days
 from .guide_limits import MIB, RESPONSE_LIMITS, response_preset
 from .guide_storage_budget import SETTING as STORAGE_SETTING, storage_mode
 from .ui_text import text
@@ -76,11 +77,18 @@ def diagnostic(w):
         failure = runtime._disk_cache.size_failure(w._development_config, preset)
         if failure is not None:
             body += '\n' + w.t('guide_size_cache', error=failure_text(w, failure))
+        from .sync_status import coverage_details, saved_coverage
+        saved, pause = saved_coverage(w)
+        body += '\n\n' + coverage_details(w, guide_days(w.get_setting('guide_cache_days')), saved, pause)
+        mode = storage_mode(w.get_setting(STORAGE_SETTING))
         report = runtime._disk_cache.storage_report(w._development_config, runtime._disk_profile,
-                                                    storage_mode(w.get_setting(STORAGE_SETTING)))
+                                                    mode)
         if report is not None:
+            body += '\n' + w.t('guide_storage_mode', mode=w.t('guide_storage_mode_' + mode))
             body += '\n' + w.t('guide_storage_usage', used=f'{report.used / MIB:,.2f}',
                                target=f'{report.target / MIB:,.2f}')
             if report.reason:
                 body += '\n' + w.t('guide_storage_' + report.reason)
+        elif pause:
+            body += '\n' + w.t('guide_storage_' + pause)
     return body

@@ -14,6 +14,10 @@
 !/tests/guide_fill_fixture.py
 !/tests/test_guide_fill.py
 !/tests/test_guide_slot_fill.py
+!/tests/test_cache_lifecycle.py
+!/tests/test_guide_scalability.py
+!/tests/test_dedup.py
+!/tests/test_coverage_status.py
 !/tests/test_guide_web.py
 !/tests/test_guide_channel_picker.py
 !/tests/test_search.py

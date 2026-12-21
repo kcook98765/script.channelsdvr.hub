@@ -20,6 +20,47 @@ def listing_line(w):
     return _label(w, getattr(getattr(w, '_metadata_loader', None), 'listing_progress', None))
 
 
+def saved_coverage(w):
+    from .guide_cache_policy import archive_source
+    from .guide_response_ui import current_preset
+    runtime = w._guide_runtime
+    warmer = getattr(runtime, '_disk_cache', None)
+    if (not hasattr(warmer, 'coverage_status') or not getattr(runtime, 'standard_cache', False)
+            or runtime._disk_profile is None):
+        return None, ''
+    config = w._development_config
+    source = archive_source(runtime, config, cold=True)
+    if source is None or not source.channels:
+        return None, ''
+    return warmer.coverage_status(config, source.profile, source.days, current_preset(w), source.storage_mode,
+                                  (source.version, source.channels), source.now)
+
+
+def coverage_details(w, days, coverage, pause):
+    lines = [w.t('guide_fill_requested', days=days)]
+    if coverage is None:
+        lines.append(w.t('guide_saved_unchecked'))
+    else:
+        lines.append(w.t('guide_saved_nearby', count=coverage.contiguous))
+        lines.append(w.t('guide_saved_breakdown', saved=coverage.saved, empty=coverage.empty,
+                         missing=coverage.total-coverage.saved))
+        if coverage.unproven:
+            lines.append(w.t('guide_saved_unproven', count=coverage.unproven))
+        if coverage.retry and not pause:
+            lines.append(w.t('guide_retry_pending', count=coverage.retry))
+        if coverage.reopen:
+            lines.append(w.t('guide_retry_reopen', count=coverage.reopen))
+        if coverage.exhausted:
+            lines.append(w.t('guide_retry_exhausted', count=coverage.exhausted))
+    if pause:
+        lines.append(w.t('guide_estimate_paused'))
+    elif coverage is not None and coverage.estimate is not None:
+        lines.append(w.t('guide_estimate_ready', count=coverage.estimate, total=coverage.total))
+    elif coverage is not None:
+        lines.append(w.t('guide_estimate_sampling'))
+    return '\n'.join(lines)
+
+
 def guide_line(w):
     if w._development_blocked is not None:
         return ''
@@ -27,9 +68,15 @@ def guide_line(w):
     if label:
         return label
     warmer = getattr(w._guide_runtime, '_disk_cache', None)
-    progress = getattr(warmer, 'fill_progress', None)
-    if progress is not None and (progress.checked < progress.total or progress.pending):
-        return w.t('guide_fill_progress', checked=progress.checked, total=progress.total, pending=progress.pending)
+    if hasattr(warmer, 'coverage_status'):
+        saved, pause = saved_coverage(w)
+        if saved is not None and saved.saved < saved.total:
+            key = 'guide_saved_progress_retry' if saved.retry and not pause else 'guide_saved_progress'
+            return w.t(key, saved=saved.saved, total=saved.total, pending=saved.retry)
+    else:
+        progress = getattr(warmer, 'fill_progress', None)
+        if progress is not None and (progress.checked < progress.total or progress.pending):
+            return w.t('guide_fill_progress', checked=progress.checked, total=progress.total, pending=progress.pending)
     return w.t('sync_guide_cache') if getattr(warmer, 'active', False) else ''
 
 
@@ -38,6 +85,14 @@ def guide_fill_warning(w):
         return ''
     warmer = getattr(w._guide_runtime, '_disk_cache', None)
     status = getattr(warmer, 'status', None)
+    if hasattr(warmer, 'coverage_status'):
+        saved, pause = saved_coverage(w)
+        if pause:
+            return w.t('guide_fill_storage_paused')
+        if saved is not None and status == 'unavailable':
+            return w.t('guide_fill_unavailable')
+        return (w.t('guide_fill_gaps') if saved is not None
+                and (saved.retry or saved.reopen or saved.exhausted) else '')
     if status in ('unavailable', 'storage_paused'):
         return w.t('guide_fill_' + status)
     progress = getattr(warmer, 'fill_progress', None)

@@ -571,7 +571,7 @@ class MetadataRepositoryTests(unittest.TestCase):
         self.assertTrue(all(e.title == "Synthetic" for e in batch.items))
         self.assertNotIn("unknown_guide_channel", batch.warnings)
         self.assertIn("conflicting_event", batch.warnings)
-        self.assertEqual(dict(batch.counts)["completed_windows"], 4)
+        self.assertEqual(dict(batch.counts)["completed_windows"], 3)
         self.assertEqual([c for c in self.client.calls if c[0] == "guide"],
                          [("guide", NOW + i * 1800, 1800) for i in range(4)])
         self.assertEqual(snapshot.horizon, (NOW, NOW + 7200))
@@ -977,7 +977,7 @@ class GuideChannelQuarantineTests(unittest.TestCase):
                            guide('hidden-private', station=''), guide('display-private', station=None)],
                           [], [usable], []]
         result = load_metadata(client, time_s=NOW, guide_windows=4)
-        self.assertEqual(result.events.state, DataState.READY)
+        self.assertEqual(result.events.state, DataState.PARTIAL)
         counts = dict(result.events.counts)
         self.assertEqual((counts['lineup_entries'], counts['visible_lineup_entries']), (6, 5))
         self.assertEqual([counts[f'window_{i}_rows'] for i in range(1, 5)], [6, 0, 1, 0])
@@ -991,6 +991,8 @@ class GuideChannelQuarantineTests(unittest.TestCase):
         self.assertEqual({event.id for event in result.events.items}, {'program'})
         details = _read_details(result, client, None)
         self.assertIn('window_2_rows=0', details)
+        self.assertIn('window_1_airing_program_id=2', details)
+        self.assertIn('window_1_airing_time=1', details)
         self.assertIn('visible_with_rows=4', details)
         self.assertIn('visible_without_rows=1', details)
         self.assertIn('unqualified_airings=8', details)

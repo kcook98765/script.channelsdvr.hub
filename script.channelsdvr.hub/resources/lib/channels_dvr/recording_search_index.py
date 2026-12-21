@@ -284,6 +284,10 @@ class RecordingSearchIndex:
             self._request = self._result = None
             self._gate.notify()
 
+    @property
+    def running(self):
+        return self._thread is not None and self._thread.is_alive()
+
     def _latest(self, req):
         with self._gate:
             latest = self._request
@@ -384,7 +388,7 @@ class RecordingSearchIndex:
                 req = self._request
                 force = req.epoch == self._refresh_epoch
             try:
-                with open_store(self.profile) as store:
+                with open_store(self.profile, check=lambda: self._latest(req)) as store:
                     cached, header = self._values(store, req)
                     key, retry_at = self._retry_after
                     expired = (header is not None and header[2] and cached['stale']
@@ -405,7 +409,7 @@ class RecordingSearchIndex:
                     limit = getattr(error, 'sqlite_errorcode', None) == 13  # SQLITE_FULL
                     status = ('changed' if isinstance(error, WriterChanged) else
                               'limit' if limit else 'unavailable')
-                    with open_store(self.profile) as store:
+                    with open_store(self.profile, check=lambda: self._latest(req)) as store:
                         if not isinstance(error, WriterChanged):
                             store.mark_stale(latest.connection.key)
                         result, _ = self._values(store, latest, status=status, old=True, limited=limit)

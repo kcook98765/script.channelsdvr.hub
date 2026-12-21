@@ -4,8 +4,10 @@ The existing source/selection/consent gate remains the authority for sending
 Play. This model tracks that send and subsequent observations, not permission
 to open media. It retains one attempt and at most one outstanding read ticket.
 """
-from dataclasses import dataclass, field
+from __future__ import annotations
+
 from enum import Enum
+from channels_dvr.python_compat import dataclass, field
 
 
 class PlayerState(str, Enum):

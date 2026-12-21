@@ -8,6 +8,7 @@ root-relative paths follow normal urljoin semantics. Queries remain private.
 from __future__ import annotations
 
 import re
+from ipaddress import IPv6Address
 from urllib.parse import unquote, urljoin, urlsplit
 
 
@@ -48,9 +49,11 @@ def _authority(authority, hostname):
     if not authority.isascii():
         return False
     if authority.startswith('['):
-        # urlsplit already checks IPv6 syntax; also require exact bracket/port
-        # grammar, rejecting suffixes it can otherwise leave after the bracket.
-        return ':' in hostname and re.fullmatch(r'\[[0-9A-Fa-f:.]+\](?::[0-9]+)?', authority) is not None
+        # Older urlsplit versions accept malformed bracketed literals.
+        if re.fullmatch(r'\[[0-9A-Fa-f:.]+\](?::[0-9]+)?', authority) is None:
+            return False
+        IPv6Address(hostname)
+        return True
     if re.fullmatch(r'[A-Za-z0-9.-]+(?::[0-9]+)?', authority) is None:
         return False
     host = hostname[:-1] if hostname.endswith('.') else hostname

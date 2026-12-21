@@ -1,21 +1,14 @@
-from datetime import datetime
-from unittest import TestCase
+from datetime import datetime, timezone
+from unittest import TestCase, skipIf
 from unittest.mock import Mock
-from zoneinfo import ZoneInfo
 
 from channels_dvr.manual_timer import ManualTimer, resolve_local_start
-
-
-def _assert_fixed_utc_parity():
-    from datetime import datetime, timezone
-    from zoneinfo import ZoneInfo
-    stamp = datetime(2026, 12, 10, 8, 15)
-    assert resolve_local_start(stamp, timezone.utc) == resolve_local_start(stamp, ZoneInfo('UTC'))
+from channels_dvr.python_compat import ZoneInfo
 from channels_dvr.recording_commands import MAX_LEAD, MIN_LEAD, RecordingError
 
 
 class ManualTimerTests(TestCase):
-    utc = ZoneInfo("UTC")
+    utc = timezone.utc
     wall = datetime(2026, 12, 10, 9, 7)
     start = 1796893620
 
@@ -24,10 +17,14 @@ class ManualTimerTests(TestCase):
                        zone=self.utc, duration_minutes=3,
                        public_channels=[{"number": "28.1", "id": "28.1"}],
                        now=self.start - 3600)
-        return ManualTimer.build(**(options | overrides))
+        return ManualTimer.build(**{**options, **overrides})
 
     def test_relative_preview_fixed_utc_has_no_false_fold(self):
-        _assert_fixed_utc_parity()
+        stamp = datetime(2026, 12, 10, 8, 15)
+        epoch = resolve_local_start(stamp, timezone.utc)
+        self.assertEqual(epoch, int(stamp.replace(tzinfo=timezone.utc).timestamp()))
+        if ZoneInfo is not None:
+            self.assertEqual(epoch, resolve_local_start(stamp, ZoneInfo('UTC')))
 
     def test_exact_build_gate_uses_live_status_not_configured_version(self):
         import io
@@ -57,6 +54,7 @@ class ManualTimerTests(TestCase):
                         client.create_manual_job(self.timer(), confirmed=True)
                 self.assertEqual([call.args[0].get_method() for call in opener.open.call_args_list], ["GET"])
 
+    @skipIf(ZoneInfo is None, "requires stdlib IANA timezone support")
     def test_gap_and_fold(self):
         zone = ZoneInfo("America/Los_Angeles")
         with self.assertRaisesRegex(ValueError, "skipped"):
@@ -100,7 +98,7 @@ class ManualTimerTests(TestCase):
 
     def test_exact_calendar_and_preflight(self):
         timer = self.timer()
-        proof = timer.payload() | {"ID": timer.job_id, "Channel": "", "Failed": False}
+        proof = {**timer.payload(), "ID": timer.job_id, "Channel": "", "Failed": False}
         public = {"id": timer.job_id, "start_time": timer.start, "end_time": timer.end}
         before = {"ID": "prior", "Time": timer.start - 180, "Duration": 180}
         before_public = {"id": "prior", "start_time": timer.start - 180, "end_time": timer.start}
@@ -109,29 +107,29 @@ class ManualTimerTests(TestCase):
                        public_before=[before_public], internal_after=[before, proof],
                        public_after=[before_public, public], now=self.start - 3600)
         self.assertTrue(timer.calendar_matches(**options))
-        for changes in (dict(response=None), dict(detail=proof | {"Running": True}),
-                        dict(detail=proof | {"FileID": "linked"}),
-                        dict(public_after=[before_public, public | {"end_time": timer.end + 1}]),
+        for changes in (dict(response=None), dict(detail={**proof, "Running": True}),
+                        dict(detail={**proof, "FileID": "linked"}),
+                        dict(public_after=[before_public, {**public, "end_time": timer.end + 1}]),
                         dict(internal_after=[before, proof, proof]),
-                        dict(detail=proof | {"Channel": "28.2"}),
-                        dict(detail=proof | {"Airing": proof["Airing"] | {"ProgramID": "epg"}})):
-            self.assertFalse(timer.calendar_matches(**(options | changes)))
+                        dict(detail={**proof, "Channel": "28.2"}),
+                        dict(detail={**proof, "Airing": {**proof["Airing"], "ProgramID": "epg"}})):
+            self.assertFalse(timer.calendar_matches(**{**options, **changes}))
         with self.assertRaisesRegex(RecordingError, "baseline_conflict"):
             timer.preflight([proof], [public], now=self.start - 3600)
         with self.assertRaisesRegex(RecordingError, "baseline_conflict"):
-            timer.preflight([before | {"Duration": 181}],
-                            [before_public | {"end_time": timer.start + 1}],
+            timer.preflight([{**before, "Duration": 181}],
+                            [{**before_public, "end_time": timer.start + 1}],
                             now=self.start - 3600)
 
     def test_cleanup_needs_fresh_future_detail_and_returned_new_id(self):
         timer = self.timer()
-        row = timer.payload() | {"ID": timer.job_id}
+        row = {**timer.payload(), "ID": timer.job_id}
         clean = dict(response=row, detail=row, internal_before=[], public_before=[], now=self.start - 3600)
         self.assertTrue(timer.can_clean_up(**clean))
-        self.assertFalse(timer.can_clean_up(**(clean | {"response": None})))
-        self.assertFalse(timer.can_clean_up(**(clean | {"now": self.start - 90})))
-        self.assertFalse(timer.can_clean_up(**(clean | {"detail": row | {"ID": "unrelated"}})))
-        self.assertFalse(timer.can_clean_up(**(clean | {"internal_before": [row]})))
+        self.assertFalse(timer.can_clean_up(**{**clean, "response": None}))
+        self.assertFalse(timer.can_clean_up(**{**clean, "now": self.start - 90}))
+        self.assertFalse(timer.can_clean_up(**{**clean, "detail": {**row, "ID": "unrelated"}}))
+        self.assertFalse(timer.can_clean_up(**{**clean, "internal_before": [row]}))
 
     def test_scheduled_row_cancellation_checks_exact_saved_job_and_time(self):
         from channels_dvr.live_loader import DevelopmentConfig
@@ -188,7 +186,7 @@ class ManualTimerTests(TestCase):
             def create_job(self, plan, *, confirmed):
                 assert confirmed is True and plan is timer
                 self.attempts += 1
-                self.row = timer.payload() | {"ID": timer.job_id}
+                self.row = {**timer.payload(), "ID": timer.job_id}
                 return self.row if self.valid_receipt else {"ID": timer.job_id}
 
             def cancel_job(self, job_id, *, expected_start, confirmed):

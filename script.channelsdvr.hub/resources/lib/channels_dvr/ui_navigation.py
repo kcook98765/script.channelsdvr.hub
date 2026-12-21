@@ -7,6 +7,7 @@ from .guide_screen import choose_group, choose_source, choose_time
 from .guide_episode_link import open_episodes, open_series_info
 from .guide_archive_ui import archive_binding, show_saved_guide
 from .guide_programme_ui import info_label, open_library, show_other_times
+from .cache_maintenance_ui import ACTIONS as CACHE_ACTIONS
 from .ui_menu import CONNECTION, DEVELOPER, SETTINGS, SETTINGS_GROUPS, SETTINGS_TOOLS, command, select
 from .dvr_write_controls import RECORD_CREATE
 from .ui_modal import ModalGui, dialog_for, modal_call, modal_input
@@ -149,10 +150,11 @@ def command_label(w, code):
             return None
         if code == 'guide.more':
             return label
+        if code == 'guide.info' and (w._guide_runtime.cached_display
+                                    or getattr(w._guide_runtime, 'preview_display', False)):
+            return 'refresh' if w._guide_runtime.ready else None
         if getattr(getattr(w, '_guide_runtime', None), 'preview_display', False):
             return None
-        if code == 'guide.info' and w._guide_runtime.cached_display:
-            return 'refresh' if w._guide_runtime.ready else None
         event = w.selected_indexed_event()
         if code in ('guide.record', 'guide.pass_check'):
             from .dvr_write_controls import GUIDE_RECORD_CANCEL, RECORD_CANCEL, PASS_REMOVE
@@ -332,7 +334,9 @@ def execute_command(w, gui, selected, *, origin=100, via_button=False):
     if (w.view == 'Recordings' and selected in ('selection.open', 'selection.activate')
             and ui_recordings.open_folder(w)):
         return True
-    w._playback_ui.cancel()
+    settings_tile = w.view == 'Settings' and selected in ('selection.activate', 'selection.open', 'selection.info')
+    if not settings_tile and selected not in CACHE_ACTIONS:
+        w._playback_ui.cancel()
     if selected in ('window.actions', 'guide.more', 'guide.context'):
         main_menu(w, gui, origin, context=selected == 'guide.context')
         return True
@@ -377,7 +381,8 @@ def _execute_workflow(w, gui, selected, origin):
         if not open_series_info(w, gui) and w._owns_input():
             w._details(allow_search_action=True, origin=origin)
     elif selected in ('selection.activate', 'selection.open', 'selection.info', 'guide.info'):
-        if w.view == 'Guide' and getattr(w._guide_runtime, 'cached_display', False):
+        if w.view == 'Guide' and (getattr(w._guide_runtime, 'cached_display', False)
+                or selected == 'guide.info' and getattr(w._guide_runtime, 'preview_display', False)):
             w._guide_runtime.refresh_cached_selection()
             return
         w._details(allow_search_action=selected != 'selection.info', origin=origin)
@@ -420,6 +425,8 @@ def _execute_workflow(w, gui, selected, origin):
         body = '\n\n'.join(filter(None, (status_text(w), diagnostic(w), read_details(w), w._artwork_ui.diagnostic_text(),
                                          w._playback_ui.diagnostic_text())))
         dialog_for(w, gui).textviewer(w.t('connection_diagnostics'), body)
+    elif selected in CACHE_ACTIONS:
+        w._cache_maintenance.confirm(selected)
     elif selected == 'settings.preferences':
         settings(w)
     elif selected in ('playback.timeshift_setup', 'playback.adaptive_setup'):
@@ -583,9 +590,20 @@ def execute_connection(w, gui, selected):
             body += '\n\n' + artwork.diagnostic_text()
         body += '\n\n' + w._playback_ui.diagnostic_text()
         from .pass_ui import _programme_scope
-        body = '\n\n'.join(filter(None, (body, diagnostic(w), read_details(w), status_text(w), w.t('disconnect_help'))))
+        history = getattr(getattr(w, '_metadata_loader', None), 'guide_sync', None)
+        report = history.text() if history is not None else ''
+        body = '\n\n'.join(filter(None, (body, diagnostic(w), read_details(w), report,
+                                           status_text(w), w.t('disconnect_help'))))
         _programme_scope(w.path, w.t('connection_status'),
                           body, w.strings, modal_owner=w)
+    elif selected == 'connection.export_guide_sync':
+        title = w.t('guide_sync_export')
+        try:
+            path = w._metadata_loader.guide_sync.export(w._recording_ui._programme_profile())
+        except (AttributeError, OSError, RuntimeError, ValueError):
+            dialog_for(w, gui).ok(title, w.t('guide_sync_export_failed'))
+        else:
+            dialog_for(w, gui).ok(title, w.t('guide_sync_exported', file=path.name))
     elif selected == 'connection.disconnect':
         # Explicit connection action only. Demo never alters this saved preference.
         if w._addon is not None and not w._save_development(enabled=False):

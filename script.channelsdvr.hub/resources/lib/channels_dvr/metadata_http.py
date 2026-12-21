@@ -8,14 +8,16 @@ import ipaddress
 import json
 import math
 import re
+from socket import timeout as SocketTimeout
 import time
 from typing import Protocol, cast
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 from .python_compat import dataclass
 from .newbuild_compatibility import parse_build, version_admitted
 from .guide_limits import RESPONSE_LIMITS, valid_duration
+from .guide_sync_report import GuideRequestTiming, elapsed_ms
 
 
 _CODES = frozenset({
@@ -204,6 +206,7 @@ class ChannelsMetadataClient:
         self._guide_max_bytes = guide_max_bytes
         self._check = check
         self.guide_size: GuideSizeRejection | None = None
+        self.guide_request_timing: GuideRequestTiming | None = None
         self._remaining = request_budget
         self._verified = False
         self._status_identity = object()
@@ -228,6 +231,7 @@ class ChannelsMetadataClient:
         return self._request("public_channels")
 
     def guide_window(self, time_s: int, duration: int = 1800) -> object:
+        self.guide_request_timing = None
         return self._request("guide_window", time_s=time_s, duration=duration)
 
     def guide_xmltv(self, duration: int = 1209600) -> bytes:
@@ -294,8 +298,12 @@ class ChannelsMetadataClient:
         advertised = None
         outcome = "network_error"
         response: _Response | None = None
-        guide_limit = self._guide_max_bytes if operation == "guide_window" else None
+        guide = operation == "guide_window"
+        guide_limit = self._guide_max_bytes if guide else None
         limit = guide_limit or self._max_bytes
+        body_started = body_ms = json_ms = None
+        body_complete = False
+        phase = 'open'
         try:
             self._check()
             response = self._opener.open(request, timeout=self._timeout)
@@ -333,6 +341,9 @@ class ChannelsMetadataClient:
             # slow peer continually resets the socket's idle timeout.
             read1 = response.read1
             chunks: list[bytes] = []
+            if guide:
+                body_started = time.monotonic()
+                phase = 'body'
             while True:
                 self._check()
                 if time.monotonic() >= deadline:
@@ -351,14 +362,20 @@ class ChannelsMetadataClient:
                 if not chunk:
                     break
                 chunks.append(chunk)
+            if guide:
+                body_ms = elapsed_ms(body_started, time.monotonic())
             self._check()
             if guide_limit is not None and advertised is not None and size != advertised:
                 raise MetadataError("network_error", status)
+            body_complete = True
             body = b"".join(chunks)
             del chunks
             if operation == "guide_xmltv":
                 outcome = "ok"
                 return body
+            if guide:
+                json_started = time.monotonic()
+                phase = 'json'
             try:
                 source = body.decode("utf-8", errors="strict")
                 del body
@@ -367,6 +384,9 @@ class ChannelsMetadataClient:
                 del source
             except (ValueError, UnicodeError, RecursionError):
                 raise MetadataError("malformed_json", status) from None
+            finally:
+                if guide:
+                    json_ms = elapsed_ms(json_started, time.monotonic())
             if time.monotonic() >= deadline:
                 raise MetadataError("response_timeout", status)
             if operation == "verify_status":
@@ -392,18 +412,30 @@ class ChannelsMetadataClient:
         except MetadataError as error:
             outcome = error.code
             status = error.http_status if error.http_status is not None else status
-            guide_size = self.guide_size if operation == "guide_window" else None
+            guide_size = self.guide_size if guide else None
             raise MetadataError(outcome, status, guide_size=guide_size) from None
+        except (TimeoutError, SocketTimeout, URLError) as error:
+            cause = error.reason if isinstance(error, URLError) else error
+            if guide and isinstance(cause, (TimeoutError, SocketTimeout)):
+                outcome = "response_timeout"
+            raise MetadataError(outcome, status) from None
         except Exception:
             raise MetadataError("network_error", status) from None
         finally:
+            if body_started is not None and body_ms is None:
+                body_ms = elapsed_ms(body_started, time.monotonic())
             if response is not None:
                 try:
                     response.close()
                 except Exception:
                     pass
+            request_ms = elapsed_ms(started, time.monotonic())
+            if guide:
+                self.guide_request_timing = GuideRequestTiming(
+                    request_ms, body_ms, json_ms, size if body_started is not None else None,
+                    body_complete, phase)
             self._receipts.append({
                 "operation": operation, "method": "GET", "status": status or 0,
                 "bytes": size, "outcome": outcome,
-                "elapsed_ms": max(0, int((time.monotonic() - started) * 1000)),
+                "elapsed_ms": request_ms,
             })

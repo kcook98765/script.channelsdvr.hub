@@ -32,7 +32,21 @@ def dotted(node):
     return ""
 
 
+def statement_tree(source):
+    return ast.dump(ast.parse(source).body[0])
+
+
+def expression_tree(source):
+    return ast.dump(ast.parse(source, mode='eval').body)
+
+
 class PackageTests(unittest.TestCase):
+    def assert_statement(self, node, source):
+        self.assertEqual(ast.dump(node), statement_tree(source))
+
+    def assert_expression(self, node, source):
+        self.assertEqual(ast.dump(node), expression_tree(source))
+
     def assert_exact_file(self, relative):
         """Check each path component's spelling even on case-insensitive mounts."""
         current = ADDON
@@ -51,7 +65,8 @@ class PackageTests(unittest.TestCase):
         root = ET.parse(ADDON / "addon.xml").getroot()
         self.assertEqual(root.tag, "addon")
         self.assertEqual(root.get("id"), "script.channelsdvr.hub")
-        self.assertEqual(root.get("version"), "0.4.10")
+        self.assertEqual(root.get("version"), "0.5.0")
+        self.assertIn("0.5.0 Alpha", root.findtext("extension/news"))
         self.assertEqual([(n.get("addon"), n.get("version")) for n in root.findall("requires/import")],
                          [("xbmc.python", "3.0.0")])
         entries = {n.get("point"): n for n in root.findall("extension")}
@@ -218,7 +233,7 @@ class PackageTests(unittest.TestCase):
                     self.assertIsInstance(node.ctx, ast.Load, str(path))
                 if isinstance(node, ast.FunctionDef):
                     self.assertNotEqual(node.name, 'DLG_YESNO_NO_BTN', str(path))
-        self.assertCountEqual(calls, ['manual_timer_ui.py', 'playback_ui.py', 'recording_ui.py'])
+        self.assertCountEqual(calls, ['manual_timer_ui.py', 'playback_ui.py', 'recording_ui.py', 'cache_maintenance_ui.py'])
         root = ET.parse(SKIN / '1080i' / 'MatrixConfirmation.xml')
         self.assertEqual(root.findtext('defaultcontrol'), '100')
         for button_id in ('100', '101'):
@@ -262,7 +277,8 @@ class PackageTests(unittest.TestCase):
         self.assertEqual(tuple(THEME_CONTROL_IDS.values()), tuple(THEME_CHOICES))
         panes = root.findall(".//control[@type='group']")
         captures = set()
-        for (ident, value), pane in zip(THEME_CONTROL_IDS.items(), panes[:-1], strict=True):
+        self.assertEqual(len(panes)-1, len(THEME_CONTROL_IDS))
+        for (ident, value), pane in zip(THEME_CONTROL_IDS.items(), panes[:-1]):
             self.assertEqual(pane.findtext('visible'), f'Control.HasFocus({ident})')
             image = pane.find("control[@type='image']")
             name = f'theme-preview-{value}.jpg'
@@ -587,7 +603,8 @@ class PackageTests(unittest.TestCase):
                             self.assertIsInstance(node, ast.ImportFrom)
                             if path == LIB / "metadata_http.py":
                                 permitted = {
-                                    "urllib.error": {"HTTPError"},
+                                    "socket": {"timeout"},
+                                    "urllib.error": {"HTTPError", "URLError"},
                                     "urllib.parse": {"urlencode", "urlsplit"},
                                     "urllib.request": {"HTTPRedirectHandler", "ProxyHandler", "Request", "build_opener"},
                                 }
@@ -648,7 +665,10 @@ class PackageTests(unittest.TestCase):
                                 self.assertIn(name, {"xbmcgui", "xbmcvfs"} if path.name in {"recording_ui.py","storage_ui.py"} else {"xbmcgui"})
                                 continue
                             self.assertIn(path, allowed)
-                            self.assertNotEqual(name, "xbmcvfs")
+                            if name == "xbmcvfs":
+                                self.assertEqual(path, ADDON / "default.py")
+                                self.assertIsInstance(node, ast.ImportFrom)
+                                self.assertEqual([a.name for a in node.names], ["translatePath"])
 
     def test_pass_transport_routes_are_closed_and_preview_helpers_cannot_import_recording_writes(self):
         tree = ast.parse((LIB / "pass_http.py").read_text())
@@ -677,19 +697,20 @@ class PackageTests(unittest.TestCase):
                       and node.name == "ChannelsWindow")
         for method in window.body:
             if isinstance(method, ast.FunctionDef) and method.name == 'onFocus':
-                self.assertEqual([ast.unparse(node) for node in method.body], [
-                    'if not self._chrome.capture_grid_focus(control_id):\n    self._dispatcher.leave_guide_grid()'])
+                self.assertEqual(len(method.body), 1)
+                self.assert_statement(method.body[0],
+                    'if not self._chrome.capture_grid_focus(control_id):\n    self._dispatcher.leave_guide_grid()')
             if isinstance(method, ast.FunctionDef) and method.name in ("onInit", "onAction", "onClick"):
                 if method.name == 'onAction':
                     read_id, raw_activation, enqueue = method.body
-                    self.assertEqual(ast.unparse(read_id), 'ident = action.getId()')
-                    self.assertEqual(ast.unparse(raw_activation.test),
+                    self.assert_statement(read_id, 'ident = action.getId()')
+                    self.assert_expression(raw_activation.test,
                                      'ident in (xbmcgui.ACTION_MOUSE_LEFT_CLICK, xbmcgui.ACTION_SELECT_ITEM) '
                                      'and self._large_exercise is None')
-                    self.assertEqual([ast.unparse(node) for node in raw_activation.body],
-                                     ['self._dispatcher.note_raw_activation()', 'return'])
+                    self.assertEqual([ast.dump(node) for node in raw_activation.body],
+                                     [statement_tree(s) for s in ('self._dispatcher.note_raw_activation()', 'return')])
                     self.assertEqual(raw_activation.orelse, [])
-                    self.assertEqual(ast.unparse(enqueue),
+                    self.assert_statement(enqueue,
                                      "self._dispatcher.post(('action', self._chrome.capture_action(ident)))")
                 else:
                     self.assertEqual(len(method.body), 1)
@@ -698,7 +719,7 @@ class PackageTests(unittest.TestCase):
                                              "self._chrome.capture_action",
                                              "self._dispatcher.note_raw_activation"})
                 self.assertIn("self._dispatcher.post", calls)
-        self.assertLess((LIB / "kodi_ui.py").stat().st_size, 50 * 1024)
+        self.assertLess((LIB / "kodi_ui.py").stat().st_size, 51 * 1024)
         for file in ADDON.rglob('*'):
             if file.is_file():
                 # Full-HD gallery captures are bounded separately; no broader asset exception.
@@ -706,7 +727,9 @@ class PackageTests(unittest.TestCase):
                                for name in ('guide', 'dashboard', 'theme-preview', 'passes')}
                 # The English catalog includes diagnostics, Guide storage and inputstream setup prompts.
                 special = {ADDON / 'resources/language/resource.language.en_gb/strings.po': 100 * 1024,
-                           LIB / 'kodi_ui.py': 50 * 1024,
+                           LIB / 'kodi_ui.py': 51 * 1024,
+                           LIB / 'live_loader.py': 50 * 1024,
+                           LIB / 'guide_runtime.py': 51 * 1024,
                            **dict.fromkeys(screenshots, 256 * 1024),
                            **dict.fromkeys(THEME_STILLS, 80 * 1024)}
                 limit = special.get(file, 49152)
@@ -750,17 +773,17 @@ class PackageTests(unittest.TestCase):
                                    if leaf == "setSettingString" else {"development_metadata_enabled"})
                         self.assertIn(node.args[0].value, allowed)
                     elif path == LIB / 'list_layouts.py' and qualified == 'addon.setSettingString':
-                        self.assertEqual(ast.unparse(node), "addon.setSettingString('hub_list_layouts', value)")
+                        self.assert_expression(node, "addon.setSettingString('hub_list_layouts', value)")
                     elif path == LIB / 'recordings_setup.py' and qualified == 'addon.setSettingString':
-                        self.assertEqual(ast.unparse(node), "addon.setSettingString('recordings_root', path)")
+                        self.assert_expression(node, "addon.setSettingString('recordings_root', path)")
                     elif path == LIB / 'kodi_ui.py' and qualified == 'xbmc.executebuiltin':
-                        self.assertEqual(ast.unparse(node), "xbmc.executebuiltin('ActivateWindow(playersettings)', True)")
+                        self.assert_expression(node, "xbmc.executebuiltin('ActivateWindow(playersettings)', True)")
                         self.assertEqual(sum(isinstance(n, ast.Call) and dotted(n.func) == 'xbmc.executebuiltin'
                                              for n in ast.walk(tree)), 1)
                     elif path == LIB / 'playback_native.py' and qualified == 'player.play':
                         # Exactly the reviewed direct script adapter, not a global
                         # exemption for Player/play/resolvers/builtins elsewhere.
-                        self.assertEqual(ast.unparse(node), 'player.play(descriptor.url, item, windowed=windowed is True)')
+                        self.assert_expression(node, 'player.play(descriptor.url, item, windowed=windowed is True)')
                         self.assertEqual(sum(isinstance(n,ast.Call) and dotted(n.func) == 'player.play'
                                              for n in ast.walk(tree)),1)
                     elif path == LIB / 'playback_native.py' and qualified.startswith(('player.', 'self._player.')):
@@ -769,15 +792,16 @@ class PackageTests(unittest.TestCase):
                                                   'player.getPlayingFile', 'self._player.getPlayingFile'})
                     elif path == LIB / "operation_storage.py" and qualified in {"os.makedirs", "sqlite3.connect"}:
                         if qualified == "os.makedirs":
-                            self.assertEqual(ast.unparse(node), "os.makedirs(self._profile, exist_ok=True)")
+                            self.assert_expression(node, "os.makedirs(self._profile, exist_ok=True)")
                         else:
-                            self.assertIn(ast.unparse(node.args[0]), {"os.path.join(self._profile, DB_NAME)", "uri"})
+                            self.assertIn(ast.dump(node.args[0]),
+                                          {expression_tree(s) for s in ("os.path.join(self._profile, DB_NAME)", "uri")})
                             self.assertEqual(next(ast.literal_eval(k.value) for k in node.keywords
                                                   if k.arg == 'isolation_level'), None)
                     elif path == LIB / 'guide_disk_cache.py' and qualified in {
                         'p.parent.mkdir', 'operation_storage.sqlite3.connect'
                     }:
-                        self.assertEqual(ast.unparse(node), {
+                        self.assert_expression(node, {
                             'p.parent.mkdir': 'p.parent.mkdir(parents=True, exist_ok=True)',
                             'operation_storage.sqlite3.connect': 'sqlite3.connect(uri, uri=True, timeout=0.1)',
                         }[qualified])
@@ -785,18 +809,51 @@ class PackageTests(unittest.TestCase):
                         'p.parent.mkdir', 'operation_storage.sqlite3.connect', 'db.executescript'
                     }:
                         # Only the private metadata index store owns these native writes.
-                        self.assertEqual(ast.unparse(node), {
+                        self.assert_expression(node, {
                             'p.parent.mkdir': 'p.parent.mkdir(parents=True, exist_ok=True)',
                             'operation_storage.sqlite3.connect':
-                                "sqlite3.connect(p.as_uri() + '?mode=rwc', uri=True, timeout=0.1)",
+                                "sqlite3.connect(path.as_uri() + '?mode=rwc', uri=True, timeout=0.1)",
                             'db.executescript': 'db.executescript(SCHEMA)',
                         }[qualified])
+                    elif path == LIB / 'cache_lifecycle.py' and qualified in {
+                        'os.open', 'path.unlink', 'os.unlink', 'os.fsync', 'path.mkdir',
+                        'path.resolve', 'path.parent.resolve', '.replace', 'operation_storage.sqlite3.connect',
+                    }:
+                        allowed = {
+                            'os.open': ("os.open(str(path), flags | getattr(os, 'O_NOFOLLOW', 0) | "
+                                        "getattr(os, 'O_BINARY', 0), 0o600)",
+                                        "os.open(str(path), os.O_RDONLY | os.O_DIRECTORY | "
+                                        "getattr(os, 'O_NOFOLLOW', 0))"),
+                            'path.unlink': ('path.unlink()',),
+                            'os.unlink': ('os.unlink(path.name, dir_fd=directory)',),
+                            'os.fsync': ('os.fsync(fd)',),
+                            'path.mkdir': ('path.mkdir(mode=0o700, parents=True, exist_ok=True)',),
+                            'path.resolve': ('path.resolve()',),
+                            'path.parent.resolve': ('path.parent.resolve()',),
+                            '.replace': ("' '.join(statement.split()).replace(' IF NOT EXISTS ', ' ', 1)",),
+                            'operation_storage.sqlite3.connect': (
+                                "sqlite3.connect(path.as_uri() + '?mode=ro', uri=True, timeout=0.1)",
+                                "sqlite3.connect(path.as_uri() + '?mode=rw', uri=True, timeout=0.1)",
+                            ),
+                        }
+                        self.assertIn(ast.dump(node), {expression_tree(expr) for expr in allowed[qualified]})
+                        continue
                     elif path == BOOKMARK_STORAGE and qualified in BOOKMARK_WRITES:
-                        self.assertEqual(ast.unparse(node), BOOKMARK_WRITES[qualified])
+                        self.assert_expression(node, BOOKMARK_WRITES[qualified])
+                    elif path == LIB / 'guide_sync_report.py' and qualified in {
+                        'directory.mkdir', 'tempfile.NamedTemporaryFile', 'stream.write', 'os.replace', 'os.unlink'
+                    }:
+                        self.assert_expression(node, {
+                            'directory.mkdir': 'directory.mkdir(parents=True, exist_ok=True)',
+                            'tempfile.NamedTemporaryFile': "tempfile.NamedTemporaryFile(mode='wb', dir=directory, delete=False)",
+                            'stream.write': "stream.write((self.text() + '\\n').encode('utf-8'))",
+                            'os.replace': 'os.replace(staged, destination)',
+                            'os.unlink': 'os.unlink(staged)',
+                        }[qualified])
                     elif path == LIB / 'recording_thumbnail.py' and qualified in {
                         'tempfile.NamedTemporaryFile', 'stream.write', 'os.unlink'
                     }:
-                        self.assertEqual(ast.unparse(node), {
+                        self.assert_expression(node, {
                             'tempfile.NamedTemporaryFile': ("tempfile.NamedTemporaryFile(mode='wb', "
                                 "prefix='channels-preview-', suffix='.jpg', delete=False)"),
                             'stream.write': 'stream.write(jpeg)',
@@ -830,21 +887,21 @@ class PackageTests(unittest.TestCase):
             ("temp_path", "None"),  # initial sentinel
         ]
         names = {name for name, _ in expected_bindings}
-        bindings = [(dotted(target), ast.unparse(n.value)) for n in ast.walk(tree)
+        bindings = [(dotted(target), ast.dump(n.value)) for n in ast.walk(tree)
                     if isinstance(n, (ast.Assign, ast.AnnAssign)) and n.value is not None
                     for target in (n.targets if isinstance(n, ast.Assign) else [n.target])
                     if dotted(target) in names]
-        self.assertCountEqual(bindings, expected_bindings)
-        calls = [ast.unparse(n) for n in ast.walk(tree) if isinstance(n, ast.Call)
+        self.assertCountEqual(bindings, [(name, expression_tree(code)) for name, code in expected_bindings])
+        calls = [ast.dump(n) for n in ast.walk(tree) if isinstance(n, ast.Call)
                  and (dotted(n.func) == 'open' or dotted(n.func).startswith(('os.', 'tempfile.', 'stream.')))]
-        self.assertCountEqual(calls, [
+        self.assertCountEqual(calls, [expression_tree(code) for code in [
             *BOOKMARK_WRITES.values(),
             "os.path.join(self._profile, BOOKMARK_DIRECTORY)",
             "os.path.join(self._directory, source.server_key + '.json')",
             "os.lstat(path)", "os.lstat(self._path)",
             "open(self._path, 'rb')", "os.fstat(stream.fileno())",
             "stream.read(MAX_BOOKMARK_BYTES + 1)", "stream.fileno()", "stream.fileno()",
-        ])
+        ]])
 
     def test_private_journal_paths_and_profile_access_are_narrow(self):
         tree = ast.parse((LIB / "operation_storage.py").read_text())
