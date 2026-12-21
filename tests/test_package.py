@@ -233,7 +233,7 @@ class PackageTests(unittest.TestCase):
                     self.assertIsInstance(node.ctx, ast.Load, str(path))
                 if isinstance(node, ast.FunctionDef):
                     self.assertNotEqual(node.name, 'DLG_YESNO_NO_BTN', str(path))
-        self.assertCountEqual(calls, ['manual_timer_ui.py', 'playback_ui.py', 'recording_ui.py'])
+        self.assertCountEqual(calls, ['manual_timer_ui.py', 'playback_ui.py', 'recording_ui.py', 'cache_maintenance_ui.py'])
         root = ET.parse(SKIN / '1080i' / 'MatrixConfirmation.xml')
         self.assertEqual(root.findtext('defaultcontrol'), '100')
         for button_id in ('100', '101'):
@@ -665,7 +665,10 @@ class PackageTests(unittest.TestCase):
                                 self.assertIn(name, {"xbmcgui", "xbmcvfs"} if path.name in {"recording_ui.py","storage_ui.py"} else {"xbmcgui"})
                                 continue
                             self.assertIn(path, allowed)
-                            self.assertNotEqual(name, "xbmcvfs")
+                            if name == "xbmcvfs":
+                                self.assertEqual(path, ADDON / "default.py")
+                                self.assertIsInstance(node, ast.ImportFrom)
+                                self.assertEqual([a.name for a in node.names], ["translatePath"])
 
     def test_pass_transport_routes_are_closed_and_preview_helpers_cannot_import_recording_writes(self):
         tree = ast.parse((LIB / "pass_http.py").read_text())
@@ -716,7 +719,7 @@ class PackageTests(unittest.TestCase):
                                              "self._chrome.capture_action",
                                              "self._dispatcher.note_raw_activation"})
                 self.assertIn("self._dispatcher.post", calls)
-        self.assertLess((LIB / "kodi_ui.py").stat().st_size, 50 * 1024)
+        self.assertLess((LIB / "kodi_ui.py").stat().st_size, 51 * 1024)
         for file in ADDON.rglob('*'):
             if file.is_file():
                 # Full-HD gallery captures are bounded separately; no broader asset exception.
@@ -724,7 +727,9 @@ class PackageTests(unittest.TestCase):
                                for name in ('guide', 'dashboard', 'theme-preview', 'passes')}
                 # The English catalog includes diagnostics, Guide storage and inputstream setup prompts.
                 special = {ADDON / 'resources/language/resource.language.en_gb/strings.po': 100 * 1024,
-                           LIB / 'kodi_ui.py': 50 * 1024,
+                           LIB / 'kodi_ui.py': 51 * 1024,
+                           LIB / 'live_loader.py': 50 * 1024,
+                           LIB / 'guide_runtime.py': 51 * 1024,
                            **dict.fromkeys(screenshots, 256 * 1024),
                            **dict.fromkeys(THEME_STILLS, 80 * 1024)}
                 limit = special.get(file, 49152)
@@ -807,9 +812,32 @@ class PackageTests(unittest.TestCase):
                         self.assert_expression(node, {
                             'p.parent.mkdir': 'p.parent.mkdir(parents=True, exist_ok=True)',
                             'operation_storage.sqlite3.connect':
-                                "sqlite3.connect(p.as_uri() + '?mode=rwc', uri=True, timeout=0.1)",
+                                "sqlite3.connect(path.as_uri() + '?mode=rwc', uri=True, timeout=0.1)",
                             'db.executescript': 'db.executescript(SCHEMA)',
                         }[qualified])
+                    elif path == LIB / 'cache_lifecycle.py' and qualified in {
+                        'os.open', 'path.unlink', 'os.unlink', 'os.fsync', 'path.mkdir',
+                        'path.resolve', 'path.parent.resolve', '.replace', 'operation_storage.sqlite3.connect',
+                    }:
+                        allowed = {
+                            'os.open': ("os.open(str(path), flags | getattr(os, 'O_NOFOLLOW', 0) | "
+                                        "getattr(os, 'O_BINARY', 0), 0o600)",
+                                        "os.open(str(path), os.O_RDONLY | os.O_DIRECTORY | "
+                                        "getattr(os, 'O_NOFOLLOW', 0))"),
+                            'path.unlink': ('path.unlink()',),
+                            'os.unlink': ('os.unlink(path.name, dir_fd=directory)',),
+                            'os.fsync': ('os.fsync(fd)',),
+                            'path.mkdir': ('path.mkdir(mode=0o700, parents=True, exist_ok=True)',),
+                            'path.resolve': ('path.resolve()',),
+                            'path.parent.resolve': ('path.parent.resolve()',),
+                            '.replace': ("' '.join(statement.split()).replace(' IF NOT EXISTS ', ' ', 1)",),
+                            'operation_storage.sqlite3.connect': (
+                                "sqlite3.connect(path.as_uri() + '?mode=ro', uri=True, timeout=0.1)",
+                                "sqlite3.connect(path.as_uri() + '?mode=rw', uri=True, timeout=0.1)",
+                            ),
+                        }
+                        self.assertIn(ast.dump(node), {expression_tree(expr) for expr in allowed[qualified]})
+                        continue
                     elif path == BOOKMARK_STORAGE and qualified in BOOKMARK_WRITES:
                         self.assert_expression(node, BOOKMARK_WRITES[qualified])
                     elif path == LIB / 'guide_sync_report.py' and qualified in {

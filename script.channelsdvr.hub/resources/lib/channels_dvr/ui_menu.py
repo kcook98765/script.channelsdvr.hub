@@ -27,6 +27,7 @@ SETTINGS_GROUPS = {
         CONNECTION[5], ('pass.draft', 'pass_studio_trial'), ('developer.menu', 'developer'),
         ('playback.timeshift_setup', 'timeshift_setup'),
         ('playback.adaptive_setup', 'adaptive_setup'),
+        ('cache.clear_guide', 'cache_clear_guide'), ('cache.clear_all', 'cache_clear_all'),
     )),
 }
 SETTINGS = {code: label for code, (label, _) in SETTINGS_GROUPS.items()}

@@ -217,7 +217,7 @@ class SlotFillTests(unittest.TestCase):
                             _chrome=SimpleNamespace(guide_region='grid'), utc_now=lambda: START,
                             get_setting=lambda key: {'guide_cache_days': '2', 'guide_cache_storage': '128'}.get(key, ''))
         source = SimpleNamespace(version=VERSION, channels=channels)
-        runtime = SimpleNamespace(window=w, standard_cache=True, ready=True, preview_display=True,
+        runtime = SimpleNamespace(cache_resetting=False, _cache_invalid=False, window=w, standard_cache=True, ready=True, preview_display=True,
                                   display=SimpleNamespace(index_product=SimpleNamespace(source=source)),
                                   _next_disk_check=0, _last_input=95, _request=None, context=None,
                                   _disk_profile=str(self.cache.path.parent), _disk_cache=warmer)

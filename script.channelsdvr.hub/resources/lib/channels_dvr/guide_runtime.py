@@ -80,6 +80,9 @@ class GuideRuntime:
     def __init__(self, window: "ChannelsWindow", *, standard_cache=False) -> None:
         self.window = window
         self.standard_cache = standard_cache
+        self.cache_resetting = False
+        self._cache_invalid = False
+        self._validation_draining = False
         self.incarnation = object()
         self.synthetic_owner = object()
         self.context: TicketContext | None = None
@@ -148,6 +151,8 @@ class GuideRuntime:
     @property
     def ready(self) -> bool:
         w = self.window
+        if self.cache_resetting or self._cache_invalid:
+            return False
         product = w.guide.current_product
         if self.preview_display:
             return guide_cache_policy.preview_ready(self, product)
@@ -215,6 +220,8 @@ class GuideRuntime:
 
     def request(self, anchor: int, *, focus: int | None = None, background: bool = False,
                 prefer_cache: bool = False, scroll: bool = False, rows_refresh: bool = False) -> None:
+        if self.cache_resetting:
+            return
         mode = self._mode
         config = self.window._development_config if mode is None else mode[1] if mode[0] == 'live' else None
         if config is None:
@@ -234,7 +241,7 @@ class GuideRuntime:
     def reenter(self, anchor: int) -> bool:
         w = self.window
         loader = w._metadata_loader
-        if (w._live_session is None or not loader.work_quiet
+        if (self.cache_resetting or self._cache_invalid or w._live_session is None or not loader.work_quiet
                 or self.result is not None or self.context is not None
                 or loader.retirement_busy or self._request is not None):
             return False
@@ -301,6 +308,11 @@ class GuideRuntime:
         options = {'archive': archive} if archive is not None else {}
         if not background:
             options.update(guide_cache_policy.preview_options(self, session, slots))
+        if self.standard_cache:
+            try:
+                options['cache_profile'] = w._recording_ui._programme_profile()
+            except (AttributeError, RuntimeError, ValueError):
+                options['cache_profile'] = ''
         generation = w._metadata_loader.request(config, start, guide_windows=slots, index_owner=session.incarnation,
             index_ticket=ticket, guide_preset=guide_response_ui.current_preset(w), **options)
         receipt = w._metadata_loader.submitted(generation)
@@ -531,10 +543,64 @@ class GuideRuntime:
         self._attempted = key
         self._needs_prepare = False
 
+    def cancel_cache_work(self):
+        self.cache_resetting = True
+        self.latest_status = None
+        self._request = self._cache_intent = self._scroll_intent = self._rows_intent = None
+        self._fixture = None
+        self.context = None
+        self._needs_prepare = False
+        self._disk_cache.cancel()
+        self.window._metadata_loader.cancel()
+
+    def clear_cache_memory(self):
+        """Release the Guide display and session windows without switching the DVR."""
+        w = self.window
+        loader = w._metadata_loader
+        if loader.busy or self._disk_cache.busy or loader.retirement_busy:
+            return False
+        if self.result is not None:
+            token = loader.offer_retirement(RetirementBundle(result=self.result))
+            if token is not None:
+                self.result = None
+                loader.commit_retirement(token)
+            return False
+        if w._live_session is not None:
+            token = loader.offer_retirement(RetirementBundle(
+                result=self.display, product=w.guide.current_product, events=w.repository.events,
+                cached_events=w._live_session.cached_event_refs(), search=self._search_hold()))
+            if token is None:
+                return False
+            w._live_session.clear_guide()
+            w.guide = GuideController(display_repository(w.repository), deferred=True, strings=w.strings,
+                                      channel_order=w.guide.channel_order)
+            self.display = None
+            w._render_memo.reset()
+            w._clear_search_cache()
+            w._guide_return = w._search_return = None
+            w._intended_anchor = None
+            loader.commit_retirement(token)
+        self._disk_cache = IdleGuideCache(guide_sync=loader.guide_sync)
+        loader.guide_sync.clear()
+        self.guide_size = None
+        self._next_auto_check = self._next_auto_attempt = self._next_edge_attempt = self._next_disk_check = 0.0
+        self._rows_attempt = self._scroll_attempt = self._attempted = None
+        self._scroll_direction = 0
+        self.revision += 1
+        self._needs_prepare = False
+        w._paint_pending = True
+        return True
+
     def poll(self) -> bool:
         """Drain/apply metadata BEFORE arbitration for pure cache preparation."""
         w = self.window
         changed = False
+        if self.cache_resetting:
+            if not self._validation_draining or not self.clear_cache_memory():
+                return False
+            self.cache_resetting = self._validation_draining = False
+            self.error = 'cache_validation_failed'
+            return True
         if self.result is None:
             result = w._metadata_loader.poll()
             if isinstance(result, (IndexedLoadResult, IndexResult)):
@@ -547,6 +613,8 @@ class GuideRuntime:
             result = None
         if self.result is not None:
             changed = self._consume() or changed
+        if self.cache_resetting:
+            return changed
         # A native view can change through several menu/helper paths. Detect it
         # here as well as explicit collection callbacks; never cancel current HTTP.
         if self.context is not None and not self._same_context(self.context, allow_preview_route=True):
@@ -571,6 +639,11 @@ class GuideRuntime:
         result, context = self.result, self.context
         if result is None:
             return False
+        if isinstance(result, IndexedLoadResult) and result.index_error == 'cache_validation_failed':
+            if context is not None and w._metadata_loader.owns_result(result, context.receipt):
+                self.cancel_cache_work()
+                self._cache_invalid = self._validation_draining = True
+                return True
         # Watch keeps its Guide selection until handoff or cancellation.
         if context is not None and w.view == 'Guide' and w._playback_ui.live_pending:
             return False
@@ -792,6 +865,7 @@ class GuideRuntime:
             self.context.repository = w.repository
             self.context.session = self._session()
         self.display = result
+        self._cache_invalid = False
         self.result = self.context = None
         self._fixture = None
         self.error = None
@@ -804,6 +878,7 @@ class GuideRuntime:
 
     def mode(self, kind: str, config: DevelopmentConfig | None = None) -> None:
         self.latest_status = None
+        self._cache_invalid = False
         if kind not in ('live', 'no_connection', 'normal', 'stress'):
             raise ValueError('Unknown fixed guide mode')
         if kind in ('normal', 'stress') and not (self.window.transient_demo_mode is True

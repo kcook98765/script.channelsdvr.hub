@@ -753,6 +753,16 @@ class LiveDataSession:
                 return self.guide_origin is not None
         return False
 
+    def clear_guide(self) -> None:
+        """Release listing authority under the caller's worker retirement hold."""
+        self._windows.clear()
+        self._horizon = None
+        self._loading = False
+        self._guide_watch_catalog = None
+        self._repository.events = ()
+        self.summaries.pop('events', None)
+        self.artwork = ArtInventory()
+
     def detach_event_refs(self) -> None:
         """Only under a worker hold from cached_event_refs; owner transfers refs."""
         self.close()

@@ -2,8 +2,8 @@
 from hashlib import sha256
 import json
 
-# A tagged observation is invisible to older preview readers. They can still
-# prune or replace it through the unchanged blocks/attempts foreign keys.
+# Negative observations identify normalized exact slots. Positive observations
+# still represent broad blocks or exact slots with no programme rows.
 OBSERVED = 'CASE WHEN b.observed < 0 THEN -1 - b.observed ELSE b.observed END'
 
 _SCHEMA = (

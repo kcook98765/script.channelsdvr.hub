@@ -49,7 +49,7 @@ For another manual update, repeat with the newer add-on ZIP.
 - Large saved Guides load the channels around the current viewport. Search still includes offscreen saved listings within the requested Guide window.
 - Saved half-hours reuse programme metadata. An incomplete refresh keeps the previous completed observation within its normal freshness window.
 - Connection status shows verified saved coverage and a separate estimate based on recent listings and available storage. The estimate can change as programme density and disk space change.
-- A downgrade to an older add-on reads legacy or restored slots. Older add-ons treat normalized exact slots as cache misses. Keep a disposable profile backup if you need its prior cache for testing.
+- Incompatible or damaged cache files are cleared and rebuilt on use. Current-format caches persist across ordinary restarts. **Settings → Maintenance** offers **Clear Guide Cache** and **Clear All Hub Caches**. Both keep your connection, favourites and playback settings.
 
 ## What's new in 0.4.10 Alpha
 

@@ -117,6 +117,8 @@ class WindowXML:
 
 class NavigationTests(unittest.TestCase):
     def setUp(self):
+        self.profile = TemporaryDirectory()
+        self.addCleanup(self.profile.cleanup)
         self.front = 10000
         self.native_dialog = 9999  # Omega WINDOW_INVALID: no active modal.
         self.dialog = SimpleNamespace(select=Mock(return_value=-1), textviewer=Mock(), ok=Mock(), notification=Mock(),
@@ -126,7 +128,7 @@ class NavigationTests(unittest.TestCase):
                                    getCurrentWindowDialogId=lambda: self.native_dialog,
                                    ACTION_MOUSE_LEFT_CLICK=100, ACTION_SELECT_ITEM=7, ACTION_STOP=13,
                                    DLG_YESNO_NO_BTN=10)
-        fakes = patch.dict(sys.modules, {'xbmc': SimpleNamespace(), 'xbmcgui': self.gui, 'xbmcvfs': SimpleNamespace()})
+        fakes = patch.dict(sys.modules, {'xbmc': SimpleNamespace(), 'xbmcgui': self.gui, 'xbmcvfs': SimpleNamespace(translatePath=lambda path: path)})
         fakes.start()
         self.addCleanup(fakes.stop)
         # Isolate the adapter's SDK base class from the separate Dashboard fakes.
@@ -332,7 +334,7 @@ class NavigationTests(unittest.TestCase):
         for legacy, target in (('Scheduled', 'DVR'), ('unknown', 'Dashboard'), ('', 'Dashboard')):
             self.assertEqual(launch_view(legacy), target)
         launch = Mock()
-        addon = SimpleNamespace(getAddonInfo=lambda _: str(ADDON))
+        addon = SimpleNamespace(getAddonInfo=lambda key: self.profile.name if key == 'profile' else str(ADDON))
         fake_entry = SimpleNamespace(open_window=launch)
         with patch.dict(sys.modules, {'xbmcaddon': SimpleNamespace(Addon=lambda addon_id: addon),
                                      'channels_dvr.kodi_ui': fake_entry}), patch.object(sys, 'path', sys.path.copy()):
@@ -344,7 +346,7 @@ class NavigationTests(unittest.TestCase):
                 launch.assert_called_with(str(ADDON), addon, start_view=view)
 
     def test_settings_entry_runs_owner_loop_and_restores_back_landings(self):
-        addon = SimpleNamespace(getAddonInfo=lambda _: str(ADDON), getSettingString=lambda _: '',
+        addon = SimpleNamespace(getAddonInfo=lambda key: self.profile.name if key == 'profile' else str(ADDON), getSettingString=lambda _: '',
                                getSettingBool=lambda _: False)
         opened = []
         inputs = iter(('launch', 'settings', 'move', 'enter', 'group', 'enter', 'group', 'dashboard', 'exit'))
@@ -398,7 +400,7 @@ class NavigationTests(unittest.TestCase):
         from test_metadata_repository import FakeClient, file_row, guide, page
 
         config = DevelopmentConfig.from_address('192.0.2.10')
-        addon = SimpleNamespace(getAddonInfo=lambda _: str(ADDON),
+        addon = SimpleNamespace(getAddonInfo=lambda key: self.profile.name if key == 'profile' else str(ADDON),
                                getSettingString=lambda key: config.origin if key == 'server_origin' else '',
                                getSettingBool=lambda key: key == 'development_metadata_enabled')
         case = self
@@ -467,7 +469,7 @@ class NavigationTests(unittest.TestCase):
 
         config = DevelopmentConfig.from_address('192.0.2.10')
         client = FillFixture(config.namespace)
-        addon = SimpleNamespace(getAddonInfo=lambda _: str(ADDON),
+        addon = SimpleNamespace(getAddonInfo=lambda key: self.profile.name if key == 'profile' else str(ADDON),
                                getSettingString=lambda key: config.origin if key == 'server_origin' else '',
                                getSettingBool=lambda key: key in ('development_metadata_enabled',
                                                                  'dvr_allow_record_create'))
@@ -958,7 +960,7 @@ class NavigationTests(unittest.TestCase):
         del guide_rows, channels
 
         stored = {'server_origin': config.origin, 'guide_refresh_hours': '0'}
-        addon = SimpleNamespace(getAddonInfo=lambda _: str(ADDON),
+        addon = SimpleNamespace(getAddonInfo=lambda key: self.profile.name if key == 'profile' else str(ADDON),
                                getSettingString=lambda key: stored.get(key, ''),
                                getSettingBool=lambda key: key == 'development_metadata_enabled',
                                openSettings=Mock())
@@ -1131,7 +1133,7 @@ class NavigationTests(unittest.TestCase):
             w._addon.getSettingString = lambda name: prefs.get(name, '')
             w._addon.getSettingBool = lambda name: name == 'development_metadata_enabled' and enabled
             w._hub_session._worker = worker
-            w._recording_ui._programme_profile = lambda: str(ADDON if profile is None else profile)
+            w._recording_ui._programme_profile = lambda: str(self.profile.name if profile is None else profile)
             w.utc_now = lambda: now + 60
             w._dvr.poll = Mock(return_value=False)
             w._dashboard_ui.poll = Mock(return_value=False)
@@ -3428,6 +3430,60 @@ class NavigationTests(unittest.TestCase):
         self.action(NAV_BACK)
         self.assertEqual((w._route, w.getFocusId()), (Route('Dashboard'), 205))
         self.assertTrue(all(icon.properties['setVisible'] == (False,) for icon in w._settings_icons.values()))
+
+    def test_cache_maintenance_uses_settings_confirmation_and_drains_before_disposal(self):
+        from channels_dvr.cache_lifecycle import GUIDE, RECORDINGS, RESET_ALL, RESET_GUIDE
+        from channels_dvr.guide_disk_cache import GuideDiskCache
+        from channels_dvr.recording_search_store import open_store
+
+        w = self.w
+        profile = Path(self.profile.name)
+        protected = {name: profile / name for name in ('settings.xml', 'favourites.xml', 'guide-sync-report.txt')}
+        for name, path in protected.items():
+            path.write_bytes(name.encode())
+        w._recording_ui._programme_profile = lambda: self.profile.name
+        guide = GuideDiskCache(self.profile.name)
+        guide.publish_block('a' * 64, 1799992800, (), 1799992800)
+        with open_store(self.profile.name):
+            pass
+        before = (profile / GUIDE).read_bytes(), (profile / RECORDINGS).read_bytes()
+
+        self.settings_group('maintenance')
+        self.assertEqual({row.label for row in w._rows() if row.id.startswith('cache.')},
+                         {'Clear Guide Cache', 'Clear All Hub Caches'})
+        w._playback_ui.cancel = Mock()
+        for code in ('cache.clear_guide', 'cache.clear_all'):
+            self.click(self.hits('row')[(code,)])
+            self.assertEqual(self.dialog.yesno.call_args.kwargs['defaultbutton'], self.gui.DLG_YESNO_NO_BTN)
+            self.assertEqual(((profile / GUIDE).read_bytes(), (profile / RECORDINGS).read_bytes()), before)
+        self.assertFalse((profile / RESET_GUIDE).exists() or (profile / RESET_ALL).exists())
+
+        self.dialog.yesno.return_value = True
+        w._guide_runtime._disk_cache = SimpleNamespace(busy=True, cancel=Mock())
+        self.click(self.hits('row')[('cache.clear_guide',)])
+        self.assertTrue((profile / RESET_GUIDE).exists())
+        self.assertEqual((profile / GUIDE).read_bytes(), before[0])
+        w._guide_runtime._disk_cache.cancel.assert_called()
+        w._guide_runtime._disk_cache.busy = False
+
+        def drained():
+            deadline = monotonic() + 2
+            while w._cache_maintenance._task is not None and monotonic() < deadline:
+                w.process_pending()
+                sleep(.01)
+            self.assertIsNone(w._cache_maintenance._task)
+
+        drained()
+        self.assertFalse((profile / GUIDE).exists())
+        self.assertEqual((profile / RECORDINGS).read_bytes(), before[1])
+        self.assertFalse((profile / RESET_GUIDE).exists())
+        guide.publish_block('a' * 64, 1799992800, (), 1799992800)
+        self.click(self.hits('row')[('cache.clear_all',)])
+        drained()
+        self.assertFalse(any((profile / name).exists() for name in (GUIDE, RECORDINGS, RESET_ALL)))
+        w._playback_ui.cancel.assert_not_called()
+        self.assertEqual({name: path.read_bytes() for name, path in protected.items()},
+                         {name: name.encode() for name in protected})
 
     def test_live_inputstream_setup_requires_an_explicit_current_choice(self):
         def report(status):

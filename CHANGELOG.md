@@ -6,6 +6,7 @@
 - Reuse programme metadata across saved half-hours and preserve completed listings when a later refresh fails. A storage-constrained background fill waits for writable capacity before fetching again.
 - Show verified saved half-hours and an estimated capacity based on recent writes. A listing can remain browseable when its delivery proof exceeds the cache limit.
 - Saved Guide entries are browse-only. Watch verifies the selected channel and source, and recording requires fresh provider verification.
+- Add confirmed **Clear Guide Cache** and **Clear All Hub Caches** actions. Upgrades rebuild incompatible caches and keep Hub settings and favourites.
 
 ## 0.4.11 Alpha
 

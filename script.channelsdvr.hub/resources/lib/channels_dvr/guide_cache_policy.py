@@ -56,7 +56,8 @@ def accepts_preview(runtime, context, source):
 def archive_source(runtime, config, *, cold=False):
     w=runtime.window
     session=getattr(w,'_live_session',None)
-    if not runtime.standard_cache or config is None or session is None:
+    if (not runtime.standard_cache or config is None or session is None
+            or runtime.cache_resetting or runtime._cache_invalid):
         return None
     version = getattr(session, 'actual_version', None)
     channels = w.repository.channels if version is not None else ()

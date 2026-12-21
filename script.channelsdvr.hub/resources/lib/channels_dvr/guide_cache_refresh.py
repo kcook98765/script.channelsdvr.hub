@@ -214,6 +214,7 @@ class IdleGuideCache:
                 if not profile:
                     raise ValueError('invalid profile')
                 cache = GuideDiskCache(profile, days, storage_mode=storage_mode)
+                check()
                 client = (self._factory(config) if self._factory else
                           _default_client(config, guide_preset=guide_preset, check=check))
                 progress = size = None

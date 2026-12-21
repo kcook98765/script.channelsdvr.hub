@@ -7,6 +7,7 @@ from pathlib import Path
 import json
 from unicodedata import normalize
 
+from . import cache_lifecycle as lifecycle
 from .artwork import event_key
 from .artwork_refs import cache_poster_reference
 from .guide_limits import COMPACT_SLOTS, DAY_BATCH as BLOCK, DAY_SECONDS, SLOT
@@ -36,6 +37,7 @@ MAX_DELIVERY_BYTES = 512 * 1024
 # bytes per page record and a header plus alignment at every spill, using
 # SQLite's maximum pager sector size without assuming the host VFS defaults.
 _JOURNAL_HEADER = 2 * 65536
+_FORMAT_TAG = 0x48475501
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS blocks(
  start INTEGER PRIMARY KEY, observed INTEGER NOT NULL, scope TEXT NOT NULL
@@ -65,15 +67,7 @@ CREATE INDEX IF NOT EXISTS guide_airings_window
  ON airings(source,channel,start,stop,block);
 """
 
-# Additive storage for exact slots only. Older readers see the bounded base
-# rows without delivery proof. Deleting their parent block removes both parts.
-_EXTRA_ROWS = """CREATE TABLE IF NOT EXISTS guide_slot_extra (
- block INTEGER NOT NULL REFERENCES blocks(start) ON DELETE CASCADE,
- source TEXT NOT NULL, channel TEXT NOT NULL, program TEXT NOT NULL,
- start INTEGER NOT NULL, stop INTEGER NOT NULL, title TEXT NOT NULL,
- synopsis TEXT NOT NULL, search_key TEXT NOT NULL, feed_position INTEGER NOT NULL,
- poster TEXT NOT NULL, PRIMARY KEY(block,source,channel,program,start)
-) WITHOUT ROWID"""
+# Expanded slots keep delivery proof in the same parent transaction.
 _EXTRA_DELIVERY = """CREATE TABLE IF NOT EXISTS guide_slot_delivery (
  block INTEGER NOT NULL REFERENCES blocks(start) ON DELETE CASCADE,
  start INTEGER NOT NULL, stop INTEGER NOT NULL, rows TEXT NOT NULL,
@@ -81,8 +75,12 @@ _EXTRA_DELIVERY = """CREATE TABLE IF NOT EXISTS guide_slot_delivery (
 ) WITHOUT ROWID"""
 
 
-def _has_extra(db):
-    return db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='guide_slot_extra'").fetchone()
+_BASE = tuple(SCHEMA.strip().rstrip(';').split(';'))
+
+
+def _schema():
+    from .guide_fill_store import _ATTEMPTS, _RETAINED_COMPLETE, _RUNS
+    return (*_BASE, *programmes._SCHEMA, _EXTRA_DELIVERY, _ATTEMPTS, _RUNS, _RETAINED_COMPLETE)
 
 
 def _fold(value):
@@ -112,10 +110,6 @@ def _scope(scope):
         raise ValueError('invalid cache scope')
 
 
-def _has_feed_position(db):
-    return any(row[1] == 'feed_position' for row in db.execute('PRAGMA table_info(airings)'))
-
-
 _PAGE_BOUNDS = ' WHERE a.block=? AND a.start<? AND a.stop>?'
 
 
@@ -128,7 +122,7 @@ class GuideDiskCache:
     """Worker-only. One short transaction per complete, verified block."""
     def __init__(self, profile, days=MAX_DAYS, *, storage_mode='auto'):
         self.days = guide_days(days)
-        self.path = Path(normalize_profile(profile)) / 'guide-preview-v1.sqlite3'
+        self.path = Path(normalize_profile(profile)) / lifecycle.GUIDE
         self.storage_mode = storage.storage_mode(storage_mode)
 
     def _page_info(self, files):
@@ -190,6 +184,7 @@ class GuideDiskCache:
         return budget
 
     def require_storage(self):
+        self.validate()
         budget = self.storage_status()
         if budget.reason:
             raise storage.StoragePaused(budget.reason)
@@ -204,23 +199,37 @@ class GuideDiskCache:
                     else code == getattr(sqlite3, 'SQLITE_READONLY_ROLLBACK', 776))
         return readonly and self.path.with_name(self.path.name + '-journal').is_file()
 
+    def validate(self):
+        """Gate Guide network work on a validated cache or a safe cache miss."""
+        with self._open():
+            pass
+
+    def _recover(self):
+        # Keep SQLite's healthy hot-journal recovery under the existing
+        # writer's physical limits. It must finish before validation resumes.
+        try:
+            with self._write(storage.footprint(self.path)):
+                pass
+        except Exception as error:
+            if isinstance(error, (OSError, ValueError, sqlite3.Error)):
+                raise lifecycle.CacheBlocked() from None
+            raise
+
     @contextmanager
     def _open(self, write=False, *, observe_capacity=False):
-        p = self.path
-        if sqlite3 is None:
-            raise ValueError('guide cache unavailable')
-        files = storage.footprint(p)
-        if write:
-            with self._write(files, observe_capacity=observe_capacity) as db:
-                yield db
-            return
-        if not files.main:
-            yield None
-            return
-        with self._connect('ro') as db:
-            db.execute('PRAGMA query_only=ON')
-            db.execute('BEGIN')
-            yield db
+        with lifecycle.access(self.path, _FORMAT_TAG, lifecycle.definitions(_schema()), write=write,
+                              recover=self._recover) as exists:
+            if write:
+                files = storage.footprint(self.path)
+                with self._write(files, initialize=not exists, observe_capacity=observe_capacity) as db:
+                    yield db
+            elif not exists:
+                yield None
+            else:
+                with self._connect('ro') as db:
+                    db.execute('PRAGMA query_only=ON')
+                    db.execute('BEGIN')
+                    yield db
 
     @contextmanager
     def _connect(self, mode):
@@ -231,7 +240,7 @@ class GuideDiskCache:
             yield db
 
     @contextmanager
-    def _write(self, files, *, observe_capacity=False):
+    def _write(self, files, *, initialize=False, observe_capacity=False):
         budget = space = None
         headroom = None
         retry_free = None
@@ -265,15 +274,10 @@ class GuideDiskCache:
                 limit = db.execute('PRAGMA main.max_page_count=%d' % (budget.target // size)).fetchone()[0]
                 if limit <= pages:
                     raise storage.StoragePaused('target')
-                # A normal legacy DB already has the window index. Avoid an
-                # unbudgeted rebuild of an existing database inside schema setup.
-                if (db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='airings'").fetchone()
-                        and not db.execute("SELECT 1 FROM sqlite_master WHERE type='index' "
-                                           "AND name='guide_airings_window'").fetchone()
-                        and db.execute('SELECT 1 FROM airings LIMIT 1').fetchone()):
-                    raise storage.StoragePaused('unavailable')
-                for statement in SCHEMA.strip().rstrip(';').split(';'):
-                    db.execute(statement)
+                if initialize:
+                    for statement in _schema():
+                        db.execute(statement)
+                    db.execute('PRAGMA user_version=%d' % _FORMAT_TAG)
                 yield db
                 # The OS can consume space while the worker prepares or writes.
                 # Check again before SQLite flushes the remaining dirty pages.
@@ -408,8 +412,6 @@ class GuideDiskCache:
             writer = GuideDiskCache._programme_slot(db, block, scope, now)
             writer.insert_rows(0, GuideDiskCache._programme_rows(rows, posters))
         else:
-            if not _has_feed_position(db):
-                db.execute('ALTER TABLE airings ADD COLUMN feed_position INTEGER')
             db.execute('DELETE FROM blocks WHERE start=?', (block,))
             db.execute('INSERT INTO blocks VALUES (?,?,?)', (block, now, scope))
             db.executemany('INSERT INTO airings VALUES (?,?,?,?,?,?,?,?,?,?)',
@@ -437,16 +439,13 @@ class GuideDiskCache:
                                   ' WHERE block=?', (segment,))
             return
         yield from db.execute('SELECT DISTINCT source,channel FROM airings WHERE block=?', (segment,))
-        if _has_extra(db):
-            yield from db.execute('SELECT DISTINCT source,channel FROM guide_slot_extra WHERE block=?',
-                                  (segment,))
 
     @staticmethod
     def slot_has_active_rows(db, segment, now):
         if programmes.tagged(db, segment):
             tables = (programmes.ROWS,)
         else:
-            tables = ('airings', 'guide_slot_extra') if _has_extra(db) else ('airings',)
+            tables = ('airings',)
         return any(db.execute('SELECT 1 FROM ' + table + ' WHERE block=? AND stop>? LIMIT 1',
                               (segment, now)).fetchone() for table in tables)
 
@@ -474,89 +473,6 @@ class GuideDiskCache:
         db.executemany('INSERT INTO guide_slot_delivery VALUES (?,?,?,?)',
                        ((block, *row) for row in observations))
         check()
-
-    def transcode_slot(self, scope, start, now, check=lambda: None, *, restore_flat=False):
-        """Convert one saved exact slot, preserving its observation and receipts.
-
-        Explicit worker maintenance only. The same write budget applies in
-        both directions. Closing or cancelling rolls back the complete slot.
-        """
-        from .guide_fill_store import saved_slots
-
-        _scope(scope)
-        first = now-now%SLOT
-        if type(start) is not int or start % SLOT or not first <= start < browse_until(now, self.days):
-            raise ValueError('out-of-window Guide slot')
-        check()
-        with self._open() as db:
-            saved = () if db is None else saved_slots(db, scope, start, start+SLOT, now)
-            if not saved or programmes.tagged(db, saved[0][1]) != restore_flat:
-                return False
-        with self._open(write=True) as db:
-            check()
-            if saved_slots(db, scope, start, start+SLOT, now) != saved:
-                return False
-            block = saved[0][1]
-            if programmes.tagged(db, block) != restore_flat:
-                return False
-            observed = db.execute('SELECT observed FROM blocks WHERE start=?', (block,)).fetchone()[0]
-            if restore_flat:
-                self._restore_flat_slot(db, block, check)
-            elif not self._normalize_flat_slot(db, block, scope, check):
-                return False
-            db.execute('UPDATE blocks SET observed=? WHERE start=?', (-1-observed, block))
-            check()
-        return True
-
-    @staticmethod
-    def _normalize_flat_slot(db, block, scope, check):
-        columns = 'a.source,a.channel,a.program,a.start,a.stop,a.title,a.synopsis,a.search_key'
-        art_join = (' LEFT JOIN airing_art AS i ON i.block=a.block AND i.source=a.source '
-                    ' AND i.channel=a.channel AND i.program=a.program AND i.start=a.start')
-        position = 'a.feed_position' if _has_feed_position(db) else 'NULL'
-        base = 'SELECT ' + columns + ',' + position + ",coalesce(i.poster,''),'' FROM airings AS a" + art_join
-        extra = "SELECT " + columns + ",a.feed_position,a.poster,'' FROM guide_slot_extra AS a"
-        writer = None
-        for part, (table, select) in enumerate((('airings', base), ('guide_slot_extra', extra))):
-            if part and not _has_extra(db):
-                break
-            rows = db.execute(select + ' WHERE a.block=? LIMIT ?', (block, MAX_ROWS + 1)).fetchall()
-            if len(rows) > MAX_ROWS:
-                raise ValueError('cached slot part exceeded row budget')
-            if not rows:
-                continue
-            check()
-            if writer is None:
-                programmes.initialize(db)
-                writer = programmes.SlotWriter(db, block, scope)
-            db.execute('DELETE FROM ' + table + ' WHERE block=?', (block,))
-            writer.insert_rows(part, rows)
-        return writer is not None
-
-    @staticmethod
-    def _restore_flat_slot(db, block, check):
-        if not _has_feed_position(db):
-            db.execute('ALTER TABLE airings ADD COLUMN feed_position INTEGER')
-        for part in (0, 1):
-            rows = db.execute('SELECT a.source,a.channel,a.program,a.start,a.stop,p.title,p.synopsis,'
-                              'p.search_key,a.feed_position,p.poster FROM ' + programmes.ROWS
-                              + ' AS a' + programmes.JOIN + ' WHERE a.block=? AND a.part=? LIMIT ?',
-                              (block, part, MAX_ROWS + 1)).fetchall()
-            if len(rows) > MAX_ROWS:
-                raise ValueError('cached slot part exceeded row budget')
-            if not rows:
-                continue
-            check()
-            db.execute('DELETE FROM ' + programmes.ROWS + ' WHERE block=? AND part=?', (block, part))
-            if part:
-                db.execute(_EXTRA_ROWS)
-                db.executemany('INSERT INTO guide_slot_extra VALUES (?,?,?,?,?,?,?,?,?,?,?)',
-                               ((block, *row) for row in rows))
-            else:
-                db.executemany('INSERT INTO airings VALUES (?,?,?,?,?,?,?,?,?,?)',
-                               ((block, *row[:-1]) for row in rows))
-                db.executemany('INSERT INTO airing_art VALUES (?,?,?,?,?,?)',
-                               ((block, *row[:4], row[-1]) for row in rows if row[-1]))
 
     def coverage(self, scope, now):
         _scope(scope)
@@ -635,9 +551,8 @@ class GuideDiskCache:
                 "SELECT 1 FROM sqlite_master WHERE type='table' AND name='airing_art'").fetchone()
             base_fields = 'a.source,a.channel,a.program,a.start,a.stop,a.title,a.synopsis'
             fields = base_fields
-            order = ('a.feed_position, ' if _has_feed_position(db) else '') + 'a.source,a.channel,a.program,a.start'
+            order = 'a.feed_position, a.source,a.channel,a.program,a.start'
             extra_order = 'a.feed_position, a.source,a.channel,a.program,a.start'
-            has_extra = (fill_slots or complete_slot) and _has_extra(db)
             has_delivery = delivery is not None and db.execute(
                 "SELECT 1 FROM sqlite_master WHERE type='table' AND name='guide_delivery'").fetchone()
             join = ''
@@ -687,15 +602,11 @@ class GuideDiskCache:
                     parts = [(programmes.ROWS, columns, programmes.JOIN, extra_order, where + ' AND a.part=?',
                               (*bounds, part)) for part in range(2 if expanded else 1)]
                 else:
-                    expanded = has_extra and b < 0 and db.execute(
-                        'SELECT 1 FROM guide_slot_extra WHERE block=? LIMIT 1', (b,)).fetchone()
+                    expanded = False
                     if include_art and not has_art:
                         fields = base_fields + ",''"
                     unknown = ',NULL' if revision_facts is None else ',NULL,NULL,NULL'
                     parts = [('airings', fields + unknown, join, order, where, bounds)]
-                    if expanded:
-                        extra_fields = base_fields + (',substr(a.poster,1,513)' if include_art else '')
-                        parts.append(('guide_slot_extra', extra_fields + unknown, '', extra_order, where, bounds))
                 if fill_slots and viewport_keys is not None:
                     # Keep the same time horizon at every vertical offset.
                     # Count the full slot only when the stored part ceilings
@@ -829,14 +740,12 @@ class GuideDiskCache:
             # when a common title or synopsis matches across the whole archive.
             keep = limit + 1 if same is None else 201
             matches = {}
-            extra = fill_slots and _has_extra(db)
             for (block,) in blocks:
                 if programmes.tagged(db, block):
                     parts = [(programmes.ROWS + ' AS a' + programmes.JOIN, 'p', ' AND a.part=?', (part,))
                              for part in (0, 1)]
                 else:
-                    tables = ('airings', 'guide_slot_extra') if extra and block < 0 else ('airings',)
-                    parts = [(table + ' AS a', 'a', '', ()) for table in tables]
+                    parts = [('airings AS a', 'a', '', ())]
                 for table, meta, part_filter, part in parts:
                     for row in db.execute(
                             'SELECT a.source,a.channel,a.program,a.start,a.stop,' + meta + '.title FROM ' + table +

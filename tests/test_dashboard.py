@@ -92,6 +92,7 @@ class Window:
         self._closed = False
         self._development_blocked = None
         self._development_config = CONFIG
+        self._cache_maintenance = SimpleNamespace(poll=Mock())
         self._guide_runtime = SimpleNamespace(_mode=None, incarnation=object(), latest_status=None,
                                              source_filter_missing=False, note_input=lambda: None, automatic_refresh=lambda: None)
         self._live_session = SimpleNamespace(_generation=1, actual_version=VERSION,

@@ -7,6 +7,7 @@ from .guide_screen import choose_group, choose_source, choose_time
 from .guide_episode_link import open_episodes, open_series_info
 from .guide_archive_ui import archive_binding, show_saved_guide
 from .guide_programme_ui import info_label, open_library, show_other_times
+from .cache_maintenance_ui import ACTIONS as CACHE_ACTIONS
 from .ui_menu import CONNECTION, DEVELOPER, SETTINGS, SETTINGS_GROUPS, SETTINGS_TOOLS, command, select
 from .dvr_write_controls import RECORD_CREATE
 from .ui_modal import ModalGui, dialog_for, modal_call, modal_input
@@ -333,7 +334,9 @@ def execute_command(w, gui, selected, *, origin=100, via_button=False):
     if (w.view == 'Recordings' and selected in ('selection.open', 'selection.activate')
             and ui_recordings.open_folder(w)):
         return True
-    w._playback_ui.cancel()
+    settings_tile = w.view == 'Settings' and selected in ('selection.activate', 'selection.open', 'selection.info')
+    if not settings_tile and selected not in CACHE_ACTIONS:
+        w._playback_ui.cancel()
     if selected in ('window.actions', 'guide.more', 'guide.context'):
         main_menu(w, gui, origin, context=selected == 'guide.context')
         return True
@@ -422,6 +425,8 @@ def _execute_workflow(w, gui, selected, origin):
         body = '\n\n'.join(filter(None, (status_text(w), diagnostic(w), read_details(w), w._artwork_ui.diagnostic_text(),
                                          w._playback_ui.diagnostic_text())))
         dialog_for(w, gui).textviewer(w.t('connection_diagnostics'), body)
+    elif selected in CACHE_ACTIONS:
+        w._cache_maintenance.confirm(selected)
     elif selected == 'settings.preferences':
         settings(w)
     elif selected in ('playback.timeshift_setup', 'playback.adaptive_setup'):

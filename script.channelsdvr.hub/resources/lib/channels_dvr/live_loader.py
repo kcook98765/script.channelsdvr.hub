@@ -20,6 +20,8 @@ from .metadata_http import (ChannelsMetadataClient, GuideSizeRejection, Metadata
 from .metadata_repository import DevelopmentSnapshot, MetadataClient, load_metadata
 from .listing_read_result import _cold_preview_events, _read_details
 from .guide_limits import COMPACT_SLOTS, DEFAULT_RESPONSE_PRESET, RESPONSE_LIMITS, response_preset, valid_slots
+from .cache_lifecycle import CacheBlocked
+from .guide_disk_cache import GuideDiskCache
 from .guide_sync_report import GuideSyncHistory, elapsed_ms
 from .guide_archive_page import (COMPACT_ARCHIVE_MIN_CHANNELS, ArchiveSource,
                                  CompactPreviewConflict, CompactPreviewMemo,
@@ -121,6 +123,7 @@ class _Intent:
     guide_preset: str = DEFAULT_RESPONSE_PRESET
     allow_cold_preview: bool = False
     preview_profile: str | None = field(default=None, repr=False)
+    cache_profile: str | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True, eq=False, slots=True)
@@ -320,7 +323,7 @@ class MetadataLoader:
                 guide_windows: int = 4, *, index_owner: object | None = None,
                 index_ticket: object | None = None, archive: ArchiveSource | None = None,
                 guide_preset: str = DEFAULT_RESPONSE_PRESET, allow_cold_preview: bool = False,
-                preview_profile: str | None = None) -> int:
+                preview_profile: str | None = None, cache_profile: str | None = None) -> int:
         # Validate/copy before touching tokens, pending work or the result slot.
         if (type(config) is not DevelopmentConfig or type(time_s) is not int
                 or time_s < 0 or not valid_slots(guide_windows)
@@ -328,6 +331,7 @@ class MetadataLoader:
                 or type(allow_cold_preview) is not bool
                 or allow_cold_preview and (index_owner is None or guide_windows != COMPACT_SLOTS)
                 or preview_profile is not None and (type(preview_profile) is not str or not allow_cold_preview)
+                or cache_profile is not None and type(cache_profile) is not str
                 or archive is not None and (type(archive) is not ArchiveSource or index_owner is None)):
             raise MetadataError("invalid_argument") from None
         captured = DevelopmentConfig(config.origin, config.namespace, config.expected_version)
@@ -343,7 +347,7 @@ class MetadataLoader:
                          self._pending.discarded_source if type(self._pending) is _Intent else None)
             self._pending = _Intent(self._generation, captured, time_s, guide_windows,
                                     self._metadata_receipt, discarded, archive, response_preset(guide_preset),
-                                    allow_cold_preview, preview_profile)
+                                    allow_cold_preview, preview_profile, cache_profile)
             self._wake()
             return self._generation
 
@@ -743,6 +747,17 @@ class MetadataLoader:
             make_client = partial(_default_client, guide_preset=intent.guide_preset)
         try:
             self._check(intent.receipt.work_generation)
+            profile = (intent.cache_profile if intent.cache_profile is not None else
+                       intent.archive.profile if intent.archive is not None else intent.preview_profile)
+            if profile is not None:
+                if not profile:
+                    raise CacheBlocked()
+                mode = intent.archive.storage_mode if intent.archive is not None else 'auto'
+                try:
+                    GuideDiskCache(profile, storage_mode=mode).validate()
+                except (OSError, ValueError, StorageError):
+                    raise CacheBlocked() from None
+                self._check(intent.receipt.work_generation)
             if intent.archive is not None:
                 self._progress(intent, 'sync_guide_cache')
                 receipt = intent.receipt
@@ -813,6 +828,11 @@ class MetadataLoader:
                                      progress=lambda *args: self._progress(intent, *args),
                                      guide_attempts=attempts)
             self._check(intent.receipt.work_generation)
+        except CacheBlocked:
+            receipt = intent.receipt
+            return IndexedLoadResult(intent.generation, intent.time_s, intent.guide_windows,
+                None, None, _request_count(client), receipt.work_generation, receipt,
+                index_error='cache_validation_failed')
         except _Cancelled:
             return None
         except _PreparationCancelled:
@@ -858,6 +878,10 @@ class MetadataLoader:
                         events = preferred
                     except _Cancelled:
                         return None
+                    except CacheBlocked:
+                        return IndexedLoadResult(intent.generation, intent.time_s, intent.guide_windows,
+                            None, None, _request_count(client), receipt.work_generation, receipt,
+                            index_error='cache_validation_failed')
                     except (OSError, StorageError, ValueError):
                         pass
                     except Exception as exc:

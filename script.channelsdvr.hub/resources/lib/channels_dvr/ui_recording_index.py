@@ -11,6 +11,12 @@ class RecordingIndexUI:
         self.factory = factory
         self.worker = self.binding = self.query = self.result = None
         self.failed = False
+        self._retired = []
+
+    @property
+    def draining(self):
+        self._retired[:] = [worker for worker in self._retired if getattr(worker, 'running', False)]
+        return bool(self._retired)
 
     def current(self):
         w = self.w
@@ -25,7 +31,8 @@ class RecordingIndexUI:
 
     def applies(self):
         w = self.w
-        return (w.view == 'Search' and w._search_ui.category is SearchCategory.RECORDINGS
+        return (not getattr(getattr(w, '_cache_maintenance', None), 'clearing_recordings', False)
+                and w.view == 'Search' and w._search_ui.category is SearchCategory.RECORDINGS
                 and w._guide_runtime._mode is None and self.current() is not None)
 
     def requested(self):
@@ -104,5 +111,8 @@ class RecordingIndexUI:
     def close(self):
         if self.worker is not None:
             self.worker.close()
+            if getattr(self.worker, 'running', False):
+                self._retired.append(self.worker)
+        _ = self.draining
         self.worker = self.binding = self.query = self.result = None
         self.failed = False

@@ -13,6 +13,7 @@ import uuid  # Python 3.8 may probe uname during UUID import.
 
 ROOT = Path(__file__).resolve().parents[1]
 MODULES = (
+    "test_cache_lifecycle",
     "test_guide_fill",
     "test_kodi_guide_fill_fixture",
     "test_guide_slot_fill",

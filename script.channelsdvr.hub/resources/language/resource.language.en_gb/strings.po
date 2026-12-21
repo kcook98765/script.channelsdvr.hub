@@ -4846,3 +4846,39 @@ msgstr ""
 msgctxt "#31071"
 msgid "Kodi Player settings"
 msgstr ""
+
+msgctxt "#32055"
+msgid "Clear Guide Cache"
+msgstr ""
+
+msgctxt "#32056"
+msgid "Clear All Hub Caches"
+msgstr ""
+
+msgctxt "#32057"
+msgid "Clear saved Guide listings, coverage and sync history? Guide listings will rebuild as you browse."
+msgstr ""
+
+msgctxt "#32058"
+msgid "Clear saved Guide data and the recordings-search index? Guide and recordings search will rebuild from the DVR as you use them."
+msgstr ""
+
+msgctxt "#32059"
+msgid "Stopping cache work and clearing saved data…"
+msgstr ""
+
+msgctxt "#32060"
+msgid "Cache cleared. Saved data will rebuild as you use Hub."
+msgstr ""
+
+msgctxt "#32061"
+msgid "The cache could not be cleared. Close other Hub windows, check storage and try again."
+msgstr ""
+
+msgctxt "#32062"
+msgid "Guide cache could not be validated. Try clearing the Guide cache in Settings → Maintenance."
+msgstr ""
+
+msgctxt "#32063"
+msgid "The Hub profile is unavailable or is already open in another Hub window."
+msgstr ""

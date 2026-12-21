@@ -173,6 +173,11 @@ class GuideSyncHistory:
         with self._lock:
             self._idle.appendleft('\n'.join(lines))
 
+    def clear(self):
+        with self._lock:
+            self._foreground.clear()
+            self._idle.clear()
+
     def text(self):
         parts = ['Guide sync report (redacted, this Hub session)',
                  'Foreground listing batches (newest first)']

@@ -106,6 +106,18 @@ running. This presentation grace allows one second of dispatch jitter and lasts
 at most the read's 25-second budget. Partial/failed results, delayed reads, late
 return to Dashboard and stale statistics with automatic refresh disabled still warn.
 
+## Clear local caches
+
+Open **Settings → Maintenance** and confirm one of these actions.
+
+- **Clear Guide Cache** clears saved listings, coverage and retry state, and this session’s Guide sync history. Hub rebuilds the Guide as you browse and idle sync runs.
+- **Clear All Hub Caches** also clears the whole-library recordings-search index. Hub rebuilds that index when you next use whole-library search.
+
+Both choices preserve the DVR connection, favourites, playback preferences, bookmarks, operation history and exported reports. Scheduling, passes and recordings stay on the DVR.
+
+Hub uses a current-format cache across ordinary restarts. It discards incompatible or damaged cache files on use and rebuilds from the configured DVR. If Kodi closes during a reset, Hub retries the same scope on its next launch. If a cache is busy or cleanup is blocked, close other Hub windows, check storage and retry the same action. When Guide cache validation is blocked, Hub pauses Guide listings requests and withholds recording actions from Guide data until it can validate the cache and verify fresh listings.
+
+
 ## Browsing and playback
 
 - Press **OK** on a Guide listing to expand its actions. Hub focuses **Watch**

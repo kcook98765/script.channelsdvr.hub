@@ -4,10 +4,12 @@ from __future__ import annotations
 from contextlib import closing, contextmanager
 from pathlib import Path
 
+from . import cache_lifecycle as lifecycle
 from .models import Recording
 from .operation_storage import normalize_profile, sqlite3
 
-CACHE_NAME = 'recording-search-v1.sqlite3'
+CACHE_NAME = lifecycle.RECORDINGS
+_FORMAT_TAG = 0x48525301
 MAX_BYTES = 64 * 1024 * 1024
 MAX_ROWS = 50000
 RESULT_LIMIT = 100
@@ -57,27 +59,45 @@ class WriterChanged(Exception):
     """Another local search worker replaced this index stage."""
 
 
+_STATEMENTS = tuple(statement.strip() for statement in SCHEMA.strip().rstrip(';').split(';'))
+_REQUIRED = lifecycle.definitions(s for s in _STATEMENTS if s.startswith('CREATE '))
+
+
+def _connect(path):
+    return closing(sqlite3.connect(path.as_uri() + '?mode=rwc', uri=True, timeout=.1))
+
+
+def _recover(path):
+    try:
+        with _connect(path) as db, db:
+            db.execute('BEGIN IMMEDIATE')
+    except sqlite3.Error:
+        raise lifecycle.CacheBlocked() from None
+
+
 @contextmanager
-def open_store(profile):
+def open_store(profile, check=lambda: None):
     p = Path(normalize_profile(profile)) / CACHE_NAME
-    if (sqlite3 is None or p.parent.is_symlink() or p.is_symlink()
-            or any(p.with_name(p.name + suffix).is_symlink()
-                   for suffix in ('-journal', '-wal', '-shm'))
-            or (p.exists() and (not p.is_file() or p.stat().st_size > MAX_BYTES))):
-        raise IndexUnavailable()
-    p.parent.mkdir(parents=True, exist_ok=True)
-    with closing(sqlite3.connect(p.as_uri() + '?mode=rwc', uri=True, timeout=.1)) as db:
-        db.execute('PRAGMA trusted_schema=OFF')
-        # A bounded database and an on-disk rollback journal, not an unbounded
-        # WAL. Every stage transaction is one small page; publication is atomic.
-        db.execute('PRAGMA journal_mode=DELETE')
-        db.execute('PRAGMA temp_store=MEMORY')
-        page = db.execute('PRAGMA page_size').fetchone()[0]
-        db.execute('PRAGMA max_page_count=%d' % (MAX_BYTES // page))
-        db.executescript(SCHEMA)
-        if db.execute('PRAGMA page_count').fetchone()[0] * page > MAX_BYTES:
+    with lifecycle.access(p, _FORMAT_TAG, _REQUIRED, write=True, recover=lambda: _recover(p), check=check) as exists:
+        if exists and p.stat().st_size > MAX_BYTES:
             raise IndexUnavailable()
-        yield RecordingSearchStore(db)
+        with _connect(p) as db:
+            db.execute('PRAGMA trusted_schema=OFF')
+            # Every stage transaction is one small page. Publication is atomic.
+            if db.execute('PRAGMA journal_mode').fetchone() != ('delete',):
+                raise IndexUnavailable()
+            db.execute('PRAGMA temp_store=MEMORY')
+            page = db.execute('PRAGMA page_size').fetchone()[0]
+            if exists and db.execute('PRAGMA page_count').fetchone()[0] * page > MAX_BYTES:
+                raise IndexUnavailable()
+            db.execute('PRAGMA max_page_count=%d' % (MAX_BYTES // page))
+            if not exists:
+                with db:
+                    db.execute('BEGIN IMMEDIATE')
+                    for statement in _STATEMENTS:
+                        db.execute(statement)
+                    db.execute('PRAGMA user_version=%d' % _FORMAT_TAG)
+            yield RecordingSearchStore(db)
 
 
 class RecordingSearchStore:
