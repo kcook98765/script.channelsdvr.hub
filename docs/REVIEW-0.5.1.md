@@ -1,0 +1,20 @@
+# Channels DVR Hub 0.5.1 Alpha review
+
+The private review candidate follows Kyle's Dec 20 direction for native Guide parity, bounded future rechecks and local 0.5.1 review. Released 0.5.0 remains pinned at `21e48e514ac36dac6dca1d3c95558e0d0e13cf79`. The two cache phases are `b54227b` and `c7c32c7`.
+
+## Guide behavior
+
+- The default Guide builds the visible roster from exact delivered keys, then groups by visible number. Rows can appear or disappear when the time window moves. Explicit empty rows can display a gap. Omitted keys contribute neither a row nor an airing, and an omitted interval in a row that is present elsewhere has no cell target. Where a response is incomplete, the default Guide can show validated positive observations. A failed read or an entirely unproven empty read can retain the prior safe display with its existing age.
+- An airing keeps its original full source key, programme ID and provider start and end. The default grid indexes the visible portions separately. A continuing airing is drawn only in its observed intervals. Exact saved slots take precedence over legacy blocks where delivery is verified. Dense pages use the full bounded channel ledger for membership and load programmes only for the existing requested row area. A legacy block can supply earlier evidence for an interval with no verified exact slot.
+- Explicit Source and By Source continue to use the public catalog and the existing exact routes and protections. Search keeps its provider channel scope and can reveal an exact airing in By Source. The default grouped row still respects catalog ambiguity even when only one of its sources was delivered. Watch retains its independent catalog recheck and exact source review. Saved listings remain browse-only for recording and pass decisions.
+- The cache writer records native subsets as successful observations. Genuine faults keep paced repair and the last good saved data. An enabled refresh setting allows a sparse slot in the current or next three half-hours to be rechecked after an hour, with at least 60 seconds between scheduled checks in the same cache scope. The ordinary far refresh settings, automatic-off setting, storage limit and explicit Refresh still apply. All Guide acquisition in this change uses the all-source path.
+
+## Qualification scope
+
+The offline fixture includes 549 visible catalog keys and 500 Guide rows, including two hidden rows. The default roster contains 498 exact visible keys, grouped into 471 visible numbers. It excludes 51 omitted visible keys, including 24 wholly absent numbers. Adjacent interval tests cover a continuing programme, same-number alternate sources, original airing identity, explicit empty rows, absence of gap hits in omitted intervals, exact-over-legacy reads, and dense roster membership from a partially loaded row area. Clock tests cover late programmes, retries, reopen pacing and interrupted cache clear.
+
+The standalone native probe stages fresh local profiles from the exact checksum-pinned ZIP, verifies installed bytes, and leaves external sources disabled. It exercises stock Kodi version admission, cold and cached Guide navigation, interval and roster changes, Search, recording controls, request counts and the disposable Guide cache confirmation. The probe uses loopback fixtures only. It is separate from the offline checks and has not qualified any physical device.
+
+The sandbox denied a minimal rootless network-namespace probe. The local Docker socket also denied access. On a host with the previously reviewed rootless Piers harness or the pinned local stock images, run the command in the review receipt. The runner checks Piers and Omega first, then Matrix and Nexus. It records pending lanes when the runtime is unavailable. A staging-only run checks the ZIP, byte extraction and disposable settings without starting Kodi.
+
+Fresh native Kodi 19–22 results, end-to-end Watch behavior on a synthetic stream, and Shield performance remain review items. No cross-version native result is inferred from the offline tests. There was no production, Lab, release or catalog activity.

@@ -62,11 +62,11 @@ class Feed:
             return []
         result = []
         for i, row in enumerate(self.lineup):
-            if self.response == 'partial' and i == len(self.lineup)-1:
+            if self.response == 'subset' and i == len(self.lineup)-1:
                 break
             airings = []
             if (self.response in ('dense', 'large')
-                    or self.response in ('sparse', 'partial') and (i+start//SLOT) % 4 == 0):
+                    or self.response in ('sparse', 'subset') and (i+start//SLOT) % 4 == 0):
                 airings.append(dict(ProgramID='program-' + str(i), Title='Test programme',
                                     Time=start, Duration=duration,
                                     Summary='Details for a synthetic listing. ' *
@@ -165,16 +165,17 @@ class CoverageStatusTests(unittest.TestCase):
         self.assertLess(reports[1], reports[0])
 
     def test_hole_known_empty_partial_and_omitted_are_distinct(self):
-        for outcome in ('sparse', 'failed', 'empty', 'omitted', 'partial', 'sparse'):
+        for outcome in ('sparse', 'failed', 'empty', 'omitted', 'subset', 'sparse'):
             saved, _ = self.step(outcome)
         self.assertEqual([receipt[1] for receipt in self.receipts()],
-                         ['listings', 'transport', 'row_gap', 'known_empty', 'partial', 'listings'])
-        self.assertEqual((saved.contiguous, saved.saved, saved.empty, saved.retry), (1, 3, 1, 2))
+                         ['sparse_listings', 'transport', 'row_gap', 'known_empty', 'native_omissions', 'sparse_listings'])
+        self.assertEqual((saved.contiguous, saved.saved, saved.empty, saved.native, saved.retry), (1, 4, 1, 1, 1))
         self.assertIsNone(saved.estimate)
         details = diagnostic(self.w)
         self.assertIn('2 days ahead across all sources', details)
         self.assertIn('1 consecutive half-hours', details)
-        self.assertIn('3 half-hours (1 verified empty) · 93 uncovered', details)
+        self.assertIn('4 half-hours (1 verified empty) · 92 uncovered', details)
+        self.assertIn('Half-hours saved with native Guide omissions · 1', details)
         self.assertIn('Checked without verified coverage · 1 half-hours', details)
         self.assertIn('Capacity estimate waiting for more saved listings', details)
         self.assertIn('Storage mode · 128 MiB', details)
@@ -182,7 +183,7 @@ class CoverageStatusTests(unittest.TestCase):
         calls = tuple(self.feed.calls)
         with patch.object(GuideDiskCache, '_open', side_effect=AssertionError('UI SQLite access')):
             paint_guide_notice(self.w, self.data)
-            self.assertIn('3/96 half-hours · 2 to retry', self.w._label.call_args.args[1])
+            self.assertIn('4/96 half-hours · 1 to retry', self.w._label.call_args.args[1])
             self.settings['show_sync_progress'] = False
             paint_guide_notice(self.w, self.data)
             self.w._label.assert_called_with(114, 'Saved Guide has gaps')
@@ -428,7 +429,7 @@ class CoverageStatusTests(unittest.TestCase):
         store = SlotFillStore(cache, self.scope(), 'refresh', 'standard')
         for index in range(3):
             start = START+index*SLOT
-            with patch.object(store, '_choose', return_value=(start, 0)):
+            with patch.object(store, '_choose', return_value=(start, 0, False)):
                 plan = store.claim(self.now, 1, 'refresh-'+str(index), lambda: None)
             self.assertTrue(store.finish(plan, self.now, 'transport', lambda: None))
             self.now += CADENCE

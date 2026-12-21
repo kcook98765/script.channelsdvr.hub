@@ -133,7 +133,8 @@ def main():
     provenance = {
         'id': ADDON_ID, 'version': version, 'proposed_lanes': list(LANES), 'native_targets': LANES,
         'source_repository': 'https://github.com/kcook98765/script.channelsdvr.hub',
-        'source_commit': source_commit, 'runtime_matches_commit': True,
+        'source_commit': source_commit, 'source_tree': git('rev-parse', source_commit + '^{tree}'),
+        'runtime_matches_commit': True,
         'runtime_files': {n: sha(b) for n, b in sorted(files.items())},
         'package_sha256': digest, 'deterministic_archive': True,
         'toolchain': {'python': platform.python_version(), 'zlib': zlib.ZLIB_RUNTIME_VERSION,

@@ -119,7 +119,7 @@ class SlotFillTests(unittest.TestCase):
         with self.cache._open() as db:
             self.assertTrue(saved_slots(db, self.scope, at, at+SLOT, START+2*CADENCE))
 
-    def test_outdated_writer_or_partial_refresh_preserves_positive_rows(self):
+    def test_outdated_writer_or_empty_reply_preserves_positive_rows(self):
         check = lambda: None
         store = SlotFillStore(self.cache, self.scope, 'window-a', 'standard')
         first = store.claim(START, 0, 'earlier', check)
@@ -148,8 +148,8 @@ class SlotFillTests(unittest.TestCase):
         self.assertEqual(self.receipts()[0][2], 'listings')
         observed = Mock()
         self.assertTrue(store.finish(plan, START+30, 'known_empty', check, encoded=empty, observed_result=observed))
-        observed.assert_called_once_with('coverage_rejected', True)
-        self.assertEqual(self.receipts()[0][2], 'partial')
+        observed.assert_called_once_with('saved_retained', False)
+        self.assertEqual(self.receipts()[0][2], 'empty_reply_retained')
         rows = self.cache.page(self.scope, START, START+SLOT, START+30, fill_slots=True)
         self.assertEqual(rows[0][5], event.title)
 

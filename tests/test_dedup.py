@@ -188,7 +188,7 @@ class ProgrammeTests(unittest.TestCase):
         old = Event('before', self.a, START, START+SLOT, 'Saved')
         self.commit([old])
         store = self.store()
-        with patch.object(store, '_choose', return_value=(START, 0)):
+        with patch.object(store, '_choose', return_value=(START, 0, False)):
             plan = store.claim(START+10, 0, 'failure', noop)
         new = [replace(old, id='new-{}'.format(i), description='x'*3000) for i in range(300)]
         rows = self.cache.encode_rows(START, START+SLOT, new, START+10, noop, revisions=True)

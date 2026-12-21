@@ -716,8 +716,7 @@ class ChannelsWindow(xbmcgui.WindowXML):
     def _select_hit(self, target):
         kind, *key = target
         if kind == 'cell':
-            channel, event_id, start = key
-            return self.view == 'Guide' and self._guide_runtime.ready and self.guide.focus_cell(channel, event_id, start)
+            return self.view == 'Guide' and self._guide_runtime.ready and self.guide.focus_cell(*key)
         if kind != 'row' or self.view not in ('Recordings', 'DVR', 'Search', 'Settings'):
             return False
         if self.view == 'Search':

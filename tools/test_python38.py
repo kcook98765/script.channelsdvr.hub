@@ -15,6 +15,9 @@ LIB = ADDON / 'resources' / 'lib'
 TESTS = (
     'test_guide_fill',
     'test_guide_slot_fill',
+    'test_native_guide_omissions',
+    'test_native_grid',
+    'test_guide_rechecks',
     'test_guide_sync_report',
     'test_navigation.NavigationTests.test_small_cold_guide_report_and_export_with_progress_hidden',
     'test_navigation.NavigationTests.test_small_saved_guide_report_preserves_prior_slot_with_progress_hidden',

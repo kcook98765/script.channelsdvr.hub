@@ -118,6 +118,18 @@ def _page_count(db, table, filters, params):
                       filters + ' LIMIT ?)', (*params, MAX_ROWS + 1)).fetchone()[0]
 
 
+def _delivery_rows(encoded):
+    try:
+        keys = json.loads(encoded)
+    except (ValueError, RecursionError, TypeError):
+        return None
+    if type(keys) is list and all(type(row) is list and len(row) == 4
+                                 and type(row[0]) is str and type(row[1]) is str
+                                 and type(row[2]) is bool and type(row[3]) is bool for row in keys):
+        return keys
+    return None
+
+
 class GuideDiskCache:
     """Worker-only. One short transaction per complete, verified block."""
     def __init__(self, profile, days=MAX_DAYS, *, storage_mode='auto'):
@@ -506,7 +518,8 @@ class GuideDiskCache:
         return tuple(sorted(out.values(), key=lambda row:(row[:2],row[3],row[2])))
 
     def page(self, scope, start, end, now, check=lambda: None, *, include_art=False, delivery=None,
-             fill_slots=False, complete_slot=False, page_end=None, revision_facts=None, viewport_keys=None):
+             fill_slots=False, complete_slot=False, page_end=None, revision_facts=None, viewport_keys=None,
+             native_delivery=None):
         """Load two adjacent legacy blocks or four exact fill slots at most."""
         _scope(scope)
         selection = ''
@@ -534,11 +547,14 @@ class GuideDiskCache:
             raise ValueError('invalid half-hour page')
         if complete_slot and (start % SLOT or end-start != SLOT or fill_slots):
             raise ValueError('invalid complete half-hour page')
+        if native_delivery is not None and not fill_slots:
+            raise ValueError('native page requires exact half-hour bounds')
         out={}
         conflicting = {}
         revisions = {}
         programme_facts = {} if revision_facts is not None else None
         observations = []
+        native_windows = {}
         row_count = 0
         budget_rows = 0
         uncounted = []
@@ -574,6 +590,16 @@ class GuideDiskCache:
             elif fill_slots:
                 from .guide_fill_store import saved_slots
                 segments = saved_slots(db, scope, start, end, now)
+                if native_delivery is not None:
+                    from .guide_fill_store import legacy_slots
+                    exact = dict(segments)
+                    legacy = legacy_slots(db, scope, start, end, now)
+                    verified = dict(saved_slots(db, scope, start, end, now, roster_only=True))
+                    # Read only one observation for each half-hour. A newer
+                    # exact segment supersedes a legacy block for that interval.
+                    segments = tuple((slot, exact[slot] if slot in exact and (slot in verified or slot not in legacy)
+                                      else slot-slot%BLOCK)
+                                     for slot in range(start, end, SLOT) if slot in exact or slot in legacy)
                 if not segments:
                     return None
             else:
@@ -584,7 +610,8 @@ class GuideDiskCache:
                         'SELECT 1 FROM blocks WHERE start=? AND scope=? AND observed BETWEEN ? AND ?',
                         (b,scope,max(0,now-2*DAY_SECONDS),now)).fetchone():
                     return None
-                bounds = (b, end, start)
+                native_stop = min(end, slot+SLOT) if native_delivery is not None else end
+                bounds = (b, native_stop, slot if native_delivery is not None else start)
                 where = _PAGE_BOUNDS
                 normalized = (fill_slots or complete_slot) and programmes.tagged(db, b)
                 if normalized:
@@ -630,6 +657,8 @@ class GuideDiskCache:
                             raise ValueError('cached page exceeded row budget')
                         visible_end = slot
                         break
+                if native_delivery is not None:
+                    native_windows[slot] = native_stop, b >= 0 or verified.get(slot) == b, set(), []
                 for table, columns, art_join, ordering, filters, params in parts if viewport_keys != () else ():
                     # Seek the exact keys within the current segment and part.
                     index = ' INDEXED BY sqlite_autoindex_' + table + '_1' if match else ''
@@ -649,6 +678,8 @@ class GuideDiskCache:
                             raise ValueError('cached page part exceeded row budget')
                         row_count += 1
                         key = row[:4]
+                        if native_delivery is not None:
+                            native_windows[slot][2].add(key)
                         if fill_slots:
                             if key in conflicting:
                                 conflicting[key] = max(conflicting[key], row[4])
@@ -665,24 +696,34 @@ class GuideDiskCache:
                         out[key] = row
                         if revision_facts is not None and details is not None:
                             programme_facts[key] = details, poster
-                if has_delivery:
+                if native_delivery is not None:
+                    ledger = 'guide_slot_delivery' if expanded else 'guide_delivery'
+                    native_windows[slot][3].extend(db.execute(
+                        'SELECT rows FROM ' + ledger + ' WHERE block=? AND start<=? AND stop>=? '
+                        'AND length(rows)<=? ORDER BY start DESC LIMIT 1', (b, slot, native_stop, MAX_DELIVERY_BYTES)))
+                elif has_delivery:
                     ledger = 'guide_slot_delivery' if expanded else 'guide_delivery'
                     observations.extend(db.execute('SELECT start,stop,rows FROM ' + ledger + ' '
                                                    'WHERE block=? AND start<? AND stop>? AND length(rows)<=? '
                                                    'ORDER BY start LIMIT ?',
                                                    (b,end,start,MAX_DELIVERY_BYTES,BLOCK // SLOT)))
         check()
+        if native_delivery is not None:
+            for begin, (stop, verified_slot, ids, encoded) in native_windows.items():
+                check()
+                keys = (_delivery_rows(encoded[0][0]) or ()) if encoded else ()
+                ids.difference_update(conflicting)
+                ambiguous = {key[:2] for key, end in conflicting.items() if key[3] < stop and end > begin}
+                for row in keys:
+                    if tuple(row[:2]) in ambiguous:
+                        row[3] = True
+                native_delivery.append((begin, stop, verified_slot, keys, ids))
         if delivery is not None:
             for begin, end, encoded in observations:
                 check()
-                try:
-                    keys = json.loads(encoded)
-                except (ValueError, RecursionError, TypeError):
-                    continue
+                keys = _delivery_rows(encoded)
                 if (type(begin) is int and type(end) is int and 0 <= begin < end
-                        and type(keys) is list and all(type(row) is list and len(row) == 4
-                            and type(row[0]) is str and type(row[1]) is str
-                            and type(row[2]) is bool and type(row[3]) is bool for row in keys)):
+                        and keys is not None):
                     if conflicting:
                         ambiguous = {key[:2] for key, stop in conflicting.items() if key[3] < end and stop > begin}
                         for row in keys:

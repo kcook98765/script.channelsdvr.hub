@@ -380,7 +380,16 @@ class LiveDataSession:
                             view_name == 'Recordings' and accepted.incomplete))
                             and accepted.items is batch.items and accepted.updated_at == now):
                         self._media_art[view_name] = (accepted.items, snapshot.artwork)
-            view = self._update(window.cache, window.query, snapshot.events, now, ttl=self._event_ttl)
+            empty_unseen = (snapshot.events.state is DataState.EMPTY and snapshot.channels.items
+                            and snapshot.guide_delivery and not any(w.delivered for w in snapshot.guide_delivery))
+            if (empty_unseen and window.origin is not None
+                    and (window.origin.events or any(w.delivered for w in window.origin.delivery))):
+                # A successful read with no exact row evidence cannot erase a
+                # previous observation. Keep its age and withdraw live actions.
+                view = window.cache.update(window.query, DataResult((), DataState.PARTIAL, 'guide_unseen'),
+                                           now=now, ttl=self._event_ttl)
+            else:
+                view = self._update(window.cache, window.query, snapshot.events, now, ttl=self._event_ttl)
             if view.state in _SUCCESS:
                 window.warnings = self._safe_warnings(snapshot.events.warnings)
                 # Event acceptance without a newly accepted qualifying catalog

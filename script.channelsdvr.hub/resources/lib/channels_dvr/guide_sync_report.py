@@ -50,6 +50,7 @@ _CACHE = {
 IDLE_RESULTS = {
     'listings': 'Listings received', 'known_empty': 'Empty reply',
     'row_gap': 'Matched rows without usable listings', 'data_rejected': 'Data rejected',
+    'native_omissions': 'Native Guide returned a subset of visible channel/source keys',
     'coverage_gap': 'Coverage gap', 'row_limit': 'Cache row limit exceeded',
     'preflight': 'Identity or lineup check failed',
 }
@@ -73,10 +74,12 @@ class GuideAttempt:
         self.normalization_ms = None
         self.counts = ()
         self.visible_listings = None
+        self.visible_delivery = None
         self.read_failure = None
         self.result = ''
         self.cache_ms = None
         self.cache = ''
+        self.recheck = False
 
     def read(self, client, start, duration):
         try:
@@ -136,6 +139,10 @@ class GuideAttempt:
             if self.visible_listings is not None:
                 counts.append(f'normalized visible listings {_number(self.visible_listings)}')
             lines.append('  ' + ' · '.join(counts))
+        if self.visible_delivery is not None:
+            matched, total = self.visible_delivery
+            lines.append(f'  matched visible channel/source keys {_number(matched)}/{_number(total)}'
+                         f' · omitted visible keys {_number(total-matched)}')
         if self.cache:
             label = 'cache claim' if self.cache == 'claim_failed' else 'cache preparation and commit'
             lines.append(_cache_line(self.cache, self.cache_ms, label))
@@ -167,6 +174,8 @@ class GuideSyncHistory:
 
     def idle(self, attempt, stage, *, retry=None):
         label = ('Initial slot attempt', 'Repair retry', 'Final retry')[stage] if stage is not None else 'Slot selection'
+        if attempt.recheck:
+            label = 'Scheduled slot recheck'
         lines = attempt.lines(label)
         if retry is not None:
             lines.append('  ' + retry)

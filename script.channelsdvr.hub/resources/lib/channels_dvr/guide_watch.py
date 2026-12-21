@@ -37,6 +37,7 @@ class WatchOffer:
     scope: tuple
     channels: tuple
     grouped: bool
+    catalog_group: frozenset | None = None
 
 
 def needs_channel_watch(window):
@@ -66,9 +67,15 @@ def offer(window):
         return None
     grouped = guide.by_number and source is None
     channels = tuple(catalog.numbers[number_identity(channel)]) if grouped else (channel,)
+    catalog_group = frozenset(channel.key for channel in channels) if grouped else None
+    native = getattr(guide, 'native', None)
+    if native is not None:
+        channels = tuple(channel for channel in channels if native.at(channel.key, guide.selection.anchor))
+        if not channels:
+            return None
     try:
         saved_source = window.get_setting(SETTING)
     except (AttributeError, RuntimeError, TypeError, ValueError):
         return None
     scope = (guide, product, window._route, guide.bookmark(), source, saved_source, window._guide_runtime.revision)
-    return WatchOffer(catalog, scope, channels, grouped)
+    return WatchOffer(catalog, scope, channels, grouped, catalog_group)

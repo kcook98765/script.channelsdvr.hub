@@ -390,7 +390,7 @@ class MetadataLoader:
     def prepare(self, events: tuple[Event, ...], channels: tuple[Channel, ...],
                 namespace: str, version: str, horizon: tuple[int, int], fetched_at: int,
                 owner: object, ticket: object, metadata_generation: int | None = None,
-                *, delivery=(), group_numbers=False
+                *, delivery=(), group_numbers=False, native_roster=False
                 ) -> IndexInput | SubmissionRejected:
         """Return the EXACT source issued under the condition, or a closed busy code.
 
@@ -414,7 +414,7 @@ class MetadataLoader:
             self._advance(ticket)
             source = IndexInput(events, channels, namespace, version, horizon, fetched_at,
                                 self._work_generation, ticket, owner, metadata_generation,
-                                delivery=delivery, group_numbers=group_numbers)
+                                delivery=delivery, group_numbers=group_numbers, native_roster=native_roster)
             self._pending = source
             self._pending_index_revision = self._index_revision
             self._wake()
@@ -812,7 +812,7 @@ class MetadataLoader:
                     source = IndexInput(events, archive.channels, intent.config.namespace,
                         archive.version, horizon, archive.now, receipt.work_generation,
                         receipt.ticket, receipt.owner, delivery=tuple(delivery), group_numbers=True,
-                        viewport_keys=viewport_keys)
+                        viewport_keys=viewport_keys, native_roster=archive.native_roster)
                     product, error = self._prepare(source, receipt.index_revision)
                     return IndexedLoadResult(intent.generation,intent.time_s,intent.guide_windows,
                         None,None,0,receipt.work_generation,receipt,source,product,error,archive=archive,
@@ -865,7 +865,7 @@ class MetadataLoader:
                                     snapshot.namespace, snapshot.version, snapshot.horizon,
                                     snapshot.fetched_at, receipt.work_generation,
                                     receipt.ticket, receipt.owner, intent.generation,
-                                    delivery=snapshot.guide_delivery, group_numbers=True)
+                                    delivery=snapshot.guide_delivery, group_numbers=True, native_roster=True)
             elif intent.allow_cold_preview:
                 events = _cold_preview_events(snapshot)
                 if events and intent.preview_profile is not None:
@@ -893,7 +893,10 @@ class MetadataLoader:
                     preview = True
                     source = IndexInput(events, snapshot.channels.items, snapshot.namespace, snapshot.version,
                                         snapshot.horizon, snapshot.fetched_at, receipt.work_generation,
-                                        receipt.ticket, receipt.owner, intent.generation, group_numbers=True)
+                                        receipt.ticket, receipt.owner, intent.generation, group_numbers=True,
+                                        delivery=tuple(window if window.clean else replace(window, airings=None)
+                                                       for window in snapshot.guide_delivery),
+                                        native_roster=True)
             if source is not None:
                 try:
                     self._progress(intent, 'preparing_guide')

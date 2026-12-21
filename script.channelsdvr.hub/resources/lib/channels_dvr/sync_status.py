@@ -44,6 +44,8 @@ def coverage_details(w, days, coverage, pause):
         lines.append(w.t('guide_saved_nearby', count=coverage.contiguous))
         lines.append(w.t('guide_saved_breakdown', saved=coverage.saved, empty=coverage.empty,
                          missing=coverage.total-coverage.saved))
+        if coverage.native:
+            lines.append(w.t('guide_saved_native_omissions', count=coverage.native))
         if coverage.unproven:
             lines.append(w.t('guide_saved_unproven', count=coverage.unproven))
         if coverage.retry and not pause:
