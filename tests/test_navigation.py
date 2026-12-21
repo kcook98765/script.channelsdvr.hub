@@ -574,6 +574,7 @@ class NavigationTests(unittest.TestCase):
         self._forum33_guide_entry_and_refresh(saved_slot=True)
 
     def _forum33_guide_entry_and_refresh(self, *, saved_slot):
+        from channels_dvr.guide_delivery import GuideDelivery
         from channels_dvr.guide_disk_cache import GuideDiskCache, cache_scope
         from channels_dvr.guide_fill_store import SlotFillStore
         from channels_dvr.metadata_models import public_channels
@@ -595,7 +596,8 @@ class NavigationTests(unittest.TestCase):
             check = lambda: None
             key = next(channel.key for channel in lineup.items if channel.number == '1')
             listing = Event('saved', key, start, start + SLOT, 'Fixture listing 1 at slot 0 (saved)')
-            encoded = cache.encode_rows(start, start + SLOT, (listing,), now, check)
+            proof = GuideDelivery(start, start+SLOT, frozenset(c.key for c in lineup.items), frozenset())
+            encoded = cache.encode_rows(start, start + SLOT, (listing,), now, check, delivery=(proof,))
             self.assertTrue(store.finish(store.claim(now, 0, 'fixture-complete', check),
                                          now, 'listings', check, encoded=encoded))
             disk_before = cache.path.read_bytes()
@@ -749,6 +751,7 @@ class NavigationTests(unittest.TestCase):
         self._small_guide_report_entry(saved_slot=False, initial_mode='clean')
 
     def _small_guide_report_entry(self, *, saved_slot, initial_mode):
+        from channels_dvr.guide_delivery import GuideDelivery
         from channels_dvr.guide_disk_cache import GuideDiskCache, cache_scope
         from channels_dvr.guide_fill_store import SlotFillStore
         from channels_dvr.guide_limits import SLOT
@@ -775,7 +778,8 @@ class NavigationTests(unittest.TestCase):
             key = next(channel.key for channel in lineup if channel.number == '1')
             listing = Event('private-saved-id', key, start, start + SLOT, 'Private saved listing')
             check = lambda: None
-            encoded = cache.encode_rows(start, start + SLOT, (listing,), now, check)
+            proof = GuideDelivery(start, start+SLOT, frozenset(c.key for c in lineup), frozenset())
+            encoded = cache.encode_rows(start, start + SLOT, (listing,), now, check, delivery=(proof,))
             self.assertTrue(store.finish(store.claim(now, 0, 'fixture', check), now, 'listings', check, encoded=encoded))
             disk_before = cache.path.read_bytes()
 

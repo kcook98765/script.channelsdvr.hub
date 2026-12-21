@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ipaddress
 import re
+from dataclasses import replace
 from functools import partial
 from threading import Condition, Thread
 from time import monotonic
@@ -749,11 +750,14 @@ class MetadataLoader:
                 memo = None
                 guide_size = None
                 delivery = []
+                viewport_keys = None
                 try:
                     check = lambda: self._check_prepare(receipt.work_generation, receipt.index_revision)
                     archive_client = (partial(make_client, check=check)
                                       if self._client_factory is _default_client else make_client)
                     page = read_page(intent.config, archive, intent.time_s, check, delivery=delivery)
+                    if page is not None and archive.viewport_keys is not None:
+                        viewport_keys = frozenset(archive.viewport_keys)
                     if page is None and archive.cache_only:
                         if len(archive.channels) >= COMPACT_ARCHIVE_MIN_CHANNELS:
                             # The accepted display lease, not a previously built,
@@ -776,7 +780,8 @@ class MetadataLoader:
                             if candidate is not None:
                                 page, memo = candidate
                         else:
-                            page = fill_page(intent.config,archive,intent.time_s,archive_client,check,delivery=delivery)
+                            page = fill_page(intent.config, replace(archive, viewport_keys=None),
+                                             intent.time_s, archive_client, check, delivery=delivery)
                 except MetadataError as exc:
                     page = None
                     guide_size = exc.guide_size
@@ -791,7 +796,8 @@ class MetadataLoader:
                     self._progress(intent, 'preparing_guide')
                     source = IndexInput(events, archive.channels, intent.config.namespace,
                         archive.version, horizon, archive.now, receipt.work_generation,
-                        receipt.ticket, receipt.owner, delivery=tuple(delivery), group_numbers=True)
+                        receipt.ticket, receipt.owner, delivery=tuple(delivery), group_numbers=True,
+                        viewport_keys=viewport_keys)
                     product, error = self._prepare(source, receipt.index_revision)
                     return IndexedLoadResult(intent.generation,intent.time_s,intent.guide_windows,
                         None,None,0,receipt.work_generation,receipt,source,product,error,archive=archive,

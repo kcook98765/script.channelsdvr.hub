@@ -32,11 +32,11 @@ class OriginsTest(unittest.TestCase):
     def test_reject_bad_foreign_duplicate_or_unsafe_maps(self):
         row=self.doc["channels"][0]
         for raw in (self.raw.replace('"schema": 1','"schema": 1, "schema": 1'),
-                    json.dumps(self.doc | dict(lineup="Another")),
-                    json.dumps(self.doc | dict(schema=True)),
-                    json.dumps(self.doc | dict(channels=[row,row])),
-                    json.dumps(self.doc | dict(channels=[row | dict(label="http://hidden/path")])),
-                    json.dumps(self.doc | dict(channels=[row | dict(label="user@host")])),
+                    json.dumps({**self.doc, "lineup": "Another"}),
+                    json.dumps({**self.doc, "schema": True}),
+                    json.dumps({**self.doc, "channels": [row, row]}),
+                    json.dumps({**self.doc, "channels": [{**row, "label": "http://hidden/path"}]}),
+                    json.dumps({**self.doc, "channels": [{**row, "label": "user@host"}]}),
                     " "*(MAX_BYTES+1)):
             with self.subTest(raw=raw[:72]),self.assertRaises(ValueError):
                 prepare(raw,self.server,[self.row])

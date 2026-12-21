@@ -1,4 +1,5 @@
 """Synthetic route contracts only; no DVR, Kodi, private fixtures or transport."""
+from __future__ import annotations
 
 from dataclasses import FrozenInstanceError, fields, replace
 import unittest
@@ -15,18 +16,18 @@ NOW = 1_800_000_000
 
 
 def channel(**changes: object) -> dict[str, object]:
-    return dict(id="001", source_id="source-a", number="07.1", name="Synthetic",
-                station_id="station") | changes
+    return {**dict(id="001", source_id="source-a", number="07.1", name="Synthetic",
+                   station_id="station"), **changes}
 
 
 def airing(**changes: object) -> dict[str, object]:
-    return dict(ProgramID="program", Title="Synthetic show", Time=NOW,
-                Duration=900, Summary="Short", FullSummary="Long") | changes
+    return {**dict(ProgramID="program", Title="Synthetic show", Time=NOW,
+                   Duration=900, Summary="Short", FullSummary="Long"), **changes}
 
 
 def guide_row(airings: object = None, **channel_changes: object) -> dict[str, object]:
-    return {"Channel": dict(DeviceID="source-a", ChannelID="001", Number="07.1",
-                            Name="Synthetic", Station="station") | channel_changes,
+    return {"Channel": {**dict(DeviceID="source-a", ChannelID="001", Number="07.1",
+                              Name="Synthetic", Station="station"), **channel_changes},
             "Airings": [airing()] if airings is None else airings}
 
 
@@ -34,13 +35,13 @@ def file_row(**changes: object) -> dict[str, object]:
     return {"ID": "file", "CreatedAt": NOW, "Duration": 900,
             "Airing": {"Title": "Synthetic show", "EpisodeTitle": "Episode",
                        "SeriesID": "series", "SeasonNumber": 0, "EpisodeNumber": 2,
-                       "Categories": ["Series"]}} | changes
+                       "Categories": ["Series"]}, **changes}
 
 
 def job_row(**changes: object) -> dict[str, object]:
     return {"id": "job", "name": "Scheduled", "start_time": NOW - 60,
             "end_time": NOW + 960,
-            "item": {"title": "Synthetic show", "program_id": "program"}} | changes
+            "item": {"title": "Synthetic show", "program_id": "program"}, **changes}
 
 
 class MetadataModelsTests(unittest.TestCase):
@@ -440,7 +441,7 @@ class MetadataModelsTests(unittest.TestCase):
         null_airings = []
         for index, time in enumerate((NOW - 1, NOW, NOW + 1799, NOW + 1800)):
             row = airing(ProgramID=str(index), Time=time)
-            null_airings.append(row | {"Duration": None})
+            null_airings.append({**row, "Duration": None})
             del row["Duration"]
             airings.append(row)
         batch = guide_window([guide_row(airings)], self.channels, NS, NOW)

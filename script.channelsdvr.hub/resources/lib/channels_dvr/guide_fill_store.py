@@ -5,11 +5,13 @@ from dataclasses import dataclass
 
 from .guide_disk_cache import BLOCK, MAX_ROWS, browse_until, cache_window
 from .guide_limits import DAY_SECONDS, SLOT
+from .guide_programme_store import OBSERVED
+from .operation_storage import sqlite3
 
 CADENCE = 10
 REPAIR_DELAY = 60
 MAX_AGE = 2 * DAY_SECONDS
-_GOOD = frozenset(('listings', 'known_empty', 'row_gap'))
+_GOOD = frozenset(('listings', 'known_empty', 'row_gap', 'expanded'))
 _FAILED = frozenset(('partial', 'transport', 'oversized', 'malformed'))
 _ATTEMPTS = """CREATE TABLE IF NOT EXISTS guide_fill_attempts (
     scope TEXT NOT NULL, start INTEGER NOT NULL, attempted INTEGER NOT NULL,
@@ -21,6 +23,12 @@ _ATTEMPTS = """CREATE TABLE IF NOT EXISTS guide_fill_attempts (
 _RUNS = """CREATE TABLE IF NOT EXISTS guide_fill_runs (
     scope TEXT PRIMARY KEY, token TEXT NOT NULL, next_at INTEGER NOT NULL
 ) WITHOUT ROWID"""
+# A failed attempt may retain a previously complete block. Keep proof with
+# that block so replacing or pruning the block also retires its proof.
+_RETAINED_COMPLETE = """CREATE TABLE IF NOT EXISTS guide_fill_retained_complete (
+    block INTEGER PRIMARY KEY CHECK(block < 0) REFERENCES blocks(start) ON DELETE CASCADE,
+    outcome TEXT NOT NULL
+)"""
 
 
 @dataclass(frozen=True)
@@ -43,15 +51,36 @@ def has_slots(db):
     return db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='guide_fill_attempts'").fetchone()
 
 
+def has_retained_complete(db):
+    return db.execute("SELECT 1 FROM sqlite_master WHERE name='guide_fill_retained_complete' "
+                      "AND type='table'").fetchone()
+
+
+def _occupied_bytes(db):
+    """Optional status measurement on the same connection as publication."""
+    try:
+        size = db.execute('PRAGMA main.page_size').fetchone()[0]
+        pages = db.execute('PRAGMA main.page_count').fetchone()[0]
+        free = db.execute('PRAGMA main.freelist_count').fetchone()[0]
+    except sqlite3.Error:
+        return None
+    return (pages-free)*size
+
+
 def saved_slots(db, scope, start, end, now, *, complete_only=False):
     """Return saved row IDs in time order, including exact empty observations."""
     if not has_slots(db):
         return ()
-    complete = "AND s.outcome IN ('listings','known_empty','row_gap') " if complete_only else ''
+    complete = ''
+    if complete_only:
+        complete = "AND (s.outcome IN ('listings','known_empty','row_gap','expanded')"
+        if has_retained_complete(db):
+            complete += ' OR EXISTS (SELECT 1 FROM guide_fill_retained_complete c WHERE c.block=b.start)'
+        complete += ') '
     return tuple(db.execute(
         'SELECT s.start,b.start FROM guide_fill_attempts s JOIN blocks b ON b.start=s.segment '
         'WHERE s.scope=? AND b.scope=s.scope AND b.start<0 AND s.start>=? AND s.start<? '
-        'AND b.observed BETWEEN ? AND ? ' + complete + 'ORDER BY s.start',
+        'AND ' + OBSERVED + ' BETWEEN ? AND ? ' + complete + 'ORDER BY s.start',
         (scope, start, end, max(0, now-MAX_AGE), now)))
 
 
@@ -82,7 +111,7 @@ class SlotFillStore:
         if not has_slots(db):
             return {}, legacy
         rows = db.execute(
-            'SELECT s.start,s.attempted,s.owner,s.stage,s.outcome,s.preset,b.observed,s.populated '
+            'SELECT s.start,s.attempted,s.owner,s.stage,s.outcome,s.preset,' + OBSERVED + ',s.populated '
             'FROM guide_fill_attempts s LEFT JOIN blocks b ON b.start=s.segment AND b.scope=s.scope '
             'WHERE s.scope=? AND s.start>=? AND s.start<? ORDER BY s.start',
             (self.scope, start, end))
@@ -129,9 +158,14 @@ class SlotFillStore:
 
     def claim(self, now, interval, token, check):
         check()
-        with self.cache._open() as db:
-            if self._choose(db, now, interval) is None:
-                return None
+        try:
+            with self.cache._open() as db:
+                if self._choose(db, now, interval) is None:
+                    return None
+        except Exception as error:
+            if not self.cache.interrupted_write(error):
+                raise
+            # SQLite performs recovery on the normal budgeted writer open below.
         with self.cache._open(write=True) as db:
             check()
             db.execute(_ATTEMPTS)
@@ -162,11 +196,45 @@ class SlotFillStore:
         cutoff = max(0, now-MAX_AGE)
         db.execute('DELETE FROM guide_fill_runs WHERE next_at<?', (cutoff,))
 
-    def finish(self, plan, now, outcome, check, *, encoded=None, delivered=(), observed_result=None):
+    def reclaim_expired(self, now, check):
+        """Retire one expired slot in this scope, with the regular write guards."""
+        def expired(db):
+            if db is None or not has_slots(db):
+                return None
+            row = db.execute(
+                'SELECT s.start,b.start FROM guide_fill_attempts s LEFT JOIN blocks b '
+                'ON b.start=s.segment AND b.scope=s.scope '
+                'WHERE s.scope=? AND s.start<=? AND s.attempted<=? ORDER BY s.start LIMIT 1',
+                (self.scope, now-now%SLOT-SLOT, now)).fetchone()
+            if row is not None and row[1] is not None and self.cache.slot_has_active_rows(db, row[1], now):
+                return None
+            return row
+
+        check()
+        with self.cache._open() as db:
+            if expired(db) is None:
+                return False
+        with self.cache._open(write=True) as db:
+            check()
+            row = expired(db)
+            if row is None:
+                return False
+            start, segment = row
+            db.execute('DELETE FROM guide_fill_attempts WHERE scope=? AND start=?', (self.scope, start))
+            if segment is not None:
+                db.execute('DELETE FROM blocks WHERE start=? AND scope=?', (segment, self.scope))
+            check()
+        return True
+
+    def finish(self, plan, now, outcome, check, *, encoded=None, extra=None, art=None,
+               delivered=(), observed_result=None, observe_capacity=False, growth=None):
         if outcome not in _GOOD | _FAILED:
             raise ValueError('invalid Guide slot outcome')
+        if (outcome == 'expanded') != (encoded is not None and extra is not None):
+            raise ValueError('invalid expanded Guide slot outcome')
         cache_result = 'receipt_saved'
-        with self.cache._open(write=True) as db:
+        before = after = schema = None
+        with self.cache._open(write=True, observe_capacity=observe_capacity and outcome in _GOOD) as db:
             check()
             current = db.execute('SELECT token FROM guide_fill_runs WHERE scope=?', (self.scope,)).fetchone()
             if current != (plan.token,):
@@ -175,36 +243,52 @@ class SlotFillStore:
             if not first <= plan.start < end or plan.start % SLOT:
                 return False
             previous = db.execute(
-                'SELECT b.start,s.populated,b.observed FROM guide_fill_attempts s '
+                'SELECT b.start,s.populated,' + OBSERVED + ',s.outcome FROM guide_fill_attempts s '
                 'LEFT JOIN blocks b ON b.start=s.segment AND b.scope=s.scope AND b.start<0 '
                 'WHERE s.scope=? AND s.start=?',
                 (self.scope, plan.start)).fetchone()
-            segment, populated, observed = previous if previous is not None else (None, 0, None)
+            segment, populated, observed, previous_outcome = previous or (None, 0, None, None)
             if observed is not None and observed > now:
                 return False
             if segment is not None and outcome == 'partial':
                 cache_result = 'saved_retained'
                 encoded = None  # Preserve an earlier observation, including an exact empty slot.
             if encoded is not None and populated:
-                old_keys = db.execute('SELECT DISTINCT source,channel FROM airings WHERE block=?', (segment,))
-                if not encoded[0] or any(key not in delivered for key in old_keys):
+                missing = not encoded[0] or any(key not in delivered for key in self.cache.slot_channels(db, segment))
+                if missing:
                     outcome, encoded = 'partial', None
                     cache_result = 'coverage_rejected'
             if encoded is not None:
                 if len(encoded[0]) > MAX_ROWS:
                     raise ValueError('Guide slot exceeds row budget')
+                if (growth is not None and segment is None and outcome in ('listings', 'expanded')
+                        and encoded[0] and encoded[2]):
+                    before = _occupied_bytes(db)
                 # Negative IDs allow the legacy blocks and exact slots to share
                 # the indexed airings tables without changing any old time key.
                 if segment is None:
                     segment = min(0, db.execute('SELECT min(start) FROM blocks').fetchone()[0] or 0)-1
-                self.cache.store_rows(db, segment, self.scope, now, encoded)
+                if outcome == 'expanded':
+                    self.cache.store_expanded_slot(db, segment, self.scope, now, encoded, extra, plan.start,
+                                                   check, art)
+                else:
+                    self.cache.store_rows(db, segment, self.scope, now, encoded)
                 populated = int(bool(encoded[0]))
                 cache_result = 'rows_saved' if populated else 'empty_slot_saved'
+            elif segment is not None and previous_outcome in _GOOD and outcome in _FAILED:
+                db.execute(_RETAINED_COMPLETE)
+                db.execute('INSERT OR IGNORE INTO guide_fill_retained_complete VALUES (?,?)',
+                           (segment, previous_outcome))
             db.execute('INSERT OR REPLACE INTO guide_fill_attempts VALUES (?,?,?,?,?,?,?,?,?)',
                        (self.scope, plan.start, now, self.owner, plan.stage, outcome,
                         self.preset, segment, populated))
             db.execute("UPDATE guide_fill_runs SET token='' WHERE scope=?", (self.scope,))
+            if before is not None:
+                after = _occupied_bytes(db)
+                schema = db.execute('PRAGMA main.schema_version').fetchone()[0]
             check()
+        if after is not None and after > before:
+            growth.append((plan.start, now, after-before, schema))
         if observed_result is not None:
             observed_result(cache_result, outcome in _FAILED)
         return True

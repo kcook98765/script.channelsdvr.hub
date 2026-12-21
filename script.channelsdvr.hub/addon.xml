@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<addon id="script.channelsdvr.hub" name="Channels DVR Hub" version="0.4.11" provider-name="kcook98765">
+<addon id="script.channelsdvr.hub" name="Channels DVR Hub" version="0.5.0" provider-name="kcook98765">
   <requires>
     <import addon="xbmc.python" version="3.0.0"/>
   </requires>
   <extension point="xbmc.python.script" library="default.py"/>
   <extension point="xbmc.addon.metadata">
     <summary lang="en_GB">Channels DVR Hub: Dashboard, guide, recordings and passes for Kodi</summary>
-    <description lang="en_GB">Channels DVR Hub is an Alpha client tested with a synthetic DVR on Kodi 19.5 Matrix, 20.5 Nexus, 21.3 Omega and 22.0 Piers RC2. It connects to a configured Channels DVR and provides a Dashboard, full-screen Guide, Recordings, DVR management, Search and Settings. Search covers bounded loaded listings. Playback uses Kodi with full-screen as the default and optional background browsing. Live tuning requires explicit confirmation. Scheduling and supported pass actions use separate review and provider readback.</description>
-    <disclaimer lang="en_GB">Unofficial Alpha. Core Kodi and Guide workflows were tested against synthetic listings. Real DVR playback, pass management and recovery remain unqualified for this release. Matrix recording controls are limited to supported actions in the Estuary skin. Not affiliated with or endorsed by Channels or Fancy Bits, LLC. Project support: https://github.com/kcook98765/script.channelsdvr.hub/issues . Use only your own authorized DVR and content with the required subscription and server build. Channels DVR may use another available source. Preview matches do not guarantee future coverage. Saved rules stay on the DVR after you exit Kodi. Private operation history is retained; no automatic changes or retries.</disclaimer>
+    <description lang="en_GB">Channels DVR Hub is an Alpha client for Kodi. It connects to a configured Channels DVR and provides a Dashboard, full-screen Guide, Recordings, DVR management, Search and Settings. Search covers bounded loaded and saved listings. Playback uses Kodi with full-screen as the default and optional background browsing. Watch verifies the selected channel and source. With developer tools enabled, Watch asks for confirmation. Scheduling and supported pass actions use separate review and provider readback.</description>
+    <disclaimer lang="en_GB">Unofficial local Guide scalability candidate for testing in disposable Kodi profiles with synthetic listings. Matrix recording controls are limited to supported actions in the Estuary skin. Not affiliated with or endorsed by Channels or Fancy Bits, LLC. Project support: https://github.com/kcook98765/script.channelsdvr.hub/issues . Use only your own authorized DVR and content with the required subscription and server build. Channels DVR may use another available source. Preview matches do not guarantee future coverage. Saved rules stay on the DVR after you exit Kodi. Private operation history is retained; no automatic changes or retries.</disclaimer>
     <platform>all</platform>
     <license>MIT</license>
     <forum>https://forum.kodi.tv/showthread.php?tid=389839</forum>
@@ -18,6 +18,6 @@
       <screenshot>resources/screenshots/theme-preview.png</screenshot>
       <screenshot>resources/screenshots/passes.png</screenshot>
     </assets>
-    <news>0.4.9 Alpha refreshes empty Now slots, improves exact-source Watch and large-lineup diagnostics, and adds selectable HLS playback and optional MPEG-TS timeshift.</news>
+    <news>0.5.0 Alpha local candidate. Saved Guide browsing supports larger lineups, reuses programme metadata and shows verified coverage and estimated storage capacity.</news>
   </extension>
 </addon>

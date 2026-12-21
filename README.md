@@ -1,6 +1,6 @@
 # Channels DVR Hub for Kodi
 
-**0.4.10 Alpha · Unofficial Kodi Program add-on**
+**0.5.0 Alpha private candidate · Unofficial Kodi Program add-on**
 
 Channels DVR Hub connects Kodi to your existing Channels DVR. It provides a
 Dashboard, a full-screen Guide, recordings, scheduling and passes, Search,
@@ -14,6 +14,9 @@ secondary DVR where practical.
 **Kodi Forum:** [Project discussion](https://forum.kodi.tv/showthread.php?tid=389839) for community questions and feedback.
 
 ## Install Channels DVR Hub
+
+The private 0.5.0 Alpha ZIP is for disposable-profile testing. The table and
+GitHub instructions below describe the published installation routes.
 
 | Kodi release lane | In kcook-lab-repo | Manual ZIP |
 | --- | --- | --- |
@@ -40,6 +43,13 @@ from the release page and leave it zipped. Do not use GitHub's automatic
 zip file**, then select the downloaded ZIP. Kodi may ask you to enable
 **Unknown sources**. Open Channels DVR Hub from **Add-ons → Program add-ons**.
 For another manual update, repeat with the newer add-on ZIP.
+
+## What's new in 0.5.0 Alpha
+
+- Large saved Guides load the channels around the current viewport. Search still includes offscreen saved listings within the requested Guide window.
+- Saved half-hours reuse programme metadata. An incomplete refresh keeps the previous completed observation within its normal freshness window.
+- Connection status shows verified saved coverage and a separate estimate based on recent listings and available storage. The estimate can change as programme density and disk space change.
+- A downgrade to an older add-on reads legacy or restored slots. Older add-ons treat normalized exact slots as cache misses. Keep a disposable profile backup if you need its prior cache for testing.
 
 ## What's new in 0.4.10 Alpha
 

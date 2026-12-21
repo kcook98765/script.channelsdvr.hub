@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.0 Alpha (private candidate)
+
+- Browse large saved Guides in a bounded channel window. Saved Guide search also finds offscreen listings.
+- Reuse programme metadata across saved half-hours and preserve completed listings when a later refresh fails. A storage-constrained background fill waits for writable capacity before fetching again.
+- Show verified saved half-hours and an estimated capacity based on recent writes. A listing can remain browseable when its delivery proof exceeds the cache limit.
+- Saved Guide entries are browse-only. Watch verifies the selected channel and source, and recording requires fresh provider verification.
+
 ## 0.4.11 Alpha
 
 - Show validated listings when Guide sync reaches its time budget. The Guide marks these listings as an incomplete preview. Watch remains available when Hub can verify the exact channel and source. Recording actions require a fresh, verified Guide and jobs read.

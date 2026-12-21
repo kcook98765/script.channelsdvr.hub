@@ -1,4 +1,5 @@
 """Pure, synthetic library navigation contracts; no Kodi imports or I/O."""
+from __future__ import annotations
 
 from dataclasses import replace
 from itertools import count

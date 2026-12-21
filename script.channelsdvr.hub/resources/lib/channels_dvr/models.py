@@ -62,6 +62,7 @@ class Event:
     archive_art: str = field(default="", compare=False, repr=False)
     # Station eligibility only. Workers still have to requalify actions.
     action_qualified: bool = True
+    archive_episode: tuple = field(default=(), compare=False, repr=False)
 
 
 @dataclass(frozen=True)

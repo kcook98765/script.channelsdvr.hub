@@ -3,9 +3,12 @@ from dataclasses import FrozenInstanceError
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
-from unittest import TestCase, mock
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from unittest import TestCase, mock, skipIf
 import xml.etree.ElementTree as ET
+try:
+    from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+except ImportError:
+    ZoneInfo = None
 
 from channels_dvr.pass_browser import PreviewMatch, prepare_snapshot
 from channels_dvr.time_display import TimeDisplay
@@ -53,6 +56,7 @@ class TimeDisplayTests(TestCase):
         self.assertEqual(TimeDisplay.from_kodi(None).clock(epoch(), timezone.utc), '12:25')
         self.assertEqual(display().stamp(253402300799, timezone.utc), '31.12.99 11:59 nachm.')
 
+    @skipIf(ZoneInfo is None, "requires stdlib IANA timezone support")
     def test_same_hour_dst_both_folds_keep_offsets_even_if_normally_hidden(self):
         try:
             zone = ZoneInfo('America/New_York')

@@ -1,4 +1,6 @@
 """Worker-only bridge from local preview rows to a bounded Guide index."""
+from __future__ import annotations
+
 from dataclasses import field, replace
 from hashlib import sha256
 import json
@@ -6,20 +8,20 @@ from time import monotonic
 
 from .artwork import MAX_REFERENCES, ArtBuilder, event_key
 from .artwork_refs import cache_poster_reference
-from .guide_disk_cache import BLOCK, MAX_DAYS, MAX_ROWS, GuideDiskCache, browse_until, cache_scope
+from .guide_disk_cache import BLOCK, MAX_DAYS, MAX_ROWS, MAX_SLOT_PAGE_ROWS, GuideDiskCache, browse_until, cache_scope
 from .guide_delivery import GuideDelivery
 from .guide_limits import COMPACT_SLOTS, SLOT
 from .guide_storage_budget import StoragePaused
 from .metadata_models import GuideChannelLookup, GuideWindowCoverage, merge_guide_duplicate, public_channels
 from .metadata_repository import GUIDE_COMPLETE_RESULTS, GUIDE_WINDOW_COUNTS
 from .normalization import DataState
-from .models import Event
+from .models import ChannelKey, Event
 from .python_compat import dataclass
 
 
 COMPACT_ARCHIVE_MIN_CHANNELS = 4_000
 _COMPACT_SLOT_MAX_AGE = 60.0
-_COMPACT_ROW_LIMIT = COMPACT_SLOTS * MAX_ROWS
+_COMPACT_ROW_LIMIT = MAX_SLOT_PAGE_ROWS
 _OK = (DataState.READY, DataState.EMPTY)
 
 
@@ -32,6 +34,7 @@ class ArchiveSource:
     days: int = MAX_DAYS
     cache_only: bool = False
     storage_mode: str = 'auto'
+    viewport_keys: tuple[ChannelKey, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -65,13 +68,22 @@ def read_page(config, source, start, check, *, delivery=None):
     if not keys:
         return None
     scope = cache_scope(config, {'identity_verified': True, 'version': source.version}, keys.values())
+    exact = None
+    if source.viewport_keys is not None:
+        keys = {(key.source_id, key.channel_id): key for key in source.viewport_keys
+                if keys.get((key.source_id, key.channel_id)) == key}
+        exact = tuple(keys)
     cache = GuideDiskCache(source.profile, source.days, storage_mode=source.storage_mode)
     observed = [] if delivery is not None else None
-    rows = cache.page(scope, start, stop, source.now, check, include_art=True, delivery=observed)
+    rows = cache.page(scope, start, stop, source.now, check, include_art=True, delivery=observed,
+                      viewport_keys=exact)
     if rows is None and start % SLOT == 0:
         stop = min(stop, start + COMPACT_SLOTS * SLOT)
+        page_end = []
         rows = cache.page(scope, start, stop, source.now, check, include_art=True,
-                          delivery=observed, fill_slots=True)
+                          delivery=observed, fill_slots=True, page_end=page_end, viewport_keys=exact)
+        if rows is not None:
+            stop, = page_end
     if rows is None:
         return None
     events=[]
@@ -102,18 +114,32 @@ def prefer_saved_preview(config, profile, snapshot, events, check):
     scope = cache_scope(config, {'identity_verified': True, 'version': snapshot.version}, keys.values())
     cache = GuideDiskCache(profile)
     saved = {}
+    revisions = {}
     conflicts = set()
     protected = []
+    expanded = False
     counts = dict(snapshot.events.counts)
     for start, fields in zip(range(*snapshot.horizon, SLOT), GUIDE_WINDOW_COUNTS):
         if counts.get(fields[-1]) in GUIDE_COMPLETE_RESULTS:
             continue
         check()
         stop = start + SLOT
+        revision_facts = {}
+        delivery = []
         rows = cache.page(scope, start, stop, snapshot.fetched_at, check,
-                          include_art=True, complete_slot=True)
+                          include_art=True, complete_slot=True, revision_facts=revision_facts,
+                          delivery=delivery)
         if rows is None:
             continue
+        if not any(begin <= start and end >= stop and
+                   {(source, channel) for source, channel, matched, unusable in observed
+                    if matched and not unusable} >= keys.keys()
+                   for begin, end, observed in delivery):
+            continue
+        wide = len(rows) > MAX_ROWS
+        if (expanded or wide) and len(saved) + len(rows) + len(events) > _COMPACT_ROW_LIMIT:
+            continue  # Keep a large saved window from displacing usable live rows.
+        expanded = expanded or wide
         protected.append((start, stop))
         for i, (device, channel, program, begin, end, title, description, poster) in enumerate(rows):
             if i % 128 == 0:
@@ -124,8 +150,13 @@ def prefer_saved_preview(config, profile, snapshot, events, check):
             identity = key, program, begin
             event = Event(program, key, begin, end, title, description,
                           archive_art=cache_poster_reference(poster), action_qualified=False)
-            if identity in saved and saved[identity] != event:
+            revision = revision_facts.get((device, channel, program, begin))
+            older = revisions.get(identity)
+            if ((identity in saved and saved[identity] != event)
+                    or (older is not None and revision is not None and older != revision)):
                 conflicts.add(identity)
+            if revision is not None:
+                revisions[identity] = revision
             saved.setdefault(identity, event)
     if not protected:
         return events
@@ -138,7 +169,7 @@ def prefer_saved_preview(config, profile, snapshot, events, check):
         if any(event.start < stop and event.end > start for start, stop in protected):
             continue
         if len(output) == _COMPACT_ROW_LIMIT:
-            break
+            return events
         output.append(event)
     return tuple(output)
 
@@ -158,8 +189,15 @@ def adopt_archive(self, result, context):
             and result.archive.channels is w.repository.channels
             and w._live_session.actual_version == result.archive.version
             and current is not None and current.days == result.archive.days
+            and current.profile == result.archive.profile
+            and (context.row_filters is None
+                 or context.row_filters == (w.guide.source_filter, w.guide.channel_preferences))
+            and (src.viewport_keys is None or src.viewport_keys.issuperset(w.guide.viewport_keys()))
             and matches_input(page, src)):
-        if context.viewport_scroll:
+        if context.rows_refresh:
+            if src.horizon[0] == w.guide.repository.horizon[0]:
+                return self._adopt(result, page, src)
+        elif context.viewport_scroll:
             # Preserve a better current page after repeated input or reversal.
             if scroll_relevant(w.guide, src.horizon,
                                dense=len(result.archive.channels) >= COMPACT_ARCHIVE_MIN_CHANNELS):

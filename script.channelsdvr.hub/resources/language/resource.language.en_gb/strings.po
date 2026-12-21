@@ -4775,6 +4775,62 @@ msgctxt "#32040"
 msgid "Saved {file} in the Channels DVR Hub add-on profile. Share that file to show the redacted Guide sync history."
 msgstr ""
 
+msgctxt "#32041"
+msgid "Requested Guide fill · {days} days ahead across all sources"
+msgstr ""
+
+msgctxt "#32042"
+msgid "Saved coverage and capacity estimate waiting for a Guide check"
+msgstr ""
+
+msgctxt "#32043"
+msgid "Saved from Now · {count} consecutive half-hours"
+msgstr ""
+
+msgctxt "#32044"
+msgid "Saved · {saved} half-hours ({empty} verified empty) · {missing} uncovered"
+msgstr ""
+
+msgctxt "#32045"
+msgid "Retry queued · {count} half-hours"
+msgstr ""
+
+msgctxt "#32046"
+msgid "Final retry after reopening Hub · {count} half-hours"
+msgstr ""
+
+msgctxt "#32047"
+msgid "Retries exhausted · {count} half-hours"
+msgstr ""
+
+msgctxt "#32048"
+msgid "Capacity estimate paused · Storage unavailable for updates"
+msgstr ""
+
+msgctxt "#32049"
+msgid "Estimated disk capacity · About {count}/{total} half-hours at recent rates"
+msgstr ""
+
+msgctxt "#32050"
+msgid "Capacity estimate waiting for more saved listings"
+msgstr ""
+
+msgctxt "#32051"
+msgid "Saved Guide · {saved}/{total} half-hours"
+msgstr ""
+
+msgctxt "#32052"
+msgid "Saved Guide · {saved}/{total} half-hours · {pending} to retry"
+msgstr ""
+
+msgctxt "#32053"
+msgid "Storage mode · {mode}"
+msgstr ""
+
+msgctxt "#32054"
+msgid "Checked without verified coverage · {count} half-hours"
+msgstr ""
+
 msgctxt "#30828"
 msgid "Adaptive · oldest segment"
 msgstr ""

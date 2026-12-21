@@ -259,7 +259,7 @@ class ManagerTests(unittest.TestCase):
         initial = self.commands.details('rule-A')
         preview = self.commands.scope_preview(token=initial.token, new_only=True, channel='28.1')
         self.commands.execute('scope', token=preview.token, confirmed=True)
-        expected = before['EQ'] | {'Tags':'New','Channel':'28.1'}
+        expected = {**before['EQ'], 'Tags': 'New', 'Channel': '28.1'}
         self.assertEqual(self.backend.rows[0], dict(before, EQ=expected, UpdatedAt=before['UpdatedAt']+1))
         self.assertEqual(self.backend.writes, ['scope'])
         self.assertEqual(self.backend.scopes, [expected,expected])
@@ -393,7 +393,7 @@ class ManagerTests(unittest.TestCase):
         details = self.commands.details('rule-A')
         preview = self.commands.scope_preview(token=details.token, title='Test B')
         self.commands.execute('scope', token=preview.token, confirmed=True)
-        self.assertEqual(self.backend.rows[0], dict(before, UpdatedAt=2, EQ=before['EQ']|{'Title':'Test B'}))
+        self.assertEqual(self.backend.rows[0], dict(before, UpdatedAt=2, EQ={**before['EQ'], 'Title': 'Test B'}))
         self.assertEqual(self.backend.writes, ['scope'])
 
     def test_team_and_advanced_edits_stay_closed_with_retention_or_unqualified_build(self):
@@ -1516,8 +1516,9 @@ class WorkerTests(unittest.TestCase):
                         worker._thread.join(5)
                         self.assertFalse(worker._thread.is_alive())
                 self.assertEqual(stores, [])
-                self.assertEqual([(r.method, r.full_url.removeprefix(CONFIG.origin), r.data) for r in opener.requests],
-                                 [('GET', '/status', None), ('GET', '/dvr/rules', None), ('GET', '/status', None)])
+                self.assertEqual([(r.method, r.full_url, r.data) for r in opener.requests],
+                                 [('GET', CONFIG.origin+path, None)
+                                  for path in ('/status', '/dvr/rules', '/status')])
 
     def test_close_during_write_persists_identity_and_no_owner_io_or_join(self):
         owner = threading.get_ident()

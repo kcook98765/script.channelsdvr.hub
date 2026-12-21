@@ -43,6 +43,14 @@ class StoragePaused(ValueError):
     def __init__(self, reason):
         super().__init__('saved Guide storage paused')
         self.reason = reason
+        self.retry_headroom = None
+        self.retry_free = None
+
+
+@dataclass(frozen=True)
+class StorageHeadroom:
+    writable: int
+    free_above_reserve: int
 
 
 def full_error(error, sqlite):

@@ -17,6 +17,7 @@ from .source_labels import clean_source_name
 from .guide_catalog_sources import infer, logo_hint
 from .artwork import ArtBuilder, channel_key, event_key, recording_key, job_key
 from .guide_limits import valid_duration
+from .artwork_refs import cache_poster_reference
 
 T = TypeVar("T")
 
@@ -247,6 +248,23 @@ def _airing_facts(airing, *, description=False, pass_match=PassAiringFacts()):
         pass_match=pass_match)
 
 
+# These optional provider fields distinguish archived revisions only. Keep
+# their exact scalar values within the same bounded text policy as other IDs.
+_ARCHIVE_EPISODE_FIELDS = ('EpisodeID', 'EpisodeId', 'EpisodePart', 'EpisodePartNumber',
+                           'Part', 'PartNumber', 'PartCount', 'EpisodeDetail', 'EpisodeDetails',
+                           'EpisodeDescription')
+
+
+def _archive_episode(airing):
+    fields = []
+    for name in _ARCHIVE_EPISODE_FIELDS:
+        value = airing.get(name)
+        if ((type(value) is str and 0 < len(value) <= 512)
+                or (type(value) is int and 0 <= value < 2**63)):
+            fields.append((name, value))
+    return tuple(fields)
+
+
 def _pass_token(value, limit):
     # Pass comparisons are exact. Never trim, fold case or keep a partial list.
     return (value if type(value) is str and 0 < len(value) <= limit
@@ -314,10 +332,11 @@ class GuideChannelLookup:
 
     def display_window(self, payload: object, time_s: int, duration: int = 1800, *,
                        art: ArtBuilder | None = None,
-                       coverage: GuideWindowCoverage | None = None) -> MetadataBatch[Event]:
+                       coverage: GuideWindowCoverage | None = None,
+                       archive_revisions=False) -> MetadataBatch[Event]:
         """Admit exact, valid stationless airings for display with action eligibility disabled."""
         return _guide_window(payload, self, time_s, duration, require_station=True,
-                             display=True, art=art, coverage=coverage)
+                             display=True, art=art, coverage=coverage, archive_revisions=archive_revisions)
 
 
 def guide_window(payload: object, channels: tuple[Channel, ...], namespace: str,
@@ -340,7 +359,8 @@ def guide_window(payload: object, channels: tuple[Channel, ...], namespace: str,
 
 def _guide_window(payload: object, lookup: GuideChannelLookup, time_s: int, duration: int, *,
                   require_station: bool, display: bool, art: ArtBuilder | None,
-                  coverage: GuideWindowCoverage | None = None) -> MetadataBatch[Event]:
+                  coverage: GuideWindowCoverage | None = None, archive_revisions=False) -> MetadataBatch[Event]:
+    archive_posters = {}
     namespace, known = lookup.namespace, lookup.known
     station_present, quarantined = lookup.station_present, lookup.quarantined
     counts = dict(raw_rows=0, joined_rows=0, rows_with_airings=0, airings_seen=0,
@@ -471,7 +491,8 @@ def _guide_window(payload: object, lookup: GuideChannelLookup, time_s: int, dura
                               _guide_display_text(airing.get('ContentRating'), 24),
                               _guide_quality(airing.get('QualityRating')),
                               _airing_facts(airing, pass_match=pass_match),
-                              action_qualified=qualified)
+                              action_qualified=qualified,
+                              archive_episode=_archive_episode(airing) if archive_revisions else ())
             except ValueError:
                 if coverage is not None:
                     coverage.suppressed.add(key)
@@ -484,7 +505,14 @@ def _guide_window(payload: object, lookup: GuideChannelLookup, time_s: int, dura
             identity = (key, event.id, event.start)
             if identity in events:
                 counts["duplicates"] += 1
-                merged = merge_guide_duplicate(events[identity], event)
+                first = events[identity]
+                merged = merge_guide_duplicate(first, event)
+                if archive_revisions:
+                    poster = cache_poster_reference(airing.get('Image'))
+                    if (first.archive_episode != event.archive_episode or first.facts != event.facts
+                            or first.facts.pass_match.series_id != event.facts.pass_match.series_id
+                            or archive_posters[identity] != poster):
+                        merged = None
                 if merged is None:
                     if coverage is not None:
                         coverage.suppressed.add(key)
@@ -496,6 +524,8 @@ def _guide_window(payload: object, lookup: GuideChannelLookup, time_s: int, dura
                 continue
             # Store even out-of-window identities so dedup remains first-wins.
             events[identity] = event
+            if archive_revisions:
+                archive_posters[identity] = cache_poster_reference(airing.get('Image'))
             if art is not None and event.start < end and (event.end > start if event.end is not None else event.start >= start):
                 art.add(event_key(event), airing.get('Image'))
     items = [e for e in events.values() if e.start < end and

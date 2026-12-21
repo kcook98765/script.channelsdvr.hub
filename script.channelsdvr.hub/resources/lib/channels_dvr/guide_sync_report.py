@@ -86,9 +86,13 @@ class GuideAttempt:
             if type(timing) is GuideRequestTiming:
                 self.request = timing
 
-    def normalize(self, lookup, payload, start, duration, art, coverage):
+    def normalize(self, lookup, payload, start, duration, art, coverage, *, archive_revisions=False):
         started = time.monotonic()
-        page = lookup.display_window(payload, start, duration=duration, art=art, coverage=coverage)
+        if archive_revisions:
+            page = lookup.display_window(payload, start, duration=duration, art=art, coverage=coverage,
+                                         archive_revisions=True)
+        else:
+            page = lookup.display_window(payload, start, duration=duration, art=art, coverage=coverage)
         self.normalization_ms = elapsed_ms(started, time.monotonic())
         if isinstance(payload, list):
             counts = dict(page.counts)

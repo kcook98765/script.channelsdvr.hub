@@ -88,8 +88,8 @@ class PassDraftTests(TestCase):
         draft = PassDraft.read(source)
         edited = draft.condition('IN', 'Time', ['Friday 8:00pm', 'Saturday 6:30pm'])
         self.assertEqual(draft.payload(), source)
-        self.assertEqual(edited.payload(), source | {'IN': {'Time': ['Friday 8:00pm', 'Saturday 6:30pm']}})
-        self.assertEqual(edited.options(Name='New name').payload(), edited.payload() | {'Name': 'New name'})
+        self.assertEqual(edited.payload(), {**source, 'IN': {'Time': ['Friday 8:00pm', 'Saturday 6:30pm']}})
+        self.assertEqual(edited.options(Name='New name').payload(), {**edited.payload(), 'Name': 'New name'})
 
     def test_no_coercion_of_numeric_web_conditions_or_false_zero(self):
         draft = PassDraft.read({'EQ': {}})
@@ -198,7 +198,7 @@ class NativeDraftPreviewTests(TestCase):
                {'EQ': {'SeasonNumber': '0'}}, {'GT': {'Duration': 3600}}, {'NI': {'Genres': []}},
                {'IN': {'Title': ['one', ' ']}}, {'IN': {'Title': ['one'] * 17}},
                {'IN': {'Title': 'x' * 513}}, {'IN': {'Title': 'a\nb'}})
-        drafts = [PassDraft.read({'NE': {'Channel': '4'}} | extra) for extra in bad]
+        drafts = [PassDraft.read({'NE': {'Channel': '4'}, **extra}) for extra in bad]
         drafts.extend((PassDraft.read({'EQ': {}, 'IN': None}),
                        PassDraft('{"EQ":{"Title":"a"},"EQ":{"Title":"b"}}')))
         for draft in drafts:
@@ -250,7 +250,7 @@ class NativeDraftPreviewTests(TestCase):
 
         airing = dict(Title='[B]Copper[/B]', Time=100, Duration=30, OriginalDate='2026-12-10',
                       Channels=['4.1', '4.2'], Channel='7.2')
-        body = present([airing | {'Time': 200}, airing])
+        body = present([{**airing, 'Time': 200}, airing])
         self.assertIn('Showing 2 of 2', body)
         self.assertLess(body.index('time-100'), body.index('time-200'))
         self.assertIn('time-100 – time-130', body)
@@ -259,13 +259,13 @@ class NativeDraftPreviewTests(TestCase):
         self.assertNotIn('[B]', body)
         self.assertNotIn('Incomplete preview', body)
         self.assertIn('Incomplete preview', present([dict(Title='Missing details', Time=100)]))
-        self.assertIn('Incomplete preview', present([airing | {'Channels': [str(i) for i in range(17)]}]))
+        self.assertIn('Incomplete preview', present([{**airing, 'Channels': [str(i) for i in range(17)]}]))
         capped = present([airing] * 25)
         self.assertIn('Showing 24 of 25', capped)
         self.assertEqual(capped.count('Airtime'), 24)
         self.assertIn('Incomplete preview', capped)
         self.assertIn('returned no matches', present([]))
         for invalid in (None, {'matches': []}, [airing, {'error': 'private'}], [airing] * 1001,
-                        [airing | {'Time': True}], [airing | {'Channels': ['4.1', 80]}]):
+                        [{**airing, 'Time': True}], [{**airing, 'Channels': ['4.1', 80]}]):
             with self.assertRaises(PreviewError):
                 present(invalid)

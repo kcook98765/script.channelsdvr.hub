@@ -3,7 +3,10 @@
 from dataclasses import FrozenInstanceError, fields, replace
 from datetime import datetime, timezone
 import unittest
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+try:
+    from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+except ImportError:
+    ZoneInfo = None
 
 from channels_dvr.cache import SnapshotCache
 from channels_dvr.models import (
@@ -24,7 +27,7 @@ class ModelTests(unittest.TestCase):
             ChannelKey: "namespace source_id channel_id",
             Channel: "key number name groups source_name inferred_source_id",
             Event: ("id channel start end title description episode_title content_rating quality_rating facts "
-                    "archive_art action_qualified"),
+                    "archive_art action_qualified archive_episode"),
             Recording: ("id title show season episode is_movie created duration watched resume "
                         "namespace provenance show_id watched_known resume_known facts progress_program continue_position"),
             RecordingGroup: "show season is_movie recordings namespace provenance show_id",
@@ -108,6 +111,7 @@ class RepositoryTests(unittest.TestCase):
         self.assertTrue(any(a.end < b.start for a, b in zip(known, known[1:])))
         self.assertTrue(any(a.start < b.start < a.end for a, b in zip(known, known[1:])))
 
+    @unittest.skipIf(ZoneInfo is None, "requires stdlib IANA timezone support")
     def test_dst_fold_is_two_distinct_instants(self):
         try:
             zone = ZoneInfo("America/Los_Angeles")

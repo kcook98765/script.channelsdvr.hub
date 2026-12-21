@@ -185,8 +185,8 @@ class BookmarkStorageTests(unittest.TestCase):
 
     def test_failed_sync_never_attempts_replacement(self):
         self.assertTrue(self.store.save(self.saved))
-        with (patch.object(bookmark_storage.os, 'fsync', side_effect=OSError('synthetic sync failure')) as sync,
-              patch.object(bookmark_storage.os, 'replace') as publish):
+        fsync = patch.object(bookmark_storage.os, 'fsync', side_effect=OSError('synthetic sync failure'))
+        with fsync as sync, patch.object(bookmark_storage.os, 'replace') as publish:
             self.assertFalse(self.store.save(replace(self.saved, last_view='DVR')))
             sync.assert_called_once()
             publish.assert_not_called()

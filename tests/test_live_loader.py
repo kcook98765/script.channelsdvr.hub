@@ -1,4 +1,5 @@
 """Pure event-gated worker tests; all addresses and metadata are synthetic."""
+from __future__ import annotations
 
 from dataclasses import FrozenInstanceError, fields
 from threading import Event, Thread, get_ident

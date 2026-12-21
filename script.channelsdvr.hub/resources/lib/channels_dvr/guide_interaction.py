@@ -29,9 +29,15 @@ class GuideInteraction:
         if (w.view == 'Guide' and w._chrome.guide_region == 'grid'
                 and w._large_exercise is None and w._development_blocked is None and w._guide_runtime.ready
                 and CONTENT in w._chrome.presented and w._chrome.focus() == CONTENT):
-            # A scroll inside one product stays in the same grid visit.
-            scope = (w._chrome.layout, id(w.guide), w._guide_runtime.revision, w.guide.group,
-                     w.guide.source_filter, id(w.guide.current_product))
+            product = w.guide.current_product
+            binding = (id(w.guide), id(product))
+            if product is not None and product.source.viewport_keys is not None:
+                # Changing the loaded rows within a saved time page keeps
+                # queued directions on the same grid. Clicks keep their
+                # separate exact snapshot and airing checks.
+                binding = (product.source.owner, id(product.channels), product.source.horizon)
+            scope = (w._chrome.layout, w._guide_runtime.revision, w.guide.group,
+                     w.guide.source_filter, binding)
         w._dispatcher.set_guide_grid(scope)
 
     def flush_grid(self):

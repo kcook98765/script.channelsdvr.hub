@@ -2,9 +2,11 @@
 from time import monotonic
 
 from .guide_archive_page import ArchiveSource, COMPACT_ARCHIVE_MIN_CHANNELS
-from .guide_disk_cache import browse_until, guide_days
-from .guide_limits import COMPACT_SLOTS, SLOT, refresh_interval, response_preset
+from .guide_disk_cache import MAX_VIEWPORT_KEYS, browse_until, guide_days
+from .guide_limits import COMPACT_SLOTS, DAY_BATCH, DAY_SECONDS, SLOT, refresh_interval, response_preset
 from .guide_storage_budget import SETTING, storage_mode
+
+RIGHT_OVERLAP = DAY_BATCH + 7200
 
 
 def same_view(runtime, context, allow_preview_route):
@@ -128,6 +130,69 @@ def request_page(runtime, start, focus, *, scroll=False):
     options = {"scroll": True} if scroll else {}
     runtime.request(max(bounds[0],start),focus=focus,background=True,prefer_cache=True,**options)
     return True
+
+
+def viewport_keys(guide):
+    if len(guide.repository.channels) < COMPACT_ARCHIVE_MIN_CHANNELS:
+        return None
+    if guide.by_number and guide.channel_preferences is not None and guide.channel_preferences[1]:
+        # The existing filtered duplicate-number fallback has a page-wide
+        # observation budget. Preserve its row mapping with a full page.
+        return None
+    keys = guide.viewport_keys(guide.rows)
+    if len(keys) > MAX_VIEWPORT_KEYS:
+        keys = guide.viewport_keys()
+    return keys if len(keys) <= MAX_VIEWPORT_KEYS else None
+
+
+def cover_rows(runtime):
+    w = runtime.window
+    if (not runtime.cached_display or not runtime.ready or runtime.context is not None
+            or runtime._request is not None or runtime.result is not None
+            or not w._metadata_loader.work_quiet or not w._owns_input() or w._playback_ui.live_pending
+            or w._route.parent is not None or w._chrome.guide_region != 'grid'):
+        return
+    guide = w.guide
+    src = guide.current_product.source
+    if src.viewport_keys is None:
+        return
+    keys = viewport_keys(guide)
+    if keys is not None and src.viewport_keys.issuperset(guide.viewport_keys()):
+        return
+    tick = monotonic()
+    attempt = (src.ticket, guide.group, guide.source_filter, keys)
+    if runtime._rows_attempt is not None and runtime._rows_attempt[0] == attempt and tick < runtime._rows_attempt[1]:
+        return
+    runtime._rows_attempt = (attempt, tick + .25)
+    runtime.request(src.horizon[0], focus=guide.selection.anchor, background=True,
+                    prefer_cache=True, rows_refresh=True)
+
+
+def extend_right(runtime) -> None:
+    """Stage the next window ahead of an actual Right move, with overlap."""
+    w = runtime.window
+    if (not runtime._prefer_day or runtime.context is not None
+            or not runtime.ready or not w._metadata_loader.work_quiet):
+        return
+    start, end = w.guide.repository.horizon
+    current = w.guide.selection.anchor
+    archive = runtime._archive_source(getattr(w, '_development_config', None))
+    if archive is None:
+        if runtime.standard_cache or end-start != DAY_SECONDS or not end-DAY_BATCH <= current < end:
+            return
+    elif not end-3600 <= current < end:
+        return
+    tick = monotonic()
+    if tick < runtime._next_edge_attempt:
+        return
+    runtime._next_edge_attempt = tick + 15
+    if runtime.standard_cache:
+        bounds = time_range(runtime)
+        if bounds is not None and end<bounds[1]:
+            # Stay inside the displayed page and leave room for the next time slot.
+            request_page(runtime, max(start, end-2*3600), current)
+    else:
+        runtime.request(end - RIGHT_OVERLAP, focus=current, background=True)
 
 
 def cover_scroll(runtime) -> None:
