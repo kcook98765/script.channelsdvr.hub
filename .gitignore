@@ -14,6 +14,7 @@
 !/tests/guide_fill_fixture.py
 !/tests/test_guide_fill.py
 !/tests/test_guide_slot_fill.py
+!/tests/test_native_guide_omissions.py
 !/tests/test_cache_lifecycle.py
 !/tests/test_guide_scalability.py
 !/tests/test_dedup.py
@@ -79,6 +80,7 @@
 !/docs/THEME-POLISH.md
 !/docs/PASS-EDITOR.md
 !/docs/FOUR-KODI-LANES.md
+!/docs/NATIVE-GUIDE-PARITY-EXPERIMENT.md
 
 # Defense in depth, including anything accidentally created within the package.
 AGENTS.md

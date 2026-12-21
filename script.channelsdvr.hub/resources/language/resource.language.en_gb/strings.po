@@ -4882,3 +4882,7 @@ msgstr ""
 msgctxt "#32063"
 msgid "The Hub profile is unavailable or is already open in another Hub window."
 msgstr ""
+
+msgctxt "#32064"
+msgid "Half-hours saved with native Guide omissions · {count}"
+msgstr ""

@@ -17,6 +17,7 @@ MODULES = (
     "test_guide_fill",
     "test_kodi_guide_fill_fixture",
     "test_guide_slot_fill",
+    "test_native_guide_omissions",
     "test_guide_sync_report",
     "test_guide_format_audit",
     "test_guide_scalability",

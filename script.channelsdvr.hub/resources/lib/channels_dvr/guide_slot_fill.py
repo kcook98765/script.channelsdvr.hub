@@ -9,7 +9,7 @@ from uuid import uuid4
 from .artwork import ArtBuilder
 from .guide_delivery import GuideDelivery
 from .guide_disk_cache import MAX_ROWS, MAX_SLOT_ROWS, cache_scope
-from .guide_fill_store import SlotFillStore
+from .guide_fill_store import NATIVE_OMISSIONS, SlotFillStore
 from .guide_limits import SLOT
 from .guide_storage_budget import StoragePaused
 from .guide_sync_report import GuideAttempt, IDLE_RESULTS, elapsed_ms
@@ -190,8 +190,14 @@ def _fill_claimed(cache, config, client, now, check, version, keys, store, plan,
             window = GuideDelivery(window.start, window.end, window.delivered, window.suppressed | unknown_end_channels)
         delivered = {(key.source_id, key.channel_id) for key in window.delivered - window.suppressed}
         counts = dict(result.counts)
-        clean = result.state in _COMPLETE and not window.suppressed and window.delivered == visible
-        if len(events) > MAX_ROWS and clean:
+        clean = result.state in _COMPLETE and not coverage.suppressed and not unknown_end_channels
+        omitted = window.delivered != visible
+        native_omissions = (clean and omitted and bool(delivered) and not lineup.quarantined
+                            and not counts.get('quarantined_guide_rows') and not counts['unknown_duration'])
+        saveable_delivery = clean and (not omitted or native_omissions)
+        if saveable_delivery:
+            attempt.visible_delivery = len(delivered), len(visible)
+        if len(events) > MAX_ROWS and saveable_delivery:
             events = tuple(e for e in events if e.end > now)
         if result.state not in (*_COMPLETE, DataState.PARTIAL):
             outcome = 'malformed'
@@ -199,13 +205,15 @@ def _fill_claimed(cache, config, client, now, check, version, keys, store, plan,
         elif counts['conflicts']:
             outcome = 'partial'
             detail = 'data_rejected'
-        elif len(events) > MAX_SLOT_ROWS or (len(events) > MAX_ROWS and not clean):
+        elif len(events) > MAX_SLOT_ROWS or (len(events) > MAX_ROWS and not saveable_delivery):
             outcome = 'oversized'
             detail = 'row_limit'
-        elif result.state is DataState.PARTIAL or window.suppressed:
+        elif not clean:
             outcome = 'partial'
             detail = 'data_rejected'
-        elif has_rows and window.delivered != visible:
+        elif native_omissions:
+            outcome = detail = NATIVE_OMISSIONS
+        elif has_rows and omitted:
             outcome = 'partial'
             detail = 'coverage_gap'
         elif events:
@@ -215,7 +223,7 @@ def _fill_claimed(cache, config, client, now, check, version, keys, store, plan,
             outcome = detail = 'row_gap' if has_rows else 'known_empty'
         attempt.result = IDLE_RESULTS[detail]
         save_slot = ((events and not counts['conflicts'] and outcome in ('listings', 'partial', 'expanded'))
-                     or outcome in ('known_empty', 'row_gap'))
+                     or outcome in ('known_empty', 'row_gap', NATIVE_OMISSIONS))
 
     retry = None
 
@@ -233,7 +241,7 @@ def _fill_claimed(cache, config, client, now, check, version, keys, store, plan,
         if save_slot:
             rows = iter(events)
             art_refs = art.freeze()
-            if outcome == 'expanded':
+            if len(events) > MAX_ROWS:
                 extra = rows
             encoded = cache.encode_rows(plan.start, plan.start+SLOT, islice(rows, MAX_ROWS), now, check,
                                         art=art_refs, delivery=(window,), revisions=True)

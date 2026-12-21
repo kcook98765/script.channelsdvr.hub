@@ -513,6 +513,7 @@ _ROWS = (
     ('guide_saved_progress_retry', 32052, 'Saved Guide · {saved}/{total} half-hours · {pending} to retry'),
     ('guide_storage_mode', 32053, 'Storage mode · {mode}'),
     ('guide_saved_unproven', 32054, 'Checked without verified coverage · {count} half-hours'),
+    ('guide_saved_native_omissions', 32064, 'Half-hours saved with native Guide omissions · {count}'),
     ('record_index_refresh', 31920, 'Refresh index'),
     ('record_index_count', 31922, 'Indexed {count} of {total} recordings'),
     ('record_index_count_unknown', 31923, 'Indexed {count} recordings'),

@@ -11,7 +11,8 @@ from .operation_storage import sqlite3
 CADENCE = 10
 REPAIR_DELAY = 60
 MAX_AGE = 2 * DAY_SECONDS
-_GOOD = frozenset(('listings', 'known_empty', 'row_gap', 'expanded'))
+NATIVE_OMISSIONS = 'native_omissions'
+_GOOD = frozenset(('listings', 'known_empty', 'row_gap', 'expanded', NATIVE_OMISSIONS))
 _FAILED = frozenset(('partial', 'transport', 'oversized', 'malformed'))
 _ATTEMPTS = """CREATE TABLE IF NOT EXISTS guide_fill_attempts (
     scope TEXT NOT NULL, start INTEGER NOT NULL, attempted INTEGER NOT NULL,
@@ -23,7 +24,7 @@ _ATTEMPTS = """CREATE TABLE IF NOT EXISTS guide_fill_attempts (
 _RUNS = """CREATE TABLE IF NOT EXISTS guide_fill_runs (
     scope TEXT PRIMARY KEY, token TEXT NOT NULL, next_at INTEGER NOT NULL
 ) WITHOUT ROWID"""
-# A failed attempt may retain a previously complete block. Keep proof with
+# A failed attempt may retain a previous successful block. Keep proof with
 # that block so replacing or pruning the block also retires its proof.
 _RETAINED_COMPLETE = """CREATE TABLE IF NOT EXISTS guide_fill_retained_complete (
     block INTEGER PRIMARY KEY CHECK(block < 0) REFERENCES blocks(start) ON DELETE CASCADE,
@@ -75,7 +76,8 @@ def saved_slots(db, scope, start, end, now, *, complete_only=False):
     if complete_only:
         complete = "AND (s.outcome IN ('listings','known_empty','row_gap','expanded')"
         if has_retained_complete(db):
-            complete += ' OR EXISTS (SELECT 1 FROM guide_fill_retained_complete c WHERE c.block=b.start)'
+            complete += (' OR EXISTS (SELECT 1 FROM guide_fill_retained_complete c WHERE c.block=b.start'
+                         " AND c.outcome IN ('listings','known_empty','row_gap','expanded'))")
         complete += ') '
     return tuple(db.execute(
         'SELECT s.start,b.start FROM guide_fill_attempts s JOIN blocks b ON b.start=s.segment '
@@ -230,8 +232,14 @@ class SlotFillStore:
                delivered=(), observed_result=None, observe_capacity=False, growth=None):
         if outcome not in _GOOD | _FAILED:
             raise ValueError('invalid Guide slot outcome')
-        if (outcome == 'expanded') != (encoded is not None and extra is not None):
+        expanded = extra is not None
+        if ((expanded and (encoded is None or outcome not in ('expanded', NATIVE_OMISSIONS)))
+                or (outcome == 'expanded' and not expanded)):
             raise ValueError('invalid expanded Guide slot outcome')
+        native_omissions = outcome == NATIVE_OMISSIONS
+        if native_omissions and (not delivered or encoded is None
+                                 or [row[:2] for row in encoded[2]] != [(plan.start, plan.start+SLOT)]):
+            raise ValueError('native Guide delivery could not be saved')
         cache_result = 'receipt_saved'
         before = after = schema = None
         with self.cache._open(write=True, observe_capacity=observe_capacity and outcome in _GOOD) as db:
@@ -253,22 +261,30 @@ class SlotFillStore:
             if segment is not None and outcome == 'partial':
                 cache_result = 'saved_retained'
                 encoded = None  # Preserve an earlier observation, including an exact empty slot.
-            if encoded is not None and populated:
-                missing = not encoded[0] or any(key not in delivered for key in self.cache.slot_channels(db, segment))
+            if encoded is not None and not native_omissions:
+                missing = populated and (not encoded[0] or
+                          any(key not in delivered for key in self.cache.slot_channels(db, segment)))
+                if outcome == 'known_empty' and segment is not None and not populated:
+                    # A reply with no observed keys cannot erase an earlier
+                    # explicit empty-row observation.
+                    proof = (db.execute('SELECT outcome FROM guide_fill_retained_complete WHERE block=?',
+                                        (segment,)).fetchone() if has_retained_complete(db) else None)
+                    saved_outcome = proof[0] if proof else previous_outcome
+                    missing = saved_outcome in ('row_gap', NATIVE_OMISSIONS)
                 if missing:
                     outcome, encoded = 'partial', None
                     cache_result = 'coverage_rejected'
             if encoded is not None:
                 if len(encoded[0]) > MAX_ROWS:
                     raise ValueError('Guide slot exceeds row budget')
-                if (growth is not None and segment is None and outcome in ('listings', 'expanded')
+                if (growth is not None and segment is None and outcome in ('listings', 'expanded', NATIVE_OMISSIONS)
                         and encoded[0] and encoded[2]):
                     before = _occupied_bytes(db)
                 # Negative IDs allow the legacy blocks and exact slots to share
                 # the indexed airings tables without changing any old time key.
                 if segment is None:
                     segment = min(0, db.execute('SELECT min(start) FROM blocks').fetchone()[0] or 0)-1
-                if outcome == 'expanded':
+                if expanded:
                     self.cache.store_expanded_slot(db, segment, self.scope, now, encoded, extra, plan.start,
                                                    check, art)
                 else:
