@@ -7,17 +7,25 @@ from dataclasses import dataclass
 from .models import ChannelKey
 
 
+def airing_key(event):
+    return event.channel, event.id, event.start
+
+
 @dataclass(frozen=True)
 class GuideDelivery:
     start: int
     end: int
     delivered: frozenset[ChannelKey]
     suppressed: frozenset[ChannelKey]
+    clean: bool = False
+    airings: frozenset[tuple[ChannelKey, str, int]] | None = None
 
     @classmethod
-    def from_rows(cls, start, duration, coverage, visible):
-        return cls(start, start + duration, frozenset(coverage.delivered & visible),
-                   frozenset(coverage.suppressed & visible))
+    def from_rows(cls, start, duration, coverage, visible, *, page=None, clean=False):
+        delivered = frozenset(coverage.delivered & visible)
+        return cls(start, start + duration, delivered,
+                   frozenset(coverage.suppressed & visible), clean and bool(delivered),
+                   None if page is None else frozenset(airing_key(event) for event in page if event.channel in visible))
 
     def gap_label(self, members):
         usable = sum(key in self.delivered and key not in self.suppressed for key in members)

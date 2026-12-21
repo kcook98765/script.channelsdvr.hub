@@ -505,7 +505,9 @@ class NavigationTests(unittest.TestCase):
             if phase == 0:
                 self.assertEqual(w.view, 'Guide')
                 self.assertTrue(runtime.preview_display and runtime.ready)
-                self.assertEqual(len(w.guide.channels), VISIBLE)
+                self.assertEqual(len(w.guide.current_product.channels), VISIBLE)
+                self.assertEqual({c.key for c in w.guide.channels},
+                                 {e.channel for e in w.guide.current_product.events})
                 self.assertEqual(len(w.guide.current_product.events), VALID_FIRST + 6)
                 self.assertEqual(w.controls[114].properties['setLabel'], (w.t('guide_cold_preview'),))
                 self.assertEqual((w.repository.channels, w.repository.events), ((), ()))
@@ -677,7 +679,9 @@ class NavigationTests(unittest.TestCase):
                 self.assertIn('window_4_result=time_budget', details)
                 self.assertIn('verify_status: ok (HTTP 200)', details)
                 self.assertNotIn('response_too_large', details)
-                self.assertEqual(len(w.guide.channels), FORUM33_VISIBLE)
+                self.assertEqual(len(w.guide.current_product.channels), FORUM33_VISIBLE)
+                self.assertEqual({c.key for c in w.guide.channels},
+                                 {e.channel for e in w.guide.current_product.events})
                 self.assertEqual(len(w.guide.current_product.events),
                                  FORUM33_EVENTS - 3 - (5039 if saved_slot else 0))
                 suffix = ' (saved)' if saved_slot else client.suffix
@@ -834,7 +838,9 @@ class NavigationTests(unittest.TestCase):
             if phase == 'damaged':
                 self.assertEqual(opener.requests, [start + i * SLOT for i in range(3)])
                 self.assertTrue(runtime.preview_display and runtime.ready)
-                self.assertEqual(len(w.guide.channels), SMALL_VISIBLE)
+                self.assertEqual(len(w.guide.current_product.channels), SMALL_VISIBLE)
+                self.assertEqual({c.key for c in w.guide.channels},
+                                 {e.channel for e in w.guide.current_product.events})
                 self.assertEqual(session.guide().state, DataState.PARTIAL)
                 self.assertIsNone(session.guide_origin)
                 self.assertIsNone(w.selected_indexed_event())
@@ -1195,6 +1201,9 @@ class NavigationTests(unittest.TestCase):
         scope = BookmarkScope.from_config(DevelopmentConfig.from_address('192.0.2.10'))
         saved = HubBookmarks(scope, recent_terms=('Episode', 'Older phrase'), last_view='Guide')
         w, worker, _, _, publish = self.pending_hub_startup('Last', saved=saved)
+        # The bookmark flow is independent of the recording index worker.
+        # Keep that worker from writing to the disposable profile after cleanup.
+        w._search_ui.record_index.factory = Mock(return_value=Mock(running=False))
         publish()
         w.process_pending()
         self.assertEqual((w.view, w.search_query, w.search_selection), ('Guide', '', None))

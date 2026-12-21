@@ -65,8 +65,8 @@ class PackageTests(unittest.TestCase):
         root = ET.parse(ADDON / "addon.xml").getroot()
         self.assertEqual(root.tag, "addon")
         self.assertEqual(root.get("id"), "script.channelsdvr.hub")
-        self.assertEqual(root.get("version"), "0.5.0")
-        self.assertIn("0.5.0 Alpha", root.findtext("extension/news"))
+        self.assertEqual(root.get("version"), "0.5.1")
+        self.assertIn("0.5.1 Alpha", root.findtext("extension/news"))
         self.assertEqual([(n.get("addon"), n.get("version")) for n in root.findall("requires/import")],
                          [("xbmc.python", "3.0.0")])
         entries = {n.get("point"): n for n in root.findall("extension")}

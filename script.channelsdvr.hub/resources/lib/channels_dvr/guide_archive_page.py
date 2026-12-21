@@ -35,6 +35,7 @@ class ArchiveSource:
     cache_only: bool = False
     storage_mode: str = 'auto'
     viewport_keys: tuple[ChannelKey, ...] | None = None
+    native_roster: bool = False
 
 
 @dataclass(frozen=True)
@@ -68,6 +69,7 @@ def read_page(config, source, start, check, *, delivery=None):
     if not keys:
         return None
     scope = cache_scope(config, {'identity_verified': True, 'version': source.version}, keys.values())
+    catalog_keys = keys
     exact = None
     if source.viewport_keys is not None:
         keys = {(key.source_id, key.channel_id): key for key in source.viewport_keys
@@ -75,9 +77,18 @@ def read_page(config, source, start, check, *, delivery=None):
         exact = tuple(keys)
     cache = GuideDiskCache(source.profile, source.days, storage_mode=source.storage_mode)
     observed = [] if delivery is not None else None
-    rows = cache.page(scope, start, stop, source.now, check, include_art=True, delivery=observed,
-                      viewport_keys=exact)
-    if rows is None and start % SLOT == 0:
+    native = []
+    if source.native_roster:
+        stop = min(stop, start + COMPACT_SLOTS * SLOT)
+        page_end = []
+        rows = cache.page(scope, start, stop, source.now, check, include_art=True, fill_slots=True,
+                          page_end=page_end, viewport_keys=exact, native_delivery=native)
+        if rows is not None:
+            stop, = page_end
+    else:
+        rows = cache.page(scope, start, stop, source.now, check, include_art=True, delivery=observed,
+                          viewport_keys=exact)
+    if rows is None and not source.native_roster and start % SLOT == 0:
         stop = min(stop, start + COMPACT_SLOTS * SLOT)
         page_end = []
         rows = cache.page(scope, start, stop, source.now, check, include_art=True,
@@ -105,6 +116,15 @@ def read_page(config, source, start, check, *, delivery=None):
                     if unusable:
                         suppressed.add(key)
             delivery.append(GuideDelivery(begin, end, frozenset(received), frozenset(suppressed)))
+        for begin, end, verified, rows, ids in native:
+            received = frozenset(catalog_keys[device, channel] for device, channel, matched, _ in rows
+                                 if matched and (device, channel) in catalog_keys)
+            suppressed = frozenset(catalog_keys[device, channel] for device, channel, _, unusable in rows
+                                   if unusable and (device, channel) in catalog_keys)
+            airings = frozenset((keys[device, channel], programme, start)
+                                for device, channel, programme, start in ids if (device, channel) in keys)
+            delivery.append(GuideDelivery(begin, end, received, suppressed,
+                                          verified and bool(received) and not suppressed, airings))
     return tuple(events), (start, stop)
 
 
@@ -283,7 +303,8 @@ def compact_preview(config, source, start, client, check, memo=None, *, clock=mo
             if page.state not in _OK:
                 return None
             refs = art.freeze().references
-            window = GuideDelivery.from_rows(instant, SLOT, coverage, visible)
+            window = GuideDelivery.from_rows(instant, SLOT, coverage, visible, page=page.items,
+                                             clean=not coverage.suppressed and not full.quarantined)
             rows = ((e, None) for e in page.items if e.channel in visible)
             slot_rows = []
         else:

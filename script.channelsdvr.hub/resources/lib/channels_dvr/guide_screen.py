@@ -295,7 +295,10 @@ def paint_guide(w, retained, data):
         if width:
             painted.append((cell, (x, y, width, height)))
             if hittable and not cell.overflow:
-                w._hit_plan.append(Hit((x, y, width, height), ('cell', cell.channel, cell.event_id, cell.start)))
+                target = ('cell', cell.channel, cell.event_id, cell.start)
+                if cell.event_start is not None:
+                    target += (cell.event_start,)
+                w._hit_plan.append(Hit((x, y, width, height), target))
         else:
             limited = True
             # Never borrow a live hit's pixel for a different airing's cursor.
@@ -333,10 +336,11 @@ def paint_guide(w, retained, data):
             title = w.t(gap_scope[0]) if cell.selected else ''
         if live and not guide.group_numbers and cell.event_id is None and not cell.overflow:
             title = station_label(guide.channel(cell.channel), title, w.strings)
-        marker = flags.get((cell.channel, cell.event_id, cell.start)) if now is not None and cell.start > now else None
+        exact_start = cell.start if cell.event_start is None else cell.event_start
+        marker = flags.get((cell.channel, cell.event_id, exact_start)) if now is not None and exact_start > now else None
         icon = _job_icon_texture(marker, width)
         if icon is not None:
-            deadline = cell.start if deadline is None else min(deadline, cell.start)
+            deadline = exact_start if deadline is None else min(deadline, exact_start)
         caption_top = 3 if cell.row in split_rows else ROW_CAPTION_TOP
         caption = ('› ' if cell.selected else '') + ('‹ ' if cell.continues_left else '') + title
         if cell.continues_right:

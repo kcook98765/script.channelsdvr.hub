@@ -81,14 +81,15 @@ def _occupied_bytes(db):
     return (pages-free)*size
 
 
-def saved_slots(db, scope, start, end, now, *, complete_only=False):
+def saved_slots(db, scope, start, end, now, *, complete_only=False, roster_only=False):
     """Return saved row IDs in time order, including exact empty observations."""
     if not has_slots(db):
         return ()
     complete = ''
     proof = ()
-    if complete_only:
-        proof = tuple(sorted(_COMPLETE))
+    if complete_only or roster_only:
+        outcomes = (_COMPLETE - {'known_empty'}) | {NATIVE_OMISSIONS} if roster_only else _COMPLETE
+        proof = tuple(sorted(outcomes))
         outcomes = ','.join('?' for _ in proof)
         complete = f'AND (s.outcome IN ({outcomes})'
         if has_retained_complete(db):

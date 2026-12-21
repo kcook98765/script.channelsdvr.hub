@@ -150,7 +150,7 @@ class PlaybackUI:
             channel = next((c for c in offer.channels if c.key == key), None)
             if channel is None or key.namespace != config.namespace:
                 return None
-            group = frozenset(c.key for c in offer.channels) if offer.grouped else None
+            group = offer.catalog_group
             return self._live_selection(channel, require_source=True,
                                         expected_build=offer.catalog.version,
                                         expected_live_number=channel.number, expected_live_group=group)

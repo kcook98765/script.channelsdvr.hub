@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.1 Alpha (private candidate)
+
+- Build the default Guide from exact channel and source rows delivered for the visible time window. Group by number for display and keep programme details and actions tied to the original airing.
+- Save verified native subsets and recheck sparse upcoming half-hours on a bounded schedule. Keep earlier saved listings through refresh failures.
+- Keep explicit Source views and independent channel inventory available under the existing verification rules.
+
 ## 0.5.0 Alpha (private candidate)
 
 - Browse large saved Guides in a bounded channel window. Saved Guide search also finds offscreen listings.

@@ -528,7 +528,7 @@ class GuideRuntime:
                 return
             source = w._metadata_loader.prepare(origin.events, origin.channels, origin.namespace,
                 origin.version, origin.horizon, origin.fetched_at, origin.owner, origin.ticket,
-                origin.metadata_generation, delivery=origin.delivery, group_numbers=True)
+                origin.metadata_generation, delivery=origin.delivery, group_numbers=True, native_roster=True)
         else:
             base = w.data_session.guide()
             if base.updated_at is None or base.loading:

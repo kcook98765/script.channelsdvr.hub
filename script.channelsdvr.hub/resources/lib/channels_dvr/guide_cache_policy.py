@@ -73,7 +73,7 @@ def archive_source(runtime, config, *, cold=False):
             return None
     return ArchiveSource(runtime._disk_profile,version,channels,
                          w.utc_now(),guide_days(w.get_setting('guide_cache_days')),True,
-                         storage_mode(w.get_setting(SETTING)))
+                         storage_mode(w.get_setting(SETTING)), native_roster=True)
 
 
 def warm(runtime, tick):
@@ -113,6 +113,8 @@ def refresh_now_gap(runtime, tick):
     anchor = guide.selection.anchor
     if not slot <= anchor < slot + SLOT or guide.selected_event() is not None:
         return
+    if getattr(guide, 'native', None) is not None:
+        return  # The ordinary exact-slot worker rechecks native empty or sparse delivery.
     runtime._next_auto_attempt = tick + 900
     runtime.request(guide.viewport, focus=anchor, background=True)
 
@@ -226,7 +228,8 @@ def cover_scroll(runtime) -> None:
     # Dense disk misses can return only four compact slots. Anchor at the
     # visible viewport so those validated slots cover the screen, not overlap
     # behind it as the ordinary six-hour disk preview does.
-    overlap = (0 if dense else
+    product = getattr(guide, 'current_product', None)
+    overlap = (0 if dense or product is not None and getattr(product.source, 'native_roster', False) else
                (6*SLOT if runtime._scroll_direction < 0 else 2*SLOT))
     start = max(first, viewport - overlap)
     # One worker and one latest viewport. Do not queue or replay keypresses.

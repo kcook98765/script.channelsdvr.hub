@@ -18,7 +18,7 @@ from typing import Callable, Iterator, Mapping, TypeVar
 
 from .python_compat import dataclass
 from .models import Channel, ChannelKey, Event
-from .guide_delivery import GuideDelivery
+from .guide_delivery import GuideDelivery, airing_key
 from .guide_limits import DAY_SECONDS, DAY_EVENT_LIMIT
 from .search import ProgrammeSearchIndex
 
@@ -46,6 +46,7 @@ class IndexInput:
     delivery: tuple[GuideDelivery, ...] = ()
     group_numbers: bool = False
     viewport_keys: frozenset[ChannelKey] | None = None
+    native_roster: bool = False
 
 
 @dataclass(frozen=True, eq=False, init=False, slots=True)
@@ -60,6 +61,7 @@ class Schedule:
     last_ended: tuple[int, ...]
     size: int
     tree: tuple[int, ...]
+    fragments: Mapping | None
 
     def __init__(self) -> None:
         raise TypeError("Schedules are factory-owned")
@@ -110,6 +112,7 @@ class IndexProduct:
     indexed_events: int
     tree_entries: int
     search_index: ProgrammeSearchIndex | None
+    native: object | None
     _seal: object
 
     def __init__(self) -> None:
@@ -171,6 +174,26 @@ def _schedule(events: list[Event], check: Callable[[], None]) -> Schedule:
         else:
             ends[index] = min(event.start + 1800, successor
                               if successor is not None else event.start + 1800)
+    return _timed_schedule(ordered, starts, ends, positions, first_ids, None, check)
+
+
+def fragment_schedule(pieces, check=_noop):
+    """Index visible fragments while retaining the original airing objects."""
+    check()
+    ordered = sorted(pieces, key=lambda piece: (piece[0], piece[2].start, piece[2].id))
+    events, starts, ends = [], [], []
+    fragments = {}
+    for index, (start, end, event) in enumerate(ordered):
+        _tick(index, check)
+        starts.append(start)
+        ends.append(end)
+        events.append(event)
+        fragments.setdefault(airing_key(event), []).append(index)
+    mapping = MappingProxyType({key: tuple(indices) for key, indices in fragments.items()})
+    return _timed_schedule(events, starts, ends, {}, {}, mapping, check)
+
+
+def _timed_schedule(ordered, starts, ends, positions, first_ids, fragments, check):
     prefix: list[int] = []
     maximum = None
     ended: list[tuple[int, int]] = []
@@ -217,6 +240,7 @@ def _schedule(events: list[Event], check: Callable[[], None]) -> Schedule:
     check()
     object.__setattr__(result, "positions", MappingProxyType(positions))
     object.__setattr__(result, "first_ids", MappingProxyType(first_ids))
+    object.__setattr__(result, "fragments", fragments)
     check()
     return result
 
@@ -305,6 +329,7 @@ def build_index(source: IndexInput, *, check: Callable[[], None] = _noop) -> Ind
             or (source.viewport_keys is not None and (
                 type(source.viewport_keys) is not frozenset or source.metadata_generation is not None))
             or type(source.delivery) is not tuple
+            or type(source.native_roster) is not bool or source.native_roster and not source.group_numbers
             or (source.metadata_generation is not None and (
                 type(source.metadata_generation) is not int or source.metadata_generation < 0))):
         raise ValueError("invalid_index_input")
@@ -313,7 +338,8 @@ def build_index(source: IndexInput, *, check: Callable[[], None] = _noop) -> Ind
         check()
         if (type(window) is not GuideDelivery or type(window.start) is not int or type(window.end) is not int
                 or window.start >= window.end or (previous_end is not None and window.start < previous_end)
-                or type(window.delivered) is not frozenset or type(window.suppressed) is not frozenset):
+                or type(window.delivered) is not frozenset or type(window.suppressed) is not frozenset
+                or type(window.clean) is not bool or (window.airings is not None and type(window.airings) is not frozenset)):
             raise ValueError("invalid_guide_delivery")
         previous_end = window.end
     viewport_channels = []
@@ -358,6 +384,11 @@ def build_index(source: IndexInput, *, check: Callable[[], None] = _noop) -> Ind
     numbers, singles = _number_schedules(channels, schedules, source.events, check) if source.group_numbers else ({}, {})
     object.__setattr__(product, "numbers", MappingProxyType(numbers))
     object.__setattr__(product, "single_numbers", MappingProxyType(singles))
+    native = None
+    if source.native_roster:
+        from .guide_native import build_native
+        native = build_native(source, channels, schedules, check)
+    object.__setattr__(product, "native", native)
     object.__setattr__(product, "input_events", len(source.events))
     object.__setattr__(product, "indexed_events", indexed)
     object.__setattr__(product, "tree_entries", tree_entries)

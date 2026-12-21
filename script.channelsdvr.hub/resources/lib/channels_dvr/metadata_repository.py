@@ -384,13 +384,16 @@ def _guide(client: MetadataClient, all_channels: MetadataBatch[Channel],
                 events[identity] = event
                 accepted.add(event.channel)
         suppressed.update(coverage.suppressed & visible_keys)
-        if delivery is not None:
-            delivery.append(GuideDelivery.from_rows(start, duration, coverage, visible_keys))
         row_rejected = page.state not in _SUCCESS
         page_counts = dict(page.counts)
         outcome = (_WINDOW_CONFLICT if window_conflict or page_counts["conflicts"] else
                    _WINDOW_ROW_REJECTED if row_rejected else
                    _WINDOW_EMPTY if page.state == DataState.EMPTY else _WINDOW_READY)
+        if delivery is not None:
+            delivery.append(GuideDelivery.from_rows(
+                start, duration, coverage, visible_keys, page=page.items,
+                clean=(outcome in GUIDE_COMPLETE_RESULTS and not coverage.suppressed
+                       and not all_channels.quarantined and not page_counts.get('quarantined_guide_rows'))))
         counts.update(zip(fields, (page_counts["raw_rows"], len(present), visible_events,
                                    page_counts["invalid_rows"], page_counts["invalid_airings"],
                                    page_counts["unjoined"], outcome)))

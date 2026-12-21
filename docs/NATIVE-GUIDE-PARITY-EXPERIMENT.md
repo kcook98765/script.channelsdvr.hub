@@ -1,6 +1,6 @@
 # Native Guide parity experiment
 
-This local branch starts at released Hub 0.5.0, `21e48e514ac36dac6dca1d3c95558e0d0e13cf79`. It changes exact half-hour cache coverage, retry behavior and refresh scheduling. The default grid still uses the public lineup and needs a separate display change before it can match the native roster.
+This local branch starts at released Hub 0.5.0, `21e48e514ac36dac6dca1d3c95558e0d0e13cf79`. This note records the first two experiment phases. See [0.5.1 Alpha review](REVIEW-0.5.1.md) for the subsequent default-grid changes and qualification.
 
 ## How the released grid works
 
@@ -44,7 +44,7 @@ Neither final run recorded a blocked network or process operation. Two earlier P
 
 The recheck follow-up adds eight fake-clock cases for near and far eligibility, retained empty replies, programmes arriving late, contiguous airing boundaries, true failure repair, restart cooldown, clock rollback, large-lineup first-fill fairness, and the storage and receipt-query bounds. The final guarded runs passed 1,296 tests on Python 3.12.3 and 252 on Python 3.8.20, with no blocked operations.
 
-## Remaining display and device verification
+## Display and device verification plan from the cache phases
 
 The default roster still includes inventory placeholders. Its cached channel-only Watch path and cached Now-gap refresh are still governed by the released rules. Replacing an exact slot removes old rows from that slot on disk. The grid can still display an overlapping observation from an adjacent slot or a preferred legacy block. Full native display parity requires a time-aware view over verified response windows.
 
