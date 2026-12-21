@@ -1,6 +1,6 @@
 # Native Guide parity experiment
 
-This local branch starts at released Hub 0.5.0, `21e48e514ac36dac6dca1d3c95558e0d0e13cf79`. It changes exact half-hour cache coverage and retry behavior. The default grid still uses the public lineup and needs a separate display change before it can match the native roster.
+This local branch starts at released Hub 0.5.0, `21e48e514ac36dac6dca1d3c95558e0d0e13cf79`. It changes exact half-hour cache coverage, retry behavior and refresh scheduling. The default grid still uses the public lineup and needs a separate display change before it can match the native roster.
 
 ## How the released grid works
 
@@ -19,6 +19,16 @@ A committed subset is eligible for the regular refresh interval, including an in
 
 Older saved partial attempts keep their recorded outcome. They lack the evidence needed to decide retrospectively whether a response was clean. A subsequent admitted read can record a new outcome under the existing scheduling and retention rules.
 
+## Rechecking sparse future programmes
+
+With automatic refresh enabled, the current UTC half-hour and its next three slots are eligible for an early recheck. At least one hour must have elapsed since the last successful attempt on that slot. Eligibility covers an empty reply, a clean window with omissions, an explicit empty programme row, or a gap in the remaining portion of a saved full-lineup window. The full-lineup gap check uses actual airing intervals, so programmes that touch at a boundary count as continuous coverage. A persistent gap can qualify for at most two early checks while its slot is in the four-slot lookahead. Farther ahead, the existing 6-, 12- or 24-hour setting determines when a saved window becomes due. Off disables early and ordinary refresh while preserving first fill, age-based cache maintenance and genuine-failure repair.
+
+Unchecked near slots go first. An eligible early check can run before farther first-fill work. The other worker ticks remain available for first fill. Once first fill and due repairs have been handled, ordinary refresh rotates through the oldest eligible receipts. Scheduled checks share a persisted minimum 60-second spacing per cache scope. First-fill claims and permitted repairs keep their existing minimum 10-second spacing. With continuous eligible idle time, the scheduled lane can issue at most 60 half-hour Guide reads per hour per scope, plus the existing status and lineup checks for each read. This is a cap. The worker can wait up to five minutes when it finds no work, and normal UI and storage guards can defer it further.
+
+The scheduler reads the existing horizon-limited receipt list and an indexed pace row. It does not scan programme tables while choosing work. The pace row is committed at claim time, so reopening or interrupting the worker cannot reset the cooldown or invalidate the saved observations. No schema or settings migration is involved. A clean literal empty recheck advances the attempt timestamp while preserving the previous positive delivery and its original observation time. It queues no repair. A malformed reply or timeout retains the earlier data under the existing fault policy. A clean reply containing explicit empty rows can replace listings when it still provides the relevant exact channel identities.
+
+All rechecks use the existing all-source acquisition path. The latest positive response supplies its own exact delivered keys. The new timing policy grants no display or action authority and does not trigger a redraw of an already installed page. Existing page adoption and explicit Refresh still apply. The separate display phase described below is still needed to keep the default grid roster and cross-window programme rendering aligned with those delivered keys.
+
 ## Synthetic evidence
 
 The fixture has 549 public visible full keys and 500 Guide JSON rows, including two provider-hidden rows. It returns 498 visible full keys and omits 51. Grouping by number for comparison gives 471 represented numbers out of 495 public numbers, with 24 numbers absent. Returned alternates retain both full identities. The count of 500 is fixture data. A later normal refresh exercises 499 matched keys, and an explicit-empty fixture exercises a one-key subset.
@@ -31,6 +41,8 @@ Offline checks cover adjacent UTC half-hours, exact programme boundaries, explic
 | Python 3.8.20, `tools/test_python38.py` | 244 passed. All 183 packaged Python runtime files compiled and imported. |
 
 Neither final run recorded a blocked network or process operation. Two earlier Python 3.12 runs hit a temporary-directory cleanup error in the existing recent-search test. That test passed in both final runs of the Python 3.12 suite.
+
+The recheck follow-up adds eight fake-clock cases for near and far eligibility, retained empty replies, programmes arriving late, contiguous airing boundaries, true failure repair, restart cooldown, clock rollback, large-lineup first-fill fairness, and the storage and receipt-query bounds. The final guarded runs passed 1,296 tests on Python 3.12.3 and 252 on Python 3.8.20, with no blocked operations.
 
 ## Remaining display and device verification
 

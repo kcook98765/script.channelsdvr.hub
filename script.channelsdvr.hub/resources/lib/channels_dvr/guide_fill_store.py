@@ -11,8 +11,19 @@ from .operation_storage import sqlite3
 CADENCE = 10
 REPAIR_DELAY = 60
 MAX_AGE = 2 * DAY_SECONDS
+REFRESH_PACE = 60
+NEAR_SLOTS = 4
+NEAR_REFRESH_AGE = 3600
 NATIVE_OMISSIONS = 'native_omissions'
-_GOOD = frozenset(('listings', 'known_empty', 'row_gap', 'expanded', NATIVE_OMISSIONS))
+EMPTY_REPLY_RETAINED = 'empty_reply_retained'
+SPARSE_LISTINGS = 'sparse_listings'
+SPARSE_EXPANDED = 'sparse_expanded'
+_EXPANDED = frozenset(('expanded', SPARSE_EXPANDED))
+LISTING_OUTCOMES = _EXPANDED | {'listings', SPARSE_LISTINGS, NATIVE_OMISSIONS}
+_COMPLETE = (LISTING_OUTCOMES - {NATIVE_OMISSIONS}) | {'known_empty', 'row_gap'}
+_GOOD = _COMPLETE | {NATIVE_OMISSIONS, EMPTY_REPLY_RETAINED}
+_NEAR_REFRESH = frozenset(('known_empty', 'row_gap', NATIVE_OMISSIONS, EMPTY_REPLY_RETAINED,
+                           SPARSE_LISTINGS, SPARSE_EXPANDED))
 _FAILED = frozenset(('partial', 'transport', 'oversized', 'malformed'))
 _ATTEMPTS = """CREATE TABLE IF NOT EXISTS guide_fill_attempts (
     scope TEXT NOT NULL, start INTEGER NOT NULL, attempted INTEGER NOT NULL,
@@ -39,6 +50,7 @@ class FillProgress:
     available: int
     pending: int
     failed: int
+    refresh_at: int | None = None
 
 
 @dataclass(frozen=True)
@@ -46,6 +58,7 @@ class SlotPlan:
     start: int
     stage: int
     token: str
+    refresh: bool = False
 
 
 def has_slots(db):
@@ -73,17 +86,21 @@ def saved_slots(db, scope, start, end, now, *, complete_only=False):
     if not has_slots(db):
         return ()
     complete = ''
+    proof = ()
     if complete_only:
-        complete = "AND (s.outcome IN ('listings','known_empty','row_gap','expanded')"
+        proof = tuple(sorted(_COMPLETE))
+        outcomes = ','.join('?' for _ in proof)
+        complete = f'AND (s.outcome IN ({outcomes})'
         if has_retained_complete(db):
             complete += (' OR EXISTS (SELECT 1 FROM guide_fill_retained_complete c WHERE c.block=b.start'
-                         " AND c.outcome IN ('listings','known_empty','row_gap','expanded'))")
+                         f' AND c.outcome IN ({outcomes}))')
+            proof += proof
         complete += ') '
     return tuple(db.execute(
         'SELECT s.start,b.start FROM guide_fill_attempts s JOIN blocks b ON b.start=s.segment '
         'WHERE s.scope=? AND b.scope=s.scope AND b.start<0 AND s.start>=? AND s.start<? '
         'AND ' + OBSERVED + ' BETWEEN ? AND ? ' + complete + 'ORDER BY s.start',
-        (scope, start, end, max(0, now-MAX_AGE), now)))
+        (scope, start, end, max(0, now-MAX_AGE), now, *proof)))
 
 
 def legacy_slots(db, scope, first, end, now):
@@ -101,6 +118,9 @@ class SlotFillStore:
         self.scope = scope
         self.owner = owner
         self.preset = preset
+        # Actual catalog scopes are hex digests. This separate pace row keeps
+        # initial fill independent and survives restart using the same table.
+        self._refresh_scope = 'refresh:' + scope
 
     def _bounds(self, now):
         return now-now%SLOT, browse_until(now, self.cache.days)
@@ -119,9 +139,10 @@ class SlotFillStore:
             (self.scope, start, end))
         return {row[0]: row[1:] for row in rows}, legacy
 
-    def progress(self, now):
+    def progress(self, now, *, refresh_wait=False):
         with self.cache._open() as db:
             rows, legacy = self._current(db, now)
+            refresh_at = self._refresh_at(db, now) if refresh_wait else None
         first, end = self._bounds(now)
         active = {start: row for start, row in rows.items() if row[0] <= now}
         available = {start for start, row in active.items()
@@ -129,34 +150,57 @@ class SlotFillStore:
         failures = [row[2] for row in active.values() if row[3] in _FAILED]
         return FillProgress(len(legacy.keys() | active.keys()), (end-first)//SLOT,
                             len(legacy.keys() | available), sum(stage < 2 for stage in failures),
-                            sum(stage == 2 for stage in failures))
+                            sum(stage == 2 for stage in failures), refresh_at)
+
+    def _refresh_at(self, db, now):
+        if db is not None:
+            pace = db.execute('SELECT next_at FROM guide_fill_runs WHERE scope=?', (self._refresh_scope,)).fetchone()
+            if pace is not None and pace[0] > now:
+                return pace[0]
 
     def _choose(self, db, now, interval):
         rows, legacy = self._current(db, now)
         first, end = self._bounds(now)
+        first_fill = None
         for start in range(first, end, SLOT):
             row = rows.get(start)
             if row is not None and row[0] > now:
                 continue  # Keep later committed evidence across a clock rollback.
             if start not in legacy and (row is None or
                     (row[3] == 'oversized' and row[4] != self.preset) or
-                    (row[3] in _GOOD and (row[5] is None or now-row[5] > MAX_AGE))):
-                return start, 0
-        for stage in (0, 1):
-            for start, (attempted, owner, previous_stage, outcome, _, _, _) in rows.items():
-                if (outcome in _FAILED and stage == previous_stage
-                        and now-attempted >= REPAIR_DELAY*(stage+1)
-                        and (stage == 0 or owner != self.owner)):
-                    return start, stage+1
-        if interval:
-            due = [(observed, start) for start, observed in legacy.items()
-                   if now-observed >= interval and start not in rows]
-            due.extend((observed, start) for start, (attempted, _, _, outcome, _, observed, _) in rows.items()
-                       if attempted <= now and outcome in _GOOD and observed is not None
-                       and now-observed >= interval)
-            if due:
-                return min(due)[1], 0
-        return None
+                    (row[3] in _GOOD and row[5] is None)):
+                first_fill = start
+                break
+        near_end = min(end, first + NEAR_SLOTS * SLOT)
+        if first_fill is not None and first_fill < near_end:
+            return first_fill, 0, False
+        if first_fill is None:
+            for stage in (0, 1):
+                for start, (attempted, owner, previous_stage, outcome, _, _, _) in rows.items():
+                    if (outcome in _FAILED and stage == previous_stage
+                            and now-attempted >= REPAIR_DELAY*(stage+1)
+                            and (stage == 0 or owner != self.owner)):
+                        return start, stage+1, False
+
+        # The owner already reads a bounded receipt list. Rechecks use those
+        # timestamps plus one indexed pace read, with no programme scan.
+        if (rows or legacy) and self._refresh_at(db, now) is None:
+            if interval:
+                for start in range(first, near_end, SLOT):
+                    row = rows.get(start)
+                    if row is not None and row[3] in _NEAR_REFRESH and now-row[0] >= NEAR_REFRESH_AGE:
+                        return start, 0, True
+            if first_fill is None:
+                due = [(observed, start) for start, observed in legacy.items()
+                       if interval and now-observed >= interval and start not in rows]
+                # A clean reply can retain older listings. Pace the next
+                # check from the reply, while the saved rows keep their age.
+                due.extend((attempted, start) for start, (attempted, _, _, outcome, _, observed, _) in rows.items()
+                           if outcome in _GOOD and observed is not None
+                           and (now-attempted > MAX_AGE or interval and now-attempted >= interval))
+                if due:
+                    return min(due)[1], 0, True
+        return (first_fill, 0, False) if first_fill is not None else None
 
     def claim(self, now, interval, token, check):
         check()
@@ -178,11 +222,15 @@ class SlotFillStore:
             choice = self._choose(db, now, interval)
             if choice is None:
                 return None
+            start, stage, refresh = choice
             self._prune(db, now)
             db.execute('INSERT OR REPLACE INTO guide_fill_runs VALUES (?,?,?)',
                        (self.scope, token, now+CADENCE))
+            if refresh:
+                db.execute('INSERT OR REPLACE INTO guide_fill_runs VALUES (?,?,?)',
+                           (self._refresh_scope, '', now+REFRESH_PACE))
             check()
-        return SlotPlan(*choice, token)
+        return SlotPlan(start, stage, token, refresh)
 
     def _prune(self, db, now):
         # Limit deletion work to one retired slot per eligible worker tick.
@@ -233,8 +281,8 @@ class SlotFillStore:
         if outcome not in _GOOD | _FAILED:
             raise ValueError('invalid Guide slot outcome')
         expanded = extra is not None
-        if ((expanded and (encoded is None or outcome not in ('expanded', NATIVE_OMISSIONS)))
-                or (outcome == 'expanded' and not expanded)):
+        if ((expanded and (encoded is None or outcome not in _EXPANDED | {NATIVE_OMISSIONS}))
+                or (outcome in _EXPANDED and not expanded)):
             raise ValueError('invalid expanded Guide slot outcome')
         native_omissions = outcome == NATIVE_OMISSIONS
         if native_omissions and (not delivered or encoded is None
@@ -261,23 +309,24 @@ class SlotFillStore:
             if segment is not None and outcome == 'partial':
                 cache_result = 'saved_retained'
                 encoded = None  # Preserve an earlier observation, including an exact empty slot.
+            if encoded is not None and outcome == 'known_empty' and segment is not None:
+                proof = (db.execute('SELECT outcome FROM guide_fill_retained_complete WHERE block=?',
+                                    (segment,)).fetchone() if has_retained_complete(db) else None)
+                saved_outcome = proof[0] if proof else previous_outcome
+                if populated or saved_outcome in ('row_gap', NATIVE_OMISSIONS):
+                    # Record the clean reply and retain the last positive
+                    # channel delivery. The reply cannot prove those rows empty.
+                    outcome, encoded = EMPTY_REPLY_RETAINED, None
+                    cache_result = 'saved_retained'
             if encoded is not None and not native_omissions:
-                missing = populated and (not encoded[0] or
-                          any(key not in delivered for key in self.cache.slot_channels(db, segment)))
-                if outcome == 'known_empty' and segment is not None and not populated:
-                    # A reply with no observed keys cannot erase an earlier
-                    # explicit empty-row observation.
-                    proof = (db.execute('SELECT outcome FROM guide_fill_retained_complete WHERE block=?',
-                                        (segment,)).fetchone() if has_retained_complete(db) else None)
-                    saved_outcome = proof[0] if proof else previous_outcome
-                    missing = saved_outcome in ('row_gap', NATIVE_OMISSIONS)
+                missing = populated and any(key not in delivered for key in self.cache.slot_channels(db, segment))
                 if missing:
                     outcome, encoded = 'partial', None
                     cache_result = 'coverage_rejected'
             if encoded is not None:
                 if len(encoded[0]) > MAX_ROWS:
                     raise ValueError('Guide slot exceeds row budget')
-                if (growth is not None and segment is None and outcome in ('listings', 'expanded', NATIVE_OMISSIONS)
+                if (growth is not None and segment is None and outcome in LISTING_OUTCOMES
                         and encoded[0] and encoded[2]):
                     before = _occupied_bytes(db)
                 # Negative IDs allow the legacy blocks and exact slots to share
@@ -291,7 +340,8 @@ class SlotFillStore:
                     self.cache.store_rows(db, segment, self.scope, now, encoded)
                 populated = int(bool(encoded[0]))
                 cache_result = 'rows_saved' if populated else 'empty_slot_saved'
-            elif segment is not None and previous_outcome in _GOOD and outcome in _FAILED:
+            elif (segment is not None and previous_outcome in _COMPLETE | {NATIVE_OMISSIONS}
+                  and outcome in _FAILED | {EMPTY_REPLY_RETAINED}):
                 db.execute(_RETAINED_COMPLETE)
                 db.execute('INSERT OR IGNORE INTO guide_fill_retained_complete VALUES (?,?)',
                            (segment, previous_outcome))

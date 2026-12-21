@@ -242,7 +242,8 @@ class IdleGuideCache:
                     self.fill_progress = progress
                     self.status = 'warming' if block is not None else 'current'
                     if block is None and (progress is None or progress.pending == 0):
-                        self._next = tick+300
+                        refresh_at = progress.refresh_at if progress is not None else None
+                        self._next = tick + (300 if refresh_at is None else min(300, refresh_at-now))
             if cache is not None and not stop.is_set():
                 try:
                     report = cache.storage_status(pause)

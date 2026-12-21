@@ -4,7 +4,8 @@ import errno
 from typing import Optional
 
 from .guide_disk_cache import browse_until
-from .guide_fill_store import MAX_AGE, NATIVE_OMISSIONS, _FAILED, _GOOD, has_retained_complete, has_slots
+from .guide_fill_store import (LISTING_OUTCOMES, MAX_AGE, NATIVE_OMISSIONS, SPARSE_EXPANDED, SPARSE_LISTINGS,
+                               _FAILED, _GOOD, has_retained_complete, has_slots)
 from .guide_limits import SLOT
 from .guide_programme_store import OBSERVED
 from .operation_storage import sqlite3
@@ -55,14 +56,15 @@ def read_coverage(cache, scope, owner, now, samples, budget):
             overflow = proof.format(ledger='guide_slot_delivery', slot=SLOT) if extra else '0'
             rows = db.execute(
                 'SELECT s.start,s.stage,s.owner=?,s.outcome,s.populated,' + OBSERVED + ',b.observed<0,'
-                + saved_outcome + ',CASE ' + saved_outcome + " WHEN 'expanded' THEN " + overflow +
-                " WHEN 'listings' THEN " + base + " WHEN 'row_gap' THEN " + base +
-                " WHEN ? THEN (" + base + ' OR ' + overflow + ') ELSE 0 END '
+                + saved_outcome + ',CASE WHEN ' + saved_outcome + ' IN (?, ?) THEN ' + overflow +
+                ' WHEN ' + saved_outcome + " IN ('listings', ?, 'row_gap') THEN " + base +
+                ' WHEN ' + saved_outcome + '=? THEN (' + base + ' OR ' + overflow + ') ELSE 0 END '
                 'FROM guide_fill_attempts s LEFT JOIN blocks b ON b.start=s.segment AND b.scope=s.scope '
                 'AND b.start<0 ' + retained_join +
                 'WHERE s.scope=? AND s.start>=? AND s.start<? AND s.start % ?=0 '
                 'AND s.attempted<=? ORDER BY s.start LIMIT ?',
-                (owner, NATIVE_OMISSIONS, scope, first, end, SLOT, now, total))
+                (owner, 'expanded', SPARSE_EXPANDED, SPARSE_LISTINGS, NATIVE_OMISSIONS,
+                 scope, first, end, SLOT, now, total))
             for start, stage, same_owner, outcome, populated, observed, tagged, saved, delivered in rows:
                 if outcome in _FAILED:
                     if stage == 2:
@@ -74,7 +76,7 @@ def read_coverage(cache, scope, owner, now, samples, budget):
                 if delivered and observed is not None and 0 <= now-observed <= MAX_AGE:
                     if saved == NATIVE_OMISSIONS:
                         native.add(start)
-                    if saved in ('listings', 'expanded', NATIVE_OMISSIONS) and populated:
+                    if saved in LISTING_OUTCOMES and populated:
                         positive[start] = observed
                         if tagged:
                             normalized.add(start)

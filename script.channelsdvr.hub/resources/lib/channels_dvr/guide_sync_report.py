@@ -79,6 +79,7 @@ class GuideAttempt:
         self.result = ''
         self.cache_ms = None
         self.cache = ''
+        self.recheck = False
 
     def read(self, client, start, duration):
         try:
@@ -173,6 +174,8 @@ class GuideSyncHistory:
 
     def idle(self, attempt, stage, *, retry=None):
         label = ('Initial slot attempt', 'Repair retry', 'Final retry')[stage] if stage is not None else 'Slot selection'
+        if attempt.recheck:
+            label = 'Scheduled slot recheck'
         lines = attempt.lines(label)
         if retry is not None:
             lines.append('  ' + retry)

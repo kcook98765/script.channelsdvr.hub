@@ -119,7 +119,7 @@ class NativeGuideOmissionTests(unittest.TestCase):
         self.assertEqual([(event.start, event.end) for event in events if event.channel == recovered_key],
                          [(START+15, START+SLOT)])
         self.assertTrue(all(call[2] == SLOT for call in self.client.calls if call[0] == 'guide'))
-        self.assertEqual(self.slot(130, guide_json(base, START+SLOT), interval=120)[0], START+SLOT)
+        self.assertEqual(self.slot(180, guide_json(base, START+SLOT), interval=120)[0], START+SLOT)
         self.assertEqual(self.slot(240, first, interval=120)[0], START)
         events, _, evidence = self.archived(240)
         self.assertFalse(any(event.channel == recovered_key for event in events))
@@ -137,9 +137,9 @@ class NativeGuideOmissionTests(unittest.TestCase):
         _, _, windows = self.archived(120)
         key, = windows[0].delivered
         self.assertEqual((key.channel_id, windows[0].gap_label((key,))), ('471', 'no_listing'))
-        self.slot(130, guide_json(self.delivered, START+SLOT), interval=120)
+        self.slot(180, guide_json(self.delivered, START+SLOT), interval=120)
         self.assertEqual(self.slot(240, [], interval=120)[0], START)
-        self.assertEqual((self.coverage(240).native, self.coverage(240).retry), (2, 1))
+        self.assertEqual((self.coverage(240).native, self.coverage(240).retry), (2, 0))
         self.assertEqual(self.archived(240)[2][0].delivered, {key})
 
     def test_true_receipt_failures_retain_native_delivery_and_retry(self):
@@ -213,14 +213,15 @@ class NativeGuideOmissionTests(unittest.TestCase):
         self.assertIn('cache write failed', self.history.text())
         self.cache = GuideDiskCache(str(self.profile), 2, storage_mode='128')
         self.assertEqual((self.coverage(120).native, len(self.archived(120)[2][0].delivered)), (2, 498))
-        self.assertEqual(self.slot(130, replacement, interval=120)[0], START)
-        self.assertEqual(self.coverage(130).native, 1)
+        self.assertIsNone(self.slot(179, replacement, interval=120)[0])
+        self.assertEqual(self.slot(180, replacement, interval=120)[0], START)
+        self.assertEqual(self.coverage(180).native, 1)
         cache_lifecycle.mark_reset(self.profile, cache_lifecycle.RESET_GUIDE)
         with self.assertRaises(cache_lifecycle.CacheBlocked):
             self.cache.validate()
         cache_lifecycle.resume_resets(self.profile)
         self.assertFalse(self.cache.path.exists())
-        self.assertEqual(self.coverage(130).saved, 0)
+        self.assertEqual(self.coverage(180).saved, 0)
 
     def test_foreground_refresh_revises_live_listings_and_keeps_inventory(self):
         first = guide_json(self.delivered + self.hidden, START)

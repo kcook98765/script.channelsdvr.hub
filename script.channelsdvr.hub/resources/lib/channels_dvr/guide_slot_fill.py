@@ -2,6 +2,7 @@
 from collections import OrderedDict
 from dataclasses import dataclass
 from itertools import islice
+from operator import attrgetter
 from time import monotonic
 from typing import Optional
 from uuid import uuid4
@@ -9,7 +10,7 @@ from uuid import uuid4
 from .artwork import ArtBuilder
 from .guide_delivery import GuideDelivery
 from .guide_disk_cache import MAX_ROWS, MAX_SLOT_ROWS, cache_scope
-from .guide_fill_store import NATIVE_OMISSIONS, SlotFillStore
+from .guide_fill_store import LISTING_OUTCOMES, NATIVE_OMISSIONS, SPARSE_EXPANDED, SPARSE_LISTINGS, SlotFillStore
 from .guide_limits import SLOT
 from .guide_storage_budget import StoragePaused
 from .guide_sync_report import GuideAttempt, IDLE_RESULTS, elapsed_ms
@@ -21,6 +22,21 @@ _COMPLETE = (DataState.READY, DataState.EMPTY)
 _BAD_REPRESENTATION = frozenset(('content_type', 'content_encoding', 'malformed_json'))
 _STORAGE_RECHECK = 300
 _MAX_PAUSED_SCOPES = 8
+
+
+def _has_programme_gap(events, visible, first, stop, check):
+    """Use precise half-open timings for the part of the slot still ahead."""
+    ends = {}
+    for index, event in enumerate(sorted(events, key=attrgetter('start'))):
+        if index % 128 == 0:
+            check()
+        if event.end <= first:
+            continue
+        end = ends.get(event.channel, first)
+        if event.start > end:
+            return True
+        ends[event.channel] = max(end, event.end)
+    return len(ends) != len(visible) or any(end < stop for end in ends.values())
 
 
 class StorageRetryPending(StoragePaused):
@@ -116,8 +132,9 @@ def fill_next(cache, config, catalog, client, now, interval, preset, owner, chec
             report(attempt, None)
         raise
     if plan is None:
-        return None, store.progress(now), None
+        return None, store.progress(now, refresh_wait=True), None
     attempt = GuideAttempt()
+    attempt.recheck = plan.refresh
     attempt.result = IDLE_RESULTS['preflight']
     try:
         failure = _fill_claimed(cache, config, client, now, check, version, keys, store, plan, attempt, report,
@@ -218,11 +235,16 @@ def _fill_claimed(cache, config, client, now, check, version, keys, store, plan,
             detail = 'coverage_gap'
         elif events:
             detail = 'listings'
-            outcome = 'expanded' if len(events) > MAX_ROWS else detail
+            expanded = len(events) > MAX_ROWS
+            sparse = _has_programme_gap(events, visible, max(plan.start, now), plan.start+SLOT, check)
+            if sparse:
+                outcome = SPARSE_EXPANDED if expanded else SPARSE_LISTINGS
+            else:
+                outcome = 'expanded' if expanded else detail
         else:
             outcome = detail = 'row_gap' if has_rows else 'known_empty'
         attempt.result = IDLE_RESULTS[detail]
-        save_slot = ((events and not counts['conflicts'] and outcome in ('listings', 'partial', 'expanded'))
+        save_slot = ((events and not counts['conflicts'] and outcome in LISTING_OUTCOMES | {'partial'})
                      or outcome in ('known_empty', 'row_gap', NATIVE_OMISSIONS))
 
     retry = None

@@ -15,6 +15,7 @@
 !/tests/test_guide_fill.py
 !/tests/test_guide_slot_fill.py
 !/tests/test_native_guide_omissions.py
+!/tests/test_guide_rechecks.py
 !/tests/test_cache_lifecycle.py
 !/tests/test_guide_scalability.py
 !/tests/test_dedup.py

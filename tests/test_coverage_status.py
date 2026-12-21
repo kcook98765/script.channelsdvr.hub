@@ -168,7 +168,7 @@ class CoverageStatusTests(unittest.TestCase):
         for outcome in ('sparse', 'failed', 'empty', 'omitted', 'subset', 'sparse'):
             saved, _ = self.step(outcome)
         self.assertEqual([receipt[1] for receipt in self.receipts()],
-                         ['listings', 'transport', 'row_gap', 'known_empty', 'native_omissions', 'listings'])
+                         ['sparse_listings', 'transport', 'row_gap', 'known_empty', 'native_omissions', 'sparse_listings'])
         self.assertEqual((saved.contiguous, saved.saved, saved.empty, saved.native, saved.retry), (1, 4, 1, 1, 1))
         self.assertIsNone(saved.estimate)
         details = diagnostic(self.w)
@@ -429,7 +429,7 @@ class CoverageStatusTests(unittest.TestCase):
         store = SlotFillStore(cache, self.scope(), 'refresh', 'standard')
         for index in range(3):
             start = START+index*SLOT
-            with patch.object(store, '_choose', return_value=(start, 0)):
+            with patch.object(store, '_choose', return_value=(start, 0, False)):
                 plan = store.claim(self.now, 1, 'refresh-'+str(index), lambda: None)
             self.assertTrue(store.finish(plan, self.now, 'transport', lambda: None))
             self.now += CADENCE

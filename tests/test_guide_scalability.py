@@ -65,7 +65,7 @@ class ExpandedSlotTests(unittest.TestCase):
 
     def claim_replacement(self, tick=CADENCE):
         store = SlotFillStore(self.cache, self.scope, 'new', 'low')
-        with patch.object(store, '_choose', return_value=(START, 0)):
+        with patch.object(store, '_choose', return_value=(START, 0, False)):
             plan = store.claim(START + tick, 0, 'replacement', noop)
         assert plan is not None
         return store, plan
@@ -200,7 +200,7 @@ class ExpandedSlotTests(unittest.TestCase):
             self.finish_expanded(store, plan, extra=cancelled_extra())
         self.assertEqual(self.exact(START + CADENCE), before)
         self.assertNotIn('guide_slot_extra', self.tables())
-        with patch.object(store, '_choose', return_value=(START, 0)):
+        with patch.object(store, '_choose', return_value=(START, 0, False)):
             store.claim(START + 2 * CADENCE, 0, 'superseded', noop)
         self.assertFalse(self.finish_expanded(store, plan))
         self.assertEqual(self.exact(START + 2 * CADENCE), before)
